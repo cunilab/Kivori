@@ -6,6 +6,7 @@
 
 pub mod action;
 pub mod activity;
+pub mod ai;
 pub mod catalog;
 #[cfg(test)]
 #[path = "../catalog_art.rs"]
