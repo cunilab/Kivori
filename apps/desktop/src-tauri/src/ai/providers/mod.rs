@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_gets_the_command_on_standard_input_with_hooks_off() {
+    fn claude_gets_the_command_on_standard_input_and_nothing_else_to_run() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::write(
@@ -193,18 +193,55 @@ mod tests {
         assert_eq!(windows[0].used_percent, 7.0);
         let stdin = std::fs::read_to_string(root.join("stdin.txt")).unwrap();
         assert_eq!(stdin.trim(), "/usage");
-        let args = std::fs::read_to_string(root.join("args.txt")).unwrap();
+        // Rust quotes some arguments of a `.cmd` file.
+        let args = std::fs::read_to_string(root.join("args.txt"))
+            .unwrap()
+            .replace('"', "");
         assert!(!args.contains("/usage"), "{args}");
         for wanted in [
             "-p",
             "--no-session-persistence",
             "--strict-mcp-config",
+            // Empty: the person's and any folder's settings, skills and commands stay out.
+            "--setting-sources= ",
+            "--tools= ",
+            "--max-turns 1 ",
+            "--max-budget-usd 0.01 ",
             "--settings",
         ] {
             assert!(args.contains(wanted), "{wanted} in {args}");
         }
-        let settings = std::fs::read_to_string(root.join("no-hooks.json")).unwrap();
-        assert!(settings.contains("\"disableAllHooks\": true"));
+        let settings = std::fs::read_to_string(root.join("read-settings.json")).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
+        assert_eq!(settings["disableAllHooks"], true);
+        assert_eq!(settings["skillOverrides"]["usage"], "off");
+    }
+
+    #[test]
+    fn a_claude_read_that_runs_out_of_time_counts_as_billed_once_it_has_begun() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let program = fake(
+            root,
+            "@echo off\ncd /d \"%~dp0\"\ntype run.jsonl\nping -n 30 127.0.0.1 >nul\n",
+            "cat run.jsonl\nsleep 30\n",
+        );
+        for (said, problem) in [
+            ("", UsageProblem::Timeout),
+            (
+                "{\"type\":\"system\",\"subtype\":\"init\"}\n",
+                UsageProblem::CostReported,
+            ),
+        ] {
+            std::fs::write(root.join("run.jsonl"), said).unwrap();
+            let result = tool(Provider::Claude).read_usage(&ReadContext {
+                program: &program,
+                folder: Some(root),
+                work_dir: root,
+                timeout: Duration::from_secs(3),
+            });
+            assert_eq!(result, Err(problem));
+        }
     }
 
     #[test]

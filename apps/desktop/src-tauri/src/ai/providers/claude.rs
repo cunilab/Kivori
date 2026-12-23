@@ -24,9 +24,28 @@ const CREDENTIALS: [&str; 8] = [
     "CLAUDE_CODE_USE_FOUNDRY",
     "CLAUDE_CODE_USE_VERTEX",
 ];
-/// Passed to the read so the person's hooks and status line do not run for it.
-const NO_HOOKS_FILE: &str = "no-hooks.json";
-const NO_HOOKS: &str = "{\"disableAllHooks\": true}\n";
+/// The only settings a read uses: no hooks or status line, and no skill or command in place of
+/// `/usage`, which would be a paid turn.
+const SETTINGS_FILE: &str = "read-settings.json";
+const SETTINGS: &str = "{\"disableAllHooks\": true, \"skillOverrides\": {\"usage\": \"off\"}}\n";
+/// How `/usage` is run. The person's, a project's and any parent folder's settings, skills and
+/// commands are not loaded. Should a model turn start all the same, it has no tools and ends after
+/// one answer.
+const READ_ARGS: [&str; 13] = [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--strict-mcp-config",
+    "--setting-sources=",
+    "--tools=",
+    "--max-turns",
+    "1",
+    "--max-budget-usd",
+    "0.01",
+    "--settings",
+];
 /// Background tasks that are agents still working. A left-running shell or monitor is not.
 const WORKING_TASKS: [&str; 2] = ["subagent", "workflow"];
 
@@ -98,28 +117,24 @@ impl Tool for Claude {
     }
 
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
-        let settings = context.work_dir.join(NO_HOOKS_FILE);
-        std::fs::write(&settings, NO_HOOKS).map_err(|_| UsageProblem::Failed)?;
+        let settings = context.work_dir.join(SETTINGS_FILE);
+        std::fs::write(&settings, SETTINGS).map_err(|_| UsageProblem::Failed)?;
         let mut command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
-        command
-            .args([
-                "-p",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--no-session-persistence",
-                "--strict-mcp-config",
-                "--settings",
-            ])
-            .arg(&settings);
+        command.args(READ_ARGS).arg(&settings);
         let mut run = Run::start(command, context.timeout)?;
         // On standard input, never as an argument: a shell that rewrote `/usage` into a path would
         // turn the read into a paid turn.
         run.send("/usage")?;
         run.close_input();
         let mut lines = Vec::new();
-        while let Some(line) = run.line()? {
-            lines.push(line);
+        loop {
+            match run.line() {
+                Ok(Some(line)) => lines.push(line),
+                Ok(None) => break,
+                // The tool describes the session before any model turn, so silence means none began.
+                Err(problem) if lines.is_empty() => return Err(problem),
+                Err(_) => return Err(UsageProblem::CostReported),
+            }
         }
         match parse(&lines) {
             // Signing out and a sign-in without plan limits print the same thing.
@@ -204,33 +219,34 @@ fn window(limit: Limit) -> Option<UsageWindow> {
     })
 }
 
-/// Reads the stream of JSON lines. `NoLimits` means the run worked but gave no plan limits.
+/// Reads the stream of JSON lines. `NoLimits` means the run worked but gave no plan limits. A run
+/// that printed anything has to end by saying that it cost nothing.
 fn parse(lines: &[String]) -> Result<Vec<UsageWindow>, UsageProblem> {
     let mut report = None;
-    let mut completed = false;
+    let mut free = false;
     let mut cost = 0.0_f64;
     for line in lines {
         let Ok(mut value) = serde_json::from_str::<Value>(line.trim()) else {
             continue;
         };
         if value["type"] == "result" {
-            completed = true;
-            cost = cost.max(value["total_cost_usd"].as_f64().unwrap_or(0.0));
+            let total = value["total_cost_usd"].as_f64();
+            free = total.is_some();
+            cost = cost.max(total.unwrap_or(0.0));
         }
         if let Some(found) = value.get_mut("usage_report") {
             cost = cost.max(found["session"]["total_cost_usd"].as_f64().unwrap_or(0.0));
             report = Some(found.take());
         }
     }
-    if cost > 0.0 {
+    if lines.is_empty() {
+        return Err(UsageProblem::BadFormat);
+    }
+    if !free || cost > 0.0 {
         return Err(UsageProblem::CostReported);
     }
     let Some(mut report) = report else {
-        return Err(if completed {
-            UsageProblem::NoLimits
-        } else {
-            UsageProblem::BadFormat
-        });
+        return Err(UsageProblem::NoLimits);
     };
     let limits = match report.get_mut("rate_limits") {
         None => return Err(UsageProblem::BadFormat),
@@ -382,6 +398,28 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_does_not_say_it_was_free_counts_as_billed() {
+        let good = run(&report(&LIMITS.replace('\n', " ")), "0");
+        assert!(parse(&good).is_ok());
+        let renamed = good[2].replace("total_cost_usd", "cost");
+        let text = good[2].replace(r#""total_cost_usd":0"#, r#""total_cost_usd":"0""#);
+        for unsure in [
+            vec![good[0].clone(), good[1].clone(), renamed],
+            vec![good[0].clone(), good[1].clone(), text],
+            // Ended before the result.
+            good[..2].to_vec(),
+            good[..1].to_vec(),
+            vec!["Usage: 44%".to_string()],
+        ] {
+            assert_eq!(
+                parse(&unsure),
+                Err(UsageProblem::CostReported),
+                "{unsure:?}"
+            );
+        }
+    }
+
+    #[test]
     fn tells_no_limits_from_a_changed_format() {
         for no_limits in [
             String::new(),
@@ -406,9 +444,7 @@ mod tests {
                 "{changed}"
             );
         }
-        for broken in [vec![], vec!["Usage: 44%".to_string()]] {
-            assert_eq!(parse(&broken), Err(UsageProblem::BadFormat));
-        }
+        assert_eq!(parse(&[]), Err(UsageProblem::BadFormat));
     }
 
     #[test]

@@ -63,7 +63,7 @@ tokens! {
         Timeout => "timeout",
         BadFormat => "badFormat",
         NoLimits => "noLimits",
-        /// The read was billed. Kivori stops reading that account.
+        /// The read was billed, or did not say it was free. Kivori stops reading that account.
         CostReported => "costReported",
         Failed => "failed",
     }
@@ -117,7 +117,8 @@ pub struct Account {
     pub folder: Option<PathBuf>,
     pub usage_enabled: bool,
     pub alerts_enabled: bool,
-    /// A usage read was billed, so there is no other until the person turns reading on again.
+    /// A usage read was billed, or may have been, so there is no other until the person turns
+    /// reading on again.
     #[serde(default)]
     pub usage_billed: bool,
 }

@@ -120,7 +120,8 @@ export const strings = {
         badFormat:
           '{tool} answered in a way Kivori does not understand. Check for updates to Kivori and {tool}.',
         noLimits: '{tool} reports no plan limits for this sign-in, for example with an API key.',
-        costReported: 'A usage read reported a cost, so Kivori stopped reading this account.',
+        costReported:
+          'Kivori could not confirm that a usage read was free, so it stopped reading this account. To try again, turn Read usage off and on.',
         failed: 'Usage could not be read.',
       },
     },

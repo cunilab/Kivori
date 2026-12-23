@@ -14,7 +14,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Usage** comes only from the official program, run with the account's folder. Kivori never opens a credential file.
 
-- Claude Code: `claude -p --output-format stream-json --verbose --no-session-persistence --strict-mcp-config --settings <file that turns hooks off>`, with `/usage` on standard input. A result that reports any cost stops reading that account until the person turns reading on again.
+- Claude Code: `claude -p` with `/usage` on standard input. A skill or command named `usage`, the person's own or one in any folder above the working folder, would replace `/usage` and start a paid turn. So the read loads no user, project or local settings (`--setting-sources=`), turns hooks and any such skill off in its own `--settings` file, and allows no tools, one turn and 0.01 USD. Unless the run ends by stating a cost of zero, Kivori stops reading that account until the person turns reading off and on. Only a run that printed nothing at all is tried again, because Claude Code describes the session before any model turn.
 - Codex: `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`.
 - Variables that would swap in another credential or server are removed first. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one account, at most 30 s per read. A window whose reset time has passed is out of date.
 
@@ -36,7 +36,8 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
   - The `Interrupt` hook needs Claude Code 2.1.335 or later.
   - Codex runs new or changed lines only after the person trusts them with `/hooks`.
-  - Hooks an administrator manages still run during a usage read.
+  - Hooks an administrator manages still run during a usage read. A managed skill named `usage` may still replace the command; the limits above then apply.
+  - Settings a person keeps for Claude Code, such as a proxy or a helper that supplies a key, are not used for a read.
   - A reading can outlast its window. The window then shows as out of date, and Use next does not offer that account until a current reading arrives, even if its other limits are current.
   - While the computer's time of day is wrong, a usage window can look ended too early or too late, because its reset time is a time of day.
   - Closing a session that is working removes it without a "finished" alert.

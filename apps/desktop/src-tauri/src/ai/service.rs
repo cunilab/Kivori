@@ -1213,4 +1213,20 @@ mod tests {
         setup.answer(&work, Ok(window(2.0)));
         assert!(!setup.dto(&work).usage.stale);
     }
+
+    #[test]
+    fn a_billed_read_stops_reading_even_when_that_cannot_be_saved() {
+        let setup = setup();
+        let work = setup.account("work");
+        // A folder in the place of the file Kivori writes first: every save fails.
+        let blocked = setup.root.path().join("data").join("ai-accounts.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        setup.answer(&work, Err(UsageProblem::CostReported));
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
+        setup.service.refresh(&work).unwrap();
+        let usage = setup.dto(&work).usage;
+        assert!(!usage.reading, "read again");
+        assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+    }
 }

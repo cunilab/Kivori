@@ -223,6 +223,7 @@ impl AccountStore {
         self.update(id, &account.name, account.usage_enabled, enabled)
     }
 
+    /// A billed read is remembered until Kivori closes even when it cannot be saved.
     pub fn set_billed(&mut self, id: &str, billed: bool) -> Result<(), AccountError> {
         let mut next = self.accounts.clone();
         let account = next
@@ -233,6 +234,9 @@ impl AccountStore {
             return Ok(());
         }
         account.usage_billed = billed;
+        if billed {
+            self.accounts.clone_from(&next);
+        }
         self.save(next)
     }
 
