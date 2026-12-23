@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::clock::Now;
 use super::hooks::{self, HookError, Target};
 use super::model::{Account, HookState, Provider, SessionState, UsageProblem, UsageWindow};
-use super::now_ms;
 use super::process::find_program;
 use super::providers::{tool, ReadContext};
 use super::receiver::Receiver;
@@ -31,12 +31,19 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_secs(5);
 /// How long "last event" may lag behind before the webview is told again.
 const HEARD_EVERY: u64 = 60_000;
+/// The timer runs every few seconds, so a longer silence means the computer slept.
+const SLEPT_AFTER: u64 = 60_000;
+/// The time of day was set when it moves this much against the running clock.
+const CLOCK_SET: u64 = 1_000;
 
 /// Reads one account's usage. Replaced in tests.
 pub type Reader =
     dyn Fn(Provider, Option<&Path>) -> Result<Vec<UsageWindow>, UsageProblem> + Send + Sync;
 /// Told about every new snapshot.
 pub type Notify = dyn Fn(&Snapshot) + Send + Sync;
+
+/// Tells the time. Replaced in tests.
+pub type Clock = dyn Fn() -> Now + Send + Sync;
 
 /// Where things are on this computer.
 #[derive(Debug, Clone)]
@@ -116,22 +123,31 @@ pub struct AccountChange {
     pub alerts_enabled: bool,
 }
 
+/// Times here and in [`State`] are on the running clock; a snapshot turns them into the time of day.
 #[derive(Debug, Default)]
 struct Usage {
     windows: Vec<UsageWindow>,
+    /// When the read that gave these numbers began.
     read_at: Option<u64>,
     problem: Option<UsageProblem>,
     reading: bool,
     /// When the newest read began.
-    started: u64,
+    started: Option<u64>,
     /// An agent finished since then.
     wanted: bool,
 }
 
 impl Usage {
     fn due(&self, now: u64) -> bool {
-        let since = now.saturating_sub(self.started);
-        !self.reading && (since >= POLL_EVERY || (self.wanted && since >= AFTER_FINISH_GAP))
+        let wait = if self.wanted {
+            AFTER_FINISH_GAP
+        } else {
+            POLL_EVERY
+        };
+        !self.reading
+            && self
+                .started
+                .is_none_or(|started| now.saturating_sub(started) >= wait)
     }
 }
 
@@ -141,6 +157,28 @@ struct State {
     sessions: Sessions,
     usage: HashMap<String, Usage>,
     heard: HashMap<String, u64>,
+    /// When the timer or a hook last ran.
+    seen: u64,
+    /// Turns the running clock into the time of day.
+    wall_offset: i64,
+}
+
+impl State {
+    /// Call before the sessions are looked at, so a sleep never makes one expire. Returns whether
+    /// there was one: numbers may have grown old in it.
+    fn wake(&mut self, now: u64) -> bool {
+        let silence = now.saturating_sub(self.seen);
+        self.seen = self.seen.max(now);
+        let slept = silence > SLEPT_AFTER;
+        if slept {
+            self.sessions.slept(silence);
+        }
+        slept
+    }
+
+    fn wall(&self, up: u64) -> u64 {
+        up.saturating_add_signed(self.wall_offset)
+    }
 }
 
 struct Shared {
@@ -148,6 +186,7 @@ struct Shared {
     places: Places,
     reader: Box<Reader>,
     notify: Box<Notify>,
+    clock: Box<Clock>,
 }
 
 /// Cheap to clone; every clone is the same service.
@@ -191,8 +230,14 @@ fn text(path: &Path) -> String {
 impl AiService {
     /// The service without its listener and timer.
     #[must_use]
-    pub fn new(places: Places, reader: Box<Reader>, notify: Box<Notify>) -> Self {
+    pub fn new(
+        places: Places,
+        reader: Box<Reader>,
+        notify: Box<Notify>,
+        clock: Box<Clock>,
+    ) -> Self {
         let store = AccountStore::open(places.data.as_deref(), &places.home);
+        let now = clock();
         Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(State {
@@ -200,10 +245,13 @@ impl AiService {
                     sessions: Sessions::default(),
                     usage: HashMap::new(),
                     heard: HashMap::new(),
+                    seen: now.up,
+                    wall_offset: now.wall_offset(),
                 }),
                 places,
                 reader,
                 notify,
+                clock,
             }),
             receiver: Arc::default(),
         }
@@ -216,13 +264,13 @@ impl AiService {
         let reader = Box::new(move |provider, folder: Option<&Path>| {
             read_with_tool(&tools, provider, folder)
         });
-        let service = Self::new(places, reader, notify);
+        let service = Self::new(places, reader, notify, Box::new(Now::read));
         service.listen();
         let timer = service.clone();
         let spawned = std::thread::Builder::new()
             .name("ai-poll".into())
             .spawn(move || loop {
-                timer.tick(now_ms());
+                timer.tick();
                 std::thread::sleep(TICK);
             });
         if spawned.is_err() {
@@ -237,7 +285,7 @@ impl AiService {
         };
         let service = self.clone();
         match Receiver::start(&data.join(ENDPOINT_FILE), move |report| {
-            service.report(&report, now_ms());
+            service.report(&report);
         }) {
             Ok(receiver) => *lock(&self.receiver) = Some(receiver),
             Err(error) => tracing::warn!(kind = ?error.kind(), "agent events cannot be received"),
@@ -268,7 +316,7 @@ impl AiService {
 
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
-        let now = now_ms();
+        let now = (self.shared.clock)().up;
         let state = lock(&self.shared.state);
         let accounts = state
             .store
@@ -288,14 +336,14 @@ impl AiService {
                     alerts_enabled: account.alerts_enabled,
                     usage: UsageDto {
                         windows: usage.map(|u| u.windows.clone()).unwrap_or_default(),
-                        read_at,
+                        read_at: read_at.map(|at| state.wall(at)),
                         problem: billed.or_else(|| usage.and_then(|u| u.problem)),
                         stale: read_at.is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
                         reading: usage.is_some_and(|u| u.reading),
                     },
                     hooks: hooks::state(&target),
                     hook_file: text(&target.file),
-                    last_event_at: state.heard.get(&account.id).copied(),
+                    last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
                 }
             })
             .collect();
@@ -307,38 +355,46 @@ impl AiService {
                 id: session.id.clone(),
                 account_id: session.account_id.clone(),
                 state: session.state,
-                since: session.since,
-                started_at: session.started_at,
+                since: state.wall(session.since),
+                started_at: session.started_at.map(|at| state.wall(at)),
             })
             .collect();
         Snapshot { accounts, sessions }
     }
 
-    /// Drops expired sessions and starts the reads that are due.
-    pub fn tick(&self, now: u64) {
-        let (expired, due) = {
+    /// Drops expired sessions, follows a change of the computer's time and starts the reads that are
+    /// due.
+    pub fn tick(&self) {
+        let now = (self.shared.clock)();
+        let (changed, due) = {
             let mut state = lock(&self.shared.state);
-            let expired = state.sessions.expire(now);
+            let mut changed = state.wake(now.up);
+            changed |= state.sessions.expire(now.up);
+            if state.wall_offset.abs_diff(now.wall_offset()) >= CLOCK_SET {
+                state.wall_offset = now.wall_offset();
+                changed = true;
+            }
             let due: Vec<String> = state
                 .store
                 .accounts()
                 .iter()
                 .filter(|account| account.usage_enabled && !account.usage_billed)
-                .filter(|account| state.usage.get(&account.id).is_none_or(|u| u.due(now)))
+                .filter(|account| state.usage.get(&account.id).is_none_or(|u| u.due(now.up)))
                 .map(|account| account.id.clone())
                 .collect();
-            (expired, due)
+            (changed, due)
         };
-        if expired {
+        if changed {
             self.publish();
         }
         for id in due {
-            self.read(&id, now);
+            self.read(&id);
         }
     }
 
     /// Reads one account in the background, unless it is already being read.
-    fn read(&self, id: &str, now: u64) {
+    fn read(&self, id: &str) {
+        let now = (self.shared.clock)().up;
         let (provider, folder) = {
             let mut state = lock(&self.shared.state);
             let Some(account) = state.store.get(id) else {
@@ -354,7 +410,7 @@ impl AiService {
             }
             usage.reading = true;
             usage.wanted = false;
-            usage.started = now;
+            usage.started = Some(now);
             found
         };
         self.publish();
@@ -362,11 +418,11 @@ impl AiService {
         let id = id.to_string();
         std::thread::spawn(move || {
             let result = (service.shared.reader)(provider, folder.as_deref());
-            service.finish_read(&id, result, now_ms());
+            service.finish_read(&id, result);
         });
     }
 
-    fn finish_read(&self, id: &str, result: Result<Vec<UsageWindow>, UsageProblem>, now: u64) {
+    fn finish_read(&self, id: &str, result: Result<Vec<UsageWindow>, UsageProblem>) {
         {
             let mut state = lock(&self.shared.state);
             // Removed while it was being read.
@@ -377,7 +433,8 @@ impl AiService {
             match result {
                 Ok(windows) => {
                     usage.windows = windows;
-                    usage.read_at = Some(now);
+                    // Not the end: the computer can sleep between the answer and here.
+                    usage.read_at = usage.started;
                     usage.problem = None;
                 }
                 Err(problem) => {
@@ -399,9 +456,11 @@ impl AiService {
     }
 
     /// Applies one report from a hook.
-    pub fn report(&self, report: &Report, now: u64) {
+    pub fn report(&self, report: &Report) {
+        let now = (self.shared.clock)().up;
         let changed = {
             let mut state = lock(&self.shared.state);
+            let slept = state.wake(now);
             let known = state.store.get(&report.account).is_some_and(|account| {
                 account.provider == report.provider && account.alerts_enabled
             });
@@ -424,7 +483,7 @@ impl AiService {
                     .wanted = true;
             }
             // Once a minute even when nothing else changes, so "last event" stays right.
-            changed || heard.is_none_or(|at| at / HEARD_EVERY != now / HEARD_EVERY)
+            changed || slept || heard.is_none_or(|at| at / HEARD_EVERY != now / HEARD_EVERY)
         };
         if changed {
             self.publish();
@@ -436,7 +495,7 @@ impl AiService {
             lock(&self.shared.state)
                 .store
                 .add(new.provider, &new.name, new.folder.as_deref())?;
-        self.read(&account.id, now_ms());
+        self.read(&account.id);
         Ok(self.publish())
     }
 
@@ -473,7 +532,7 @@ impl AiService {
             turned_on
         };
         if read {
-            self.read(&change.id, now_ms());
+            self.read(&change.id);
         }
         Ok(self.publish())
     }
@@ -506,7 +565,7 @@ impl AiService {
         if lock(&self.shared.state).store.get(id).is_none() {
             return Err(AccountError::Unknown);
         }
-        self.read(id, now_ms());
+        self.read(id);
         Ok(self.publish())
     }
 
@@ -586,6 +645,7 @@ mod tests {
         reads: Arc<AtomicUsize>,
         /// Every snapshot the webview was told about.
         told: Arc<Mutex<Vec<Snapshot>>>,
+        time: Arc<Mutex<Now>>,
     }
 
     type Answer = Result<Vec<UsageWindow>, UsageProblem>;
@@ -611,10 +671,16 @@ mod tests {
         });
         let told = Arc::new(Mutex::new(Vec::new()));
         let telling = Arc::clone(&told);
+        let time = Arc::new(Mutex::new(Now {
+            up: 90_000,
+            wall: 1_800_000_000_000,
+        }));
+        let telling_time = Arc::clone(&time);
         let service = AiService::new(
             places(root.path()),
             reader,
             Box::new(move |snapshot| lock(&telling).push(snapshot.clone())),
+            Box::new(move || *lock(&telling_time)),
         );
         Setup {
             root,
@@ -622,6 +688,7 @@ mod tests {
             asked,
             reads,
             told,
+            time,
         }
     }
 
@@ -684,18 +751,53 @@ mod tests {
                 .unwrap()
         }
 
-        fn hear(&self, account: &str, session: &str, event: AgentEvent, now: u64) {
-            self.service.report(
-                &Report {
-                    token: String::new(),
-                    provider: Provider::Claude,
-                    account: account.to_string(),
-                    session: session.to_string(),
-                    event,
-                    at: now,
-                },
-                now,
-            );
+        fn now(&self) -> Now {
+            *lock(&self.time)
+        }
+
+        /// Time goes by without the timer running, as during sleep.
+        fn pass(&self, milliseconds: u64) {
+            let mut time = lock(&self.time);
+            time.up += milliseconds;
+            time.wall += milliseconds;
+        }
+
+        /// Time goes by with the timer running.
+        fn run(&self, milliseconds: u64) {
+            let step = 5_000;
+            for _ in 0..milliseconds / step {
+                self.pass(step);
+                self.service.tick();
+            }
+        }
+
+        /// Someone, or a time server, sets the computer's time.
+        fn set_time(&self, by: i64) {
+            let mut time = lock(&self.time);
+            time.wall = time.wall.checked_add_signed(by).unwrap();
+        }
+
+        fn hear(&self, account: &str, session: &str, event: AgentEvent) {
+            self.hear_late(account, session, event, 0);
+        }
+
+        /// An event whose hook started `late` milliseconds ago.
+        fn hear_late(&self, account: &str, session: &str, event: AgentEvent, late: u64) {
+            self.service.report(&Report {
+                token: String::new(),
+                provider: Provider::Claude,
+                account: account.to_string(),
+                session: session.to_string(),
+                event,
+                at: self.now().up - late,
+            });
+        }
+
+        /// The state of the only session.
+        fn state(&self) -> SessionState {
+            let sessions = self.service.snapshot().sessions;
+            assert_eq!(sessions.len(), 1);
+            sessions[0].state
         }
     }
 
@@ -711,9 +813,8 @@ mod tests {
         assert_eq!(setup.dto(&work).usage.windows, window(10.0));
         assert_eq!(setup.dto(&play).usage.windows, window(90.0));
 
-        let now = now_ms();
-        setup.hear(&work, "s", AgentEvent::NeedsYou, now);
-        setup.hear(&play, "s", AgentEvent::Started, now);
+        setup.hear(&work, "s", AgentEvent::NeedsYou);
+        setup.hear(&play, "s", AgentEvent::Started);
         let sessions = setup.service.snapshot().sessions;
         let state = |id: &str| sessions.iter().find(|s| s.account_id == id).unwrap().state;
         assert_eq!(state(&work), SessionState::NeedsYou);
@@ -725,20 +826,16 @@ mod tests {
     fn events_for_no_account_another_tool_or_alerts_off_are_dropped() {
         let setup = setup();
         let work = setup.account("work");
-        let now = now_ms();
-        setup.hear("0000000000000000", "s", AgentEvent::Started, now);
-        setup.service.report(
-            &Report {
-                token: String::new(),
-                provider: Provider::Codex,
-                account: work.clone(),
-                session: "s".into(),
-                event: AgentEvent::Started,
-                at: now,
-            },
-            now,
-        );
-        setup.hear(&work, "s", AgentEvent::Started, now);
+        setup.hear("0000000000000000", "s", AgentEvent::Started);
+        setup.service.report(&Report {
+            token: String::new(),
+            provider: Provider::Codex,
+            account: work.clone(),
+            session: "s".into(),
+            event: AgentEvent::Started,
+            at: setup.now().up,
+        });
+        setup.hear(&work, "s", AgentEvent::Started);
         assert_eq!(setup.service.snapshot().sessions.len(), 1);
         setup
             .service
@@ -750,7 +847,7 @@ mod tests {
             })
             .unwrap();
         assert!(setup.service.snapshot().sessions.is_empty());
-        setup.hear(&work, "s", AgentEvent::Started, now + 1);
+        setup.hear(&work, "s", AgentEvent::Started);
         assert!(setup.service.snapshot().sessions.is_empty());
     }
 
@@ -758,30 +855,37 @@ mod tests {
     fn reads_on_time_after_a_finish_and_never_two_at_once() {
         let setup = setup();
         let work = setup.account("work");
-        let now = now_ms();
         // The first read, started by adding, is still running.
         let (_, first) = setup.asked.recv_timeout(WAIT).expect("a read");
-        setup.service.tick(now + POLL_EVERY * 2);
+        setup.pass(POLL_EVERY * 2);
+        setup.service.tick();
         setup.service.refresh(&work).unwrap();
         assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
         first.send(Ok(window(1.0))).unwrap();
         setup.wait_until_read(&work);
 
-        setup.service.tick(now + 1_000);
-        assert_eq!(setup.reads.load(Ordering::SeqCst), 1, "not due yet");
-        setup.service.tick(now + POLL_EVERY + 1_000);
+        setup.service.tick();
         setup.answer(&work, Ok(window(2.0)));
-        assert_eq!(setup.reads.load(Ordering::SeqCst), 2);
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 2, "long due");
+
+        setup.pass(POLL_EVERY - 1);
+        setup.service.tick();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 2, "not due yet");
+        setup.pass(1);
+        setup.service.tick();
+        setup.answer(&work, Ok(window(2.0)));
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 3);
 
         // A finish brings the next one forward, but not to within the gap.
-        let last = now + POLL_EVERY + 1_000;
-        setup.hear(&work, "s", AgentEvent::Started, last);
-        setup.hear(&work, "s", AgentEvent::Finished, last + 1);
-        setup.service.tick(last + 1_000);
-        assert_eq!(setup.reads.load(Ordering::SeqCst), 2);
-        setup.service.tick(last + AFTER_FINISH_GAP);
-        setup.answer(&work, Ok(window(3.0)));
+        setup.hear(&work, "s", AgentEvent::Started);
+        setup.hear(&work, "s", AgentEvent::Finished);
+        setup.pass(AFTER_FINISH_GAP - 1);
+        setup.service.tick();
         assert_eq!(setup.reads.load(Ordering::SeqCst), 3);
+        setup.pass(1);
+        setup.service.tick();
+        setup.answer(&work, Ok(window(3.0)));
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 4);
     }
 
     #[test]
@@ -816,13 +920,12 @@ mod tests {
     fn a_stream_of_events_that_changes_nothing_still_moves_last_event_on() {
         let setup = setup();
         let work = setup.account("work");
-        let start = now_ms();
-        setup.hear(&work, "s", AgentEvent::Started, start);
-        let mut last = start;
-        for n in 1..=30 {
-            last = start + n * 10_000;
-            setup.hear(&work, "s", AgentEvent::Resumed, last);
+        setup.hear(&work, "s", AgentEvent::Started);
+        for _ in 0..30 {
+            setup.pass(10_000);
+            setup.hear(&work, "s", AgentEvent::Resumed);
         }
+        let last = setup.now().wall;
         let told = lock(&setup.told).last().unwrap().accounts[0]
             .last_event_at
             .unwrap();
@@ -860,13 +963,14 @@ mod tests {
         let setup = setup();
         let work = setup.account("work");
         setup.answer(&work, Err(UsageProblem::CostReported));
-        let now = now_ms();
-        setup.service.tick(now + POLL_EVERY * 3);
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
         setup.service.refresh(&work).unwrap();
         assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
 
         let setup = service(setup.root);
-        setup.service.tick(now + POLL_EVERY * 9);
+        setup.pass(POLL_EVERY * 9);
+        setup.service.tick();
         assert_eq!(setup.reads.load(Ordering::SeqCst), 0);
         assert_eq!(
             setup.dto(&work).usage.problem,
@@ -923,5 +1027,190 @@ mod tests {
         assert!(!std::fs::read_to_string(&file)
             .unwrap()
             .contains(hooks::SUBCOMMAND));
+    }
+
+    const MINUTE: u64 = 60_000;
+    const HOUR: u64 = 60 * MINUTE;
+    /// The computer's time is put back, or forward, by this much.
+    const STEPS: [i64; 2] = [-8 * 3_600_000, 8 * 3_600_000];
+
+    #[test]
+    fn reads_go_on_when_the_time_is_set() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.answer(&work, Ok(window(1.0)));
+
+            setup.set_time(step);
+            setup.pass(POLL_EVERY - 1);
+            setup.service.tick();
+            assert!(!setup.dto(&work).usage.reading, "{step}: too soon");
+            setup.pass(1);
+            setup.service.tick();
+            assert!(setup.dto(&work).usage.reading, "{step}: on the timer");
+            setup.answer(&work, Ok(window(2.0)));
+
+            setup.set_time(step);
+            setup.hear(&work, "s", AgentEvent::Finished);
+            setup.pass(AFTER_FINISH_GAP);
+            setup.service.tick();
+            assert!(setup.dto(&work).usage.reading, "{step}: after a finish");
+            setup.answer(&work, Ok(window(3.0)));
+        }
+    }
+
+    #[test]
+    fn numbers_grow_old_when_the_time_is_set_and_not_because_of_it() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.answer(&work, Ok(window(1.0)));
+            setup.set_time(step);
+            setup.service.tick();
+            assert!(!setup.dto(&work).usage.stale, "{step}: just read");
+            setup.pass(STALE_AFTER + 1);
+            let usage = setup.dto(&work).usage;
+            assert!(usage.stale, "{step}: past the limit");
+            assert_eq!(usage.read_at, Some(setup.now().wall - STALE_AFTER - 1));
+        }
+    }
+
+    #[test]
+    fn an_open_session_still_hears_new_events_when_the_time_is_set() {
+        for step in STEPS {
+            for (event, state) in [
+                (AgentEvent::NeedsYou, SessionState::NeedsYou),
+                (AgentEvent::Finished, SessionState::Finished),
+                (AgentEvent::Failed, SessionState::Failed),
+            ] {
+                let setup = setup();
+                let work = setup.account("work");
+                setup.hear(&work, "s", AgentEvent::Started);
+                setup.set_time(step);
+                setup.pass(1_000);
+                setup.hear(&work, "s", event);
+                assert_eq!(setup.state(), state, "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn late_events_never_undo_newer_ones_when_the_time_is_set() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.hear(&work, "s", AgentEvent::Finished);
+            setup.set_time(step);
+            setup.pass(100);
+            setup.hear_late(&work, "s", AgentEvent::Started, 150);
+            assert_eq!(setup.state(), SessionState::Finished, "{step}");
+
+            // Nor does one of a session that has closed, until it is forgotten.
+            setup.hear(&work, "s", AgentEvent::Ended);
+            setup.set_time(step);
+            setup.pass(1_000);
+            setup.hear_late(&work, "s", AgentEvent::Resumed, 1_100);
+            assert!(setup.service.snapshot().sessions.is_empty(), "{step}");
+            setup.pass(MINUTE);
+            setup.hear(&work, "s", AgentEvent::Started);
+            assert_eq!(setup.state(), SessionState::Working, "{step}");
+        }
+    }
+
+    #[test]
+    fn sessions_expire_on_time_when_the_time_is_set() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.hear(&work, "waiting", AgentEvent::NeedsYou);
+            setup.hear(&work, "done", AgentEvent::Finished);
+            setup.set_time(step);
+            setup.run(4 * MINUTE);
+            assert_eq!(setup.service.snapshot().sessions.len(), 2, "{step}");
+            setup.run(2 * MINUTE);
+            assert_eq!(setup.state(), SessionState::NeedsYou, "{step}");
+        }
+    }
+
+    #[test]
+    fn shown_times_follow_the_computers_time() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.answer(&work, Ok(window(1.0)));
+            setup.hear(&work, "s", AgentEvent::Started);
+            setup.run(MINUTE);
+            let told = lock(&setup.told).len();
+            setup.set_time(step);
+            setup.service.tick();
+            setup.service.tick();
+            assert_eq!(lock(&setup.told).len(), told + 1, "{step}: told once");
+
+            let snapshot = lock(&setup.told).last().unwrap().clone();
+            let ago = Some(setup.now().wall - MINUTE);
+            assert_eq!(snapshot.accounts[0].usage.read_at, ago, "{step}");
+            assert_eq!(snapshot.accounts[0].last_event_at, ago, "{step}");
+            assert_eq!(Some(snapshot.sessions[0].since), ago, "{step}");
+            assert_eq!(snapshot.sessions[0].started_at, ago, "{step}");
+        }
+    }
+
+    #[test]
+    fn a_long_sleep_keeps_alerts_and_shows_no_old_number_as_current() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Ok(window(1.0)));
+        setup.hear(&work, "waiting", AgentEvent::NeedsYou);
+        setup.hear(&work, "done", AgentEvent::Failed);
+        setup.run(MINUTE);
+
+        setup.pass(60 * HOUR);
+        assert!(setup.dto(&work).usage.stale, "before the timer runs again");
+        setup.service.tick();
+        let awake = lock(&setup.told).last().unwrap().clone();
+        assert!(awake.accounts[0].usage.stale && awake.accounts[0].usage.reading);
+        assert_eq!(awake.sessions.len(), 2, "both alerts are still there");
+        // The waiting time does count the sleep.
+        let since = setup.now().wall - 60 * HOUR - MINUTE;
+        assert_eq!(awake.sessions[0].since, since);
+        setup.answer(&work, Ok(window(2.0)));
+        assert!(!setup.dto(&work).usage.stale);
+
+        // What was left of each limit before the sleep still applies after it.
+        setup.run(5 * MINUTE);
+        assert_eq!(setup.state(), SessionState::NeedsYou);
+        setup.run(12 * HOUR);
+        assert!(setup.service.snapshot().sessions.is_empty());
+    }
+
+    #[test]
+    fn an_event_that_arrives_before_the_timer_after_a_sleep_does_not_stretch_a_limit() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.hear(&work, "s", AgentEvent::Started);
+        setup.pass(8 * HOUR);
+        setup.hear(&work, "s", AgentEvent::Finished);
+        assert_eq!(setup.state(), SessionState::Finished);
+        setup.run(5 * MINUTE);
+        assert!(setup.service.snapshot().sessions.is_empty());
+    }
+
+    #[test]
+    fn a_read_that_spans_a_sleep_gives_old_numbers_and_is_done_again() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Ok(window(1.0)));
+        setup.run(POLL_EVERY);
+        let (_, spanning) = setup.asked.recv_timeout(WAIT).expect("a read");
+        setup.pass(8 * HOUR);
+        setup.service.tick();
+        let awake = lock(&setup.told).last().unwrap().clone();
+        assert!(awake.accounts[0].usage.stale, "told at once");
+        spanning.send(Ok(window(1.0))).unwrap();
+        setup.wait_until_read(&work);
+        assert!(setup.dto(&work).usage.stale);
+        setup.service.tick();
+        setup.answer(&work, Ok(window(2.0)));
+        assert!(!setup.dto(&work).usage.stale);
     }
 }

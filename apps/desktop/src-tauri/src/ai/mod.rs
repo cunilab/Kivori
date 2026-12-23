@@ -3,6 +3,7 @@
 //!
 //! Kivori never reads a credential file and never keeps a prompt or a reply.
 
+pub mod clock;
 pub mod forwarder;
 pub mod hooks;
 pub mod model;
@@ -26,7 +27,7 @@ pub fn this_program() -> std::path::PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
 
-/// The time as Unix milliseconds.
+/// The time of day as Unix milliseconds. For people to read: never measure with it ([`clock`]).
 #[must_use]
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()

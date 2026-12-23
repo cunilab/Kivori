@@ -7,6 +7,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use kivori_desktop::ai::clock::up_ms;
 use kivori_desktop::ai::hooks::{self, Target};
 use kivori_desktop::ai::model::Provider;
 use kivori_desktop::ai::providers::{tool, READ_MARKER};
@@ -114,7 +115,9 @@ fn installed_lines_report_through_the_real_program_and_are_silent_without_the_ap
         })
         .expect("receiver");
 
+        let before = up_ms();
         let (output, took) = run(as_the_tool_runs_it(provider, &handler), &input);
+        let after = up_ms();
         silent_success(&output);
         let report = reports.recv_timeout(LIMIT).expect("a report");
         assert_eq!(report.event, AgentEvent::Started);
@@ -123,6 +126,8 @@ fn installed_lines_report_through_the_real_program_and_are_silent_without_the_ap
             (report.account.as_str(), report.session.as_str()),
             (ACCOUNT, "s1")
         );
+        // Another program's time, on the clock this one reads.
+        assert!((before..=after).contains(&report.at), "{}", report.at);
         println!("{provider:?}: reported in {took:?}");
 
         // Kivori's own usage reads are not the person's agents.

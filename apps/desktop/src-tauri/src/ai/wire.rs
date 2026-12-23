@@ -28,7 +28,7 @@ pub struct Report {
     pub account: String,
     pub session: String,
     pub event: AgentEvent,
-    /// When the hook started, Unix milliseconds.
+    /// When the hook started, on the clock of [`super::clock::up_ms`].
     pub at: u64,
 }
 

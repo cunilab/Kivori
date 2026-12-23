@@ -18,6 +18,8 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 - Codex: `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`.
 - Variables that would swap in another credential or server are removed first. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one account, at most 30 s per read. A window whose reset time has passed is out of date.
 
+**Time.** Ages, waits and event order use the computer's running clock, which includes sleep and which nobody can set. Hooks and the app read the same one. The time of day is used only for display and against the reset times the tools report. Setting the computer's time therefore stops no read and loses no event. Time asleep does not count towards a session's limit.
+
 **Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name and session id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
 
 **Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing.
@@ -36,12 +38,14 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Codex runs new or changed lines only after the person trusts them with `/hooks`.
   - Hooks an administrator manages still run during a usage read.
   - A reading can outlast its window. The window then shows as out of date, and Use next does not offer that account until a current reading arrives, even if its other limits are current.
+  - While the computer's time of day is wrong, a usage window can look ended too early or too late, because its reset time is a time of day.
   - Closing a session that is working removes it without a "finished" alert.
 - Each hook event starts Kivori's program once. The times measured on Windows are in [architecture.md](../architecture.md#ai-accounts-and-agent-alerts-adr-0020).
 - Lines name the program's full path. After Kivori moves, the accounts page says they are out of date and offers to update them.
 
 ## Alternatives considered
 
+- The time of day for everything: rejected. When a computer's time was put back 8 hours, reads stopped, old numbers counted as current and new events were dropped.
 - Reading the tools' credential files and calling the vendors' services: rejected, it collects sign-ins.
 - HTTP hooks: rejected, Codex runs command hooks and MCP tools only, and one command forwarder serves both.
 - Named pipes or Unix sockets: they would leave the offline guards unchanged, but need separate code for Windows. Loopback TCP with a token is one standard-library path for all systems.

@@ -2,6 +2,8 @@
 //!
 //! Hooks run as separate processes, so two events can arrive out of order. Each carries the time its
 //! process started; an older one never overwrites a newer one.
+//!
+//! All times here are on the clock of [`super::clock::up_ms`], which nobody can set.
 
 use super::model::SessionState;
 
@@ -46,13 +48,22 @@ pub struct Session {
     pub started_at: Option<u64>,
     /// Start time of the newest event applied.
     event_at: u64,
+    expires_at: u64,
 }
 
 #[derive(Debug, Default)]
 pub struct Sessions {
     list: Vec<Session>,
-    /// `(account, session, closed at)`.
+    /// `(account, session, ignored until)`.
     closed: Vec<(String, String, u64)>,
+}
+
+const fn limit(state: SessionState) -> u64 {
+    match state {
+        SessionState::Working => WORKING_LIMIT,
+        SessionState::NeedsYou => NEEDS_YOU_LIMIT,
+        SessionState::Finished | SessionState::Failed | SessionState::Idle => ENDED_LIMIT,
+    }
 }
 
 impl Sessions {
@@ -73,10 +84,9 @@ impl Sessions {
         use AgentEvent as E;
         use SessionState as S;
 
-        // A clock that disagrees must not freeze a session by dating an event in the future.
+        // A wrong time must not freeze a session by dating an event in the future.
         let at = at.min(now);
-        self.closed
-            .retain(|(_, _, when)| now.saturating_sub(*when) < CLOSED_MEMORY);
+        self.closed.retain(|(_, _, until)| now < *until);
         if self
             .closed
             .iter()
@@ -90,8 +100,11 @@ impl Sessions {
             .position(|s| s.account_id == account_id && s.id == session_id);
 
         if event == E::Ended {
-            self.closed
-                .push((account_id.to_string(), session_id.to_string(), now));
+            self.closed.push((
+                account_id.to_string(),
+                session_id.to_string(),
+                now + CLOSED_MEMORY,
+            ));
             return index.is_some_and(|index| {
                 self.list.remove(index);
                 true
@@ -115,6 +128,7 @@ impl Sessions {
                 since: at,
                 started_at: (event == E::Started).then_some(at),
                 event_at: at,
+                expires_at: now + limit(state),
             });
             return true;
         };
@@ -139,6 +153,10 @@ impl Sessions {
         };
         if event == E::Started && before != S::Working {
             session.started_at = Some(at);
+        }
+        // Any news keeps a working session; the others count from when they began.
+        if next != before || next == S::Working {
+            session.expires_at = now + limit(next);
         }
         if next == before {
             return false;
@@ -173,17 +191,19 @@ impl Sessions {
     /// Removes what has gone stale. Returns whether anything did.
     pub fn expire(&mut self, now: u64) -> bool {
         let before = self.list.len();
-        self.list.retain(|s| {
-            let (from, limit) = match s.state {
-                SessionState::Working => (s.event_at, WORKING_LIMIT),
-                SessionState::NeedsYou => (s.since, NEEDS_YOU_LIMIT),
-                SessionState::Finished | SessionState::Failed | SessionState::Idle => {
-                    (s.since, ENDED_LIMIT)
-                }
-            };
-            now.saturating_sub(from) < limit
-        });
+        self.list.retain(|s| now < s.expires_at);
         before != self.list.len()
+    }
+
+    /// The computer slept for this long. Neither an agent nor the person could do anything then, so
+    /// it does not count towards a limit.
+    pub fn slept(&mut self, time: u64) {
+        for session in &mut self.list {
+            session.expires_at += time;
+        }
+        for (_, _, until) in &mut self.closed {
+            *until += time;
+        }
     }
 
     pub fn remove_account(&mut self, account_id: &str) {
@@ -326,5 +346,17 @@ mod tests {
         }
         assert_eq!(sessions.list().len(), MAX_PER_ACCOUNT);
         assert_eq!(sessions.list()[0].id, "68");
+    }
+
+    #[test]
+    fn sleep_does_not_count_towards_a_limit() {
+        let mut sessions = run(&[(E::NeedsYou, 0)]);
+        sessions.apply("a", "closed", E::Ended, T, T);
+        let sleep = 3 * NEEDS_YOU_LIMIT;
+        sessions.slept(sleep);
+        // A hook the sleep froze reports the closed session late.
+        assert!(!sessions.apply("a", "closed", E::Resumed, T, T + sleep + 1));
+        assert!(!sessions.expire(T + sleep + NEEDS_YOU_LIMIT - 1));
+        assert!(sessions.expire(T + sleep + NEEDS_YOU_LIMIT));
     }
 }

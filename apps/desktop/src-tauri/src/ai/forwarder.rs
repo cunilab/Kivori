@@ -22,7 +22,7 @@ const BOM: &[u8] = b"\xef\xbb\xbf";
 /// Runs one hook. Every failure is silent: a hook must never disturb the agent.
 pub fn run(args: impl Iterator<Item = OsString>) {
     std::panic::set_hook(Box::new(|_| {}));
-    let at = super::now_ms();
+    let at = super::clock::up_ms();
     let mut input = io::stdin().lock();
     if std::env::var_os(READ_MARKER).is_none() {
         let _ = forward(args, &mut input, at);
