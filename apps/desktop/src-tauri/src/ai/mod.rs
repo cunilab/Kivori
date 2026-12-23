@@ -4,6 +4,8 @@
 //! Kivori never reads a credential file and never keeps a prompt or a reply.
 
 pub mod model;
+pub mod process;
+pub mod providers;
 pub mod sessions;
 pub mod store;
 

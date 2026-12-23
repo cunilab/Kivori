@@ -1,0 +1,261 @@
+//! What differs between AI tools: how usage is read, which hooks report events and what they mean.
+//! A new provider is one new file here, one [`Provider`] variant and one line in [`tool`].
+
+pub mod claude;
+pub mod codex;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use serde::Deserialize;
+
+use super::model::{Provider, UsageProblem, UsageWindow};
+use super::sessions::AgentEvent;
+
+/// Set on the tools Kivori starts, so that their hooks are never counted as the person's agents.
+pub const READ_MARKER: &str = "KIVORI_USAGE_READ";
+
+/// One hook line Kivori adds.
+#[derive(Debug, Clone, Copy)]
+pub struct HookSpec {
+    pub event: &'static str,
+    pub matcher: Option<&'static str>,
+    /// The agent does not wait for it.
+    pub background: bool,
+    pub timeout_s: u32,
+}
+
+/// The only fields of a hook's input that are ever read. Everything else, prompts and replies
+/// included, is skipped by the parser without being kept.
+#[derive(Debug, Deserialize)]
+pub struct HookInput {
+    pub hook_event_name: String,
+    pub session_id: String,
+    #[serde(default)]
+    pub notification_type: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub background_tasks: Option<Vec<BackgroundTask>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BackgroundTask {
+    #[serde(rename = "type", default)]
+    pub kind: String,
+}
+
+/// Everything a usage read needs.
+pub struct ReadContext<'a> {
+    pub program: &'a Path,
+    /// `None` = the tool's own default folder.
+    pub folder: Option<&'a Path>,
+    /// An empty folder of Kivori's own, so no project's settings take part.
+    pub work_dir: &'a Path,
+    pub timeout: Duration,
+}
+
+impl ReadContext<'_> {
+    /// The tool, set up to use this account's own sign-in and nothing from the environment.
+    fn command(&self, folder_variable: &str, credential_variables: &[&str]) -> Command {
+        let mut command = Command::new(self.program);
+        command.current_dir(self.work_dir).env(READ_MARKER, "1");
+        for name in credential_variables {
+            command.env_remove(name);
+        }
+        match self.folder {
+            Some(folder) => command.env(folder_variable, folder),
+            None => command.env_remove(folder_variable),
+        };
+        command
+    }
+}
+
+pub trait Tool: Sync {
+    /// The program's name.
+    fn program(&self) -> &'static str;
+    /// The settings file in an account's folder that holds hooks.
+    fn hook_file(&self, config_dir: &Path) -> PathBuf;
+    fn hooks(&self) -> &'static [HookSpec];
+    /// What a hook's input means for the session.
+    fn event(&self, input: &HookInput) -> Option<AgentEvent>;
+    fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem>;
+}
+
+#[must_use]
+pub fn tool(provider: Provider) -> &'static dyn Tool {
+    match provider {
+        Provider::Claude => &claude::Claude,
+        Provider::Codex => &codex::Codex,
+    }
+}
+
+/// A percentage as a tool sent it, kept within 0 to 100.
+fn percent(value: f64) -> Option<f64> {
+    value.is_finite().then(|| value.clamp(0.0, 100.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_never_inherits_another_sign_in() {
+        let context = ReadContext {
+            program: Path::new("tool"),
+            folder: None,
+            work_dir: Path::new("work"),
+            timeout: Duration::from_secs(1),
+        };
+        let envs = |command: &Command| {
+            command
+                .get_envs()
+                .map(|(key, value)| {
+                    (
+                        key.to_string_lossy().into_owned(),
+                        value.map(|v| v.to_string_lossy().into_owned()),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let default = envs(&context.command("TOOL_HOME", &["TOOL_KEY"]));
+        assert!(default.contains(&("TOOL_HOME".into(), None)));
+        assert!(default.contains(&("TOOL_KEY".into(), None)));
+        assert!(default.contains(&(READ_MARKER.into(), Some("1".into()))));
+        let own = ReadContext {
+            folder: Some(Path::new("second")),
+            ..context
+        };
+        assert!(envs(&own.command("TOOL_HOME", &[]))
+            .contains(&("TOOL_HOME".into(), Some("second".into()))));
+    }
+
+    /// A stand-in tool: a script that records what it was given and prints prepared answers.
+    fn fake(dir: &Path, windows: &str, unix: &str) -> std::path::PathBuf {
+        if cfg!(windows) {
+            let path = dir.join("tool.cmd");
+            std::fs::write(&path, windows.replace('\n', "\r\n")).unwrap();
+            path
+        } else {
+            let path = dir.join("tool.sh");
+            std::fs::write(
+                &path,
+                format!("#!/bin/sh\ncd \"$(dirname \"$0\")\"\n{unix}"),
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            path
+        }
+    }
+
+    fn read(
+        provider: Provider,
+        program: &Path,
+        dir: &Path,
+    ) -> Result<Vec<UsageWindow>, UsageProblem> {
+        tool(provider).read_usage(&ReadContext {
+            program,
+            folder: Some(dir),
+            work_dir: dir,
+            timeout: Duration::from_secs(20),
+        })
+    }
+
+    fn fake_claude(dir: &Path) -> std::path::PathBuf {
+        fake(
+            dir,
+            "@echo off\ncd /d \"%~dp0\"\nif \"%1\"==\"auth\" goto auth\necho %*> args.txt\nfindstr \"^\" > stdin.txt\ntype run.jsonl\nexit /b 0\n:auth\ntype auth.json\nexit /b 1\n",
+            "if [ \"$1\" = auth ]; then cat auth.json; exit 1; fi\nprintf '%s\\n' \"$*\" > args.txt\ncat > stdin.txt\ncat run.jsonl\n",
+        )
+    }
+
+    #[test]
+    fn claude_gets_the_command_on_standard_input_with_hooks_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("run.jsonl"),
+            concat!(
+                r#"{"type":"assistant","usage_report":{"session":{"total_cost_usd":0},"rate_limits":{"limits":[{"kind":"session","percent":7,"resets_at":null}]}}}"#,
+                "\n",
+                r#"{"type":"result","total_cost_usd":0}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        let program = fake_claude(root);
+        let windows = read(Provider::Claude, &program, root).unwrap();
+        assert_eq!(windows[0].used_percent, 7.0);
+        let stdin = std::fs::read_to_string(root.join("stdin.txt")).unwrap();
+        assert_eq!(stdin.trim(), "/usage");
+        let args = std::fs::read_to_string(root.join("args.txt")).unwrap();
+        assert!(!args.contains("/usage"), "{args}");
+        for wanted in [
+            "-p",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--settings",
+        ] {
+            assert!(args.contains(wanted), "{wanted} in {args}");
+        }
+        let settings = std::fs::read_to_string(root.join("no-hooks.json")).unwrap();
+        assert!(settings.contains("\"disableAllHooks\": true"));
+    }
+
+    #[test]
+    fn claude_without_a_report_is_signed_out_or_without_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("run.jsonl"),
+            "{\"type\":\"assistant\"}\n{\"type\":\"result\",\"total_cost_usd\":0}\n",
+        )
+        .unwrap();
+        let program = fake_claude(root);
+        for (status, problem) in [
+            (
+                "{\"loggedIn\": false, \"authMethod\": \"none\"}\n",
+                UsageProblem::SignedOut,
+            ),
+            ("{\"loggedIn\": true}\n", UsageProblem::NoLimits),
+        ] {
+            std::fs::write(root.join("auth.json"), status).unwrap();
+            assert_eq!(read(Provider::Claude, &program, root), Err(problem));
+        }
+    }
+
+    #[test]
+    fn codex_is_asked_over_its_app_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let program = fake(
+            root,
+            "@echo off\ncd /d \"%~dp0\"\ntype replies.jsonl\nfindstr \"^\" > stdin.txt\n",
+            "cat replies.jsonl\ncat > stdin.txt\n",
+        );
+        let replies = |third: &str| {
+            format!(
+                "{}\n{}\n{}\n{third}\n",
+                r#"{"id":1,"result":{}}"#,
+                r#"{"method":"remoteControl/status/changed","params":{}}"#,
+                r#"{"id":2,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}"#,
+            )
+        };
+        let limits = r#"{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1730947200}}}}"#;
+        std::fs::write(root.join("replies.jsonl"), replies(limits)).unwrap();
+        let windows = read(Provider::Codex, &program, root).unwrap();
+        assert_eq!(windows[0].used_percent, 12.0);
+
+        let signed_out = r#"{"id":3,"error":{"code":-32600,"message":"codex account authentication required to read rate limits"}}"#;
+        std::fs::write(root.join("replies.jsonl"), replies(signed_out)).unwrap();
+        assert_eq!(
+            read(Provider::Codex, &program, root),
+            Err(UsageProblem::SignedOut)
+        );
+    }
+}
