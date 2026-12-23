@@ -193,6 +193,8 @@ struct Shared {
     reader: Box<Reader>,
     version: Box<VersionReader>,
     notify: Box<Notify>,
+    /// Held while a snapshot is taken and sent, so that an older one never arrives last.
+    publishing: Mutex<()>,
     clock: Box<Clock>,
 }
 
@@ -262,6 +264,7 @@ impl AiService {
                 reader,
                 version,
                 notify,
+                publishing: Mutex::new(()),
                 clock,
             }),
             receiver: Arc::default(),
@@ -313,6 +316,7 @@ impl AiService {
     }
 
     fn publish(&self) -> Snapshot {
+        let _turn = lock(&self.shared.publishing);
         let snapshot = self.snapshot();
         (self.shared.notify)(&snapshot);
         snapshot
@@ -709,6 +713,8 @@ mod tests {
         time: Arc<Mutex<Now>>,
         /// The installed version of every tool.
         version: Arc<Mutex<Option<Version>>>,
+        /// Makes the next snapshot take this long to send, and says here when it began.
+        slow: Arc<Mutex<Option<(Duration, mpsc::Sender<()>)>>>,
     }
 
     type Answer = Result<Vec<UsageWindow>, UsageProblem>;
@@ -741,11 +747,20 @@ mod tests {
         let telling_time = Arc::clone(&time);
         let version = Arc::new(Mutex::new(None));
         let installed = Arc::clone(&version);
+        let slow = Arc::new(Mutex::new(None::<(Duration, mpsc::Sender<()>)>));
+        let slowed = Arc::clone(&slow);
         let service = AiService::new(
             places(root.path()),
             reader,
             Box::new(move |_| *lock(&installed)),
-            Box::new(move |snapshot| lock(&telling).push(snapshot.clone())),
+            Box::new(move |snapshot| {
+                let slow = lock(&slowed).take();
+                if let Some((time, begun)) = slow {
+                    begun.send(()).unwrap();
+                    std::thread::sleep(time);
+                }
+                lock(&telling).push(snapshot.clone());
+            }),
             Box::new(move || *lock(&telling_time)),
         );
         Setup {
@@ -756,6 +771,7 @@ mod tests {
             told,
             time,
             version,
+            slow,
         }
     }
 
@@ -1356,5 +1372,30 @@ mod tests {
             .accounts
             .is_empty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
+    }
+
+    #[test]
+    fn an_older_snapshot_never_arrives_after_a_newer_one() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Ok(window(10.0)));
+        let rename = |name: &str| {
+            let change = AccountChange {
+                id: work.clone(),
+                name: name.to_string(),
+                usage_enabled: true,
+                alerts_enabled: true,
+            };
+            setup.service.update(&change).unwrap();
+        };
+        let (begun, wait) = mpsc::channel();
+        *lock(&setup.slow) = Some((Duration::from_millis(500), begun));
+        std::thread::scope(|scope| {
+            scope.spawn(|| rename("first"));
+            wait.recv_timeout(WAIT).unwrap();
+            rename("second");
+        });
+        let told = lock(&setup.told).last().unwrap().accounts[0].name.clone();
+        assert_eq!(told, "second");
     }
 }
