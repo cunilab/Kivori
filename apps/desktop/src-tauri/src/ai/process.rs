@@ -1,6 +1,7 @@
 //! Running a vendor tool: find it, talk to it over its standard streams and always end it within a
 //! time limit. Its standard error is discarded, so nothing it prints there is kept.
 
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -64,6 +65,13 @@ pub fn find_program(name: &str, home: &Path) -> Option<PathBuf> {
     )
 }
 
+/// `path` with the program's own folder in front.
+fn path_with(program: &Path, path: Option<&OsStr>) -> Option<OsString> {
+    let folder = program.parent().filter(|folder| folder.is_absolute())?;
+    let others = path.into_iter().flat_map(std::env::split_paths);
+    std::env::join_paths(std::iter::once(folder.to_path_buf()).chain(others)).ok()
+}
+
 /// Keeps a console program from opening a window beside the app.
 fn hide_window(command: &mut Command) {
     #[cfg(windows)]
@@ -91,6 +99,14 @@ impl Run {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         hide_window(&mut command);
+        // An app opened from the macOS or Linux desktop has a short PATH. A tool installed with npm
+        // starts through `env node`, and that node is beside it.
+        if cfg!(not(windows)) {
+            let path = std::env::var_os("PATH");
+            if let Some(path) = path_with(Path::new(command.get_program()), path.as_deref()) {
+                command.env("PATH", path);
+            }
+        }
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 UsageProblem::NotInstalled
@@ -218,5 +234,35 @@ mod tests {
         );
         assert_eq!(find_in("tool", [PathBuf::from(".")]), None);
         assert_eq!(find_in("other", [root.path().to_path_buf()]), None);
+    }
+
+    #[test]
+    fn a_tool_finds_the_programs_beside_it_first() {
+        let root = tempfile::tempdir().unwrap();
+        let (own, other) = (root.path().join("own"), root.path().join("other"));
+        let folders =
+            |path: Option<OsString>| std::env::split_paths(&path.unwrap()).collect::<Vec<_>>();
+        let path = path_with(&own.join("tool"), Some(other.as_os_str()));
+        assert_eq!(folders(path), [own.clone(), other]);
+        assert_eq!(folders(path_with(&own.join("tool"), None)), [own]);
+        assert_eq!(path_with(Path::new("tool"), None), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_script_runs_with_the_interpreter_beside_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            ("kivori-test-node", "#!/bin/sh\necho ran\n"),
+            ("tool", "#!/usr/bin/env kivori-test-node\n"),
+        ] {
+            let path = root.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let command = Command::new(root.path().join("tool"));
+        let mut run = Run::start(command, Duration::from_secs(10)).unwrap();
+        assert_eq!(run.line(), Ok(Some("ran".to_string())));
     }
 }

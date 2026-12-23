@@ -14,14 +14,19 @@ use crate::ai::sessions::AgentEvent;
 
 /// Variables that would make the read use a credential or server other than the folder's own
 /// sign-in (code.claude.com/docs/en/authentication).
-const CREDENTIALS: [&str; 8] = [
+const CREDENTIALS: [&str; 13] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_FEDERATION_RULE_ID",
     "ANTHROPIC_PROFILE",
     "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_MANTLE",
     "CLAUDE_CODE_USE_VERTEX",
 ];
 /// The only settings a read uses: no hooks or status line, and no skill or command in place of
@@ -560,6 +565,27 @@ mod tests {
                 spec.event
             ));
             assert!(Claude.event(&input).is_some(), "{}", spec.event);
+        }
+    }
+
+    /// Every way to choose another provider or sign-in that ranks above the folder's own one
+    /// (code.claude.com/docs/en/authentication and /env-vars, read for version 2.1.357).
+    #[test]
+    fn a_read_uses_no_other_provider_or_sign_in() {
+        for name in [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_FEDERATION_RULE_ID",
+            "ANTHROPIC_PROFILE",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+            "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_FOUNDRY",
+            "CLAUDE_CODE_USE_MANTLE",
+            "CLAUDE_CODE_USE_VERTEX",
+        ] {
+            assert!(CREDENTIALS.contains(&name), "{name}");
         }
     }
 }
