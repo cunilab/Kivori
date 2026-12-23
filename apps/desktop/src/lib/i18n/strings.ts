@@ -90,6 +90,10 @@ export const strings = {
       title: 'What Kivori cannot tell',
       question:
         'A question written as ordinary text looks like finished work, so it shows as finished.',
+      approval:
+        'No tool reports that you approved something. “Needs you” stays until the approved tool has finished, which can take minutes.',
+      parallel:
+        'When one agent runs several tools at once, or Codex uses subagents, “needs you” can go away while another request still waits.',
       folders: 'Alerts come only from sessions that use an account’s folder.',
       headless:
         'A run without a window can end before “finished” arrives. It then just disappears.',

@@ -471,6 +471,7 @@ impl AiService {
             let changed = state.sessions.apply(
                 &report.account,
                 &report.session,
+                report.agent.as_deref().unwrap_or_default(),
                 report.event,
                 report.at,
                 now,
@@ -788,6 +789,7 @@ mod tests {
                 provider: Provider::Claude,
                 account: account.to_string(),
                 session: session.to_string(),
+                agent: None,
                 event,
                 at: self.now().up - late,
             });
@@ -832,6 +834,7 @@ mod tests {
             provider: Provider::Codex,
             account: work.clone(),
             session: "s".into(),
+            agent: None,
             event: AgentEvent::Started,
             at: setup.now().up,
         });

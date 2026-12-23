@@ -68,6 +68,11 @@ impl Tool for Codex {
         })
     }
 
+    /// Codex names no agent for an approval or a tool, and gives subagents their parent's session.
+    fn agent<'a>(&self, _: &'a HookInput) -> Option<&'a str> {
+        None
+    }
+
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
         let mut command = context.command("CODEX_HOME", &CREDENTIALS);
         command.arg("app-server");
@@ -301,6 +306,7 @@ mod tests {
             Codex.event(&HookInput {
                 hook_event_name: name.to_string(),
                 session_id: "s".to_string(),
+                agent_id: None,
                 notification_type: None,
                 status: status.map(str::to_string),
                 background_tasks: None,

@@ -27,12 +27,15 @@ pub struct Report {
     pub provider: Provider,
     pub account: String,
     pub session: String,
+    /// The subagent the event is about. `None` for the main agent, or when the tool does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub event: AgentEvent,
-    /// When the hook started, on the clock of [`super::clock::up_ms`].
+    /// When the forwarder started, which is after the shell that runs it, on the clock of [`super::clock::up_ms`].
     pub at: u64,
 }
 
-/// Whether a session id is safe to keep.
+/// Whether a session or agent id is safe to keep.
 #[must_use]
 pub fn valid_session(session: &str) -> bool {
     !session.is_empty() && session.len() <= MAX_SESSION && !session.chars().any(char::is_control)

@@ -156,7 +156,8 @@ fn receive(mut stream: TcpStream, token: &str) -> Option<Report> {
     let report: Report = serde_json::from_slice(&message).ok()?;
     let account =
         report.account.len() <= 32 && report.account.bytes().all(|b| b.is_ascii_hexdigit());
-    (same(&report.token, token) && account && valid_session(&report.session)).then_some(report)
+    let ids = valid_session(&report.session) && report.agent.as_deref().is_none_or(valid_session);
+    (same(&report.token, token) && account && ids).then_some(report)
 }
 
 #[cfg(test)]
@@ -190,6 +191,7 @@ mod tests {
             provider: Provider::Claude,
             account: "0123456789abcdef".to_string(),
             session: session.to_string(),
+            agent: None,
             event: AgentEvent::Started,
             at: 1,
         })
@@ -221,12 +223,14 @@ mod tests {
         let extra = good.replacen('{', r#"{"approve":true,"#, 1);
         let huge = report(&endpoint.token, &"s".repeat(MAX_MESSAGE));
         let long = report(&endpoint.token, &"s".repeat(129));
+        let long_agent = good.replacen('{', &format!(r#"{{"agent":"{}","#, "a".repeat(129)), 1);
         for bad in [
             wrong,
             empty,
             extra,
             huge,
             long,
+            long_agent,
             "GET / HTTP/1.1".to_string(),
             "not json".to_string(),
         ] {

@@ -33,6 +33,8 @@ pub struct HookInput {
     pub hook_event_name: String,
     pub session_id: String,
     #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
     pub notification_type: Option<String>,
     #[serde(default)]
     pub status: Option<String>,
@@ -80,6 +82,8 @@ pub trait Tool: Sync {
     fn hooks(&self) -> &'static [HookSpec];
     /// What a hook's input means for the session.
     fn event(&self, input: &HookInput) -> Option<AgentEvent>;
+    /// The subagent the event is about, if the tool documents that it says so.
+    fn agent<'a>(&self, input: &'a HookInput) -> Option<&'a str>;
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem>;
 }
 

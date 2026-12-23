@@ -58,15 +58,21 @@ const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec
     }
 }
 
-const HOOKS: [HookSpec; 9] = [
+/// Permission prompts, and the forms and pages an MCP server asks for. The last two say that one was
+/// answered.
+const NOTIFICATIONS: &str = "permission_prompt|elicitation_dialog|elicitation_url_dialog|\
+    elicitation_response|elicitation_complete";
+
+const HOOKS: [HookSpec; 10] = [
     hook("UserPromptSubmit", true, 10),
     hook("PermissionRequest", true, 10),
     HookSpec {
-        matcher: Some("permission_prompt"),
+        matcher: Some(NOTIFICATIONS),
         ..hook("Notification", true, 10)
     },
     hook("PostToolUse", true, 10),
     hook("PostToolUseFailure", true, 10),
+    hook("SubagentStop", true, 10),
     hook("Stop", true, 10),
     hook("StopFailure", true, 10),
     // Claude Code ignores `async` here, and a session that is closing does not wait for one.
@@ -93,9 +99,13 @@ impl Tool for Claude {
         Some(match input.hook_event_name.as_str() {
             "UserPromptSubmit" => AgentEvent::Started,
             "PermissionRequest" => AgentEvent::NeedsYou,
-            "Notification" if input.notification_type.as_deref() == Some("permission_prompt") => {
-                AgentEvent::NeedsYou
-            }
+            "Notification" => match input.notification_type.as_deref()? {
+                "permission_prompt" => AgentEvent::StillNeedsYou,
+                "elicitation_dialog" | "elicitation_url_dialog" => AgentEvent::NeedsYou,
+                "elicitation_response" | "elicitation_complete" => AgentEvent::Resumed,
+                _ => return None,
+            },
+            "SubagentStop" => AgentEvent::AgentEnded,
             "PostToolUse" | "PostToolUseFailure" => AgentEvent::Resumed,
             "Stop" => {
                 let busy = input.background_tasks.iter().flatten().any(|task| {
@@ -114,6 +124,10 @@ impl Tool for Claude {
             "SessionEnd" => AgentEvent::Ended,
             _ => return None,
         })
+    }
+
+    fn agent<'a>(&self, input: &'a HookInput) -> Option<&'a str> {
+        input.agent_id.as_deref()
     }
 
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
@@ -486,16 +500,24 @@ mod tests {
             Some(E::Started)
         );
         assert_eq!(with("PermissionRequest", ""), Some(E::NeedsYou));
+        for (kind, meaning) in [
+            ("permission_prompt", Some(E::StillNeedsYou)),
+            ("elicitation_dialog", Some(E::NeedsYou)),
+            ("elicitation_url_dialog", Some(E::NeedsYou)),
+            ("elicitation_response", Some(E::Resumed)),
+            ("elicitation_complete", Some(E::Resumed)),
+            ("idle_prompt", None),
+        ] {
+            let extra = format!(r#","notification_type":"{kind}""#);
+            assert_eq!(with("Notification", &extra), meaning, "{kind}");
+            assert_eq!(
+                NOTIFICATIONS.split('|').any(|k| k == kind),
+                meaning.is_some()
+            );
+        }
         assert_eq!(
-            with(
-                "Notification",
-                r#","notification_type":"permission_prompt""#
-            ),
-            Some(E::NeedsYou)
-        );
-        assert_eq!(
-            with("Notification", r#","notification_type":"idle_prompt""#),
-            None
+            with("SubagentStop", r#","agent_id":"a""#),
+            Some(E::AgentEnded)
         );
         assert_eq!(with("PostToolUse", ""), Some(E::Resumed));
         assert_eq!(with("PostToolUseFailure", ""), Some(E::Resumed));

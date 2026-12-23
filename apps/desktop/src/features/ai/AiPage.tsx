@@ -57,6 +57,8 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
           <CardContent>
             <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
               <li>{t.limits.question}</li>
+              <li>{t.limits.approval}</li>
+              <li>{t.limits.parallel}</li>
               <li>{t.limits.folders}</li>
               <li>{t.limits.headless}</li>
             </ul>

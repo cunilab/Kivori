@@ -20,7 +20,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Time.** Ages, waits and event order use the computer's running clock, which includes sleep and which nobody can set. Hooks and the app read the same one. The time of day is used only for display and against the reset times the tools report. Setting the computer's time therefore stops no read and loses no event. Time asleep does not count towards a session's limit.
 
-**Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name and session id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
+**Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name, the session id and the subagent id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
 
 **Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing.
 
@@ -32,6 +32,11 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 - Claude Code documents its usage report as experimental. A change shows as "not understood", never as a guess.
 - Known limits:
   - A question written as ordinary text looks like finished work.
+  - No hook reports an approval, so "needs you" stays until the approved tool has finished.
+  - Claude Code names the subagent in each event, so every agent waits for itself. Requests of one agent that wait side by side cannot be told apart: the first tool that finishes clears them all. Codex names no agent, so there this holds for a whole session with its subagents.
+  - Claude Code reports a sandbox network prompt only as a general reminder after about 6 seconds. It is not counted separately while another agent already waits.
+  - Interrupting the main agent keeps the alert of a subagent that waited, because it may still be running. The alert goes when that subagent ends or the whole session finishes.
+  - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds.
   - Sessions that use another folder are not seen.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
   - The `Interrupt` hook needs Claude Code 2.1.335 or later.

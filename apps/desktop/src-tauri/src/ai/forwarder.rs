@@ -52,13 +52,14 @@ fn forward(
     // Fields that are not named in `HookInput` are skipped without being stored.
     let hook: HookInput = serde_json::from_reader(input).ok()?;
     let event = tool(provider).event(&hook)?;
-    if !valid_session(&hook.session_id) {
+    if !valid_session(&hook.session_id) || !hook.agent_id.as_deref().is_none_or(valid_session) {
         return None;
     }
     let mut message = serde_json::to_vec(&Report {
         token: endpoint.token,
         provider,
         account,
+        agent: tool(provider).agent(&hook).map(str::to_string),
         session: hook.session_id,
         event,
         at,
@@ -106,7 +107,7 @@ mod tests {
         let listener = TcpListener::bind(loopback(0)).unwrap();
         let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
         let hook = format!(
-            "\u{feff}{{\"hook_event_name\":\"Stop\",\"session_id\":\"s1\",\"prompt\":\"{PROMPT}\",\
+            "\u{feff}{{\"hook_event_name\":\"Stop\",\"session_id\":\"s1\",\"agent_id\":\"a1\",\"prompt\":\"{PROMPT}\",\
              \"last_assistant_message\":\"{PROMPT}\",\"transcript_path\":\"/{PROMPT}\",\
              \"cwd\":\"/{PROMPT}\",\"background_tasks\":[{{\"type\":\"shell\",\"command\":\"{PROMPT}\"}}]}}"
         );
@@ -117,6 +118,7 @@ mod tests {
         assert!(!sent.contains(PROMPT), "{sent}");
         let report: Report = serde_json::from_str(&sent).unwrap();
         assert_eq!(report.session, "s1");
+        assert_eq!(report.agent.as_deref(), Some("a1"));
         assert_eq!(report.event, crate::ai::sessions::AgentEvent::Finished);
         assert_eq!((report.token.as_str(), report.at), ("t", 42));
     }
