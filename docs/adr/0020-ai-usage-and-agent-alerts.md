@@ -22,7 +22,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name, the session id and the subagent id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
 
-**Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing.
+**Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. If putting the new file in place fails halfway, the old one is put back.
 
 **Offline guards.** `src/ai/receiver.rs` and `src/ai/forwarder.rs` may name a TCP socket; nothing else outside `src/updater/` may, and `tests/offline_smoke.rs` checks that those two can only use 127.0.0.1.
 
@@ -39,12 +39,13 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds.
   - Sessions that use another folder are not seen.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
-  - The `Interrupt` hook needs Claude Code 2.1.335 or later.
+  - The `Interrupt` hook needs Claude Code 2.1.335 and `StopFailure` 2.1.78. Older versions warn about an unknown event at every start, or ignore the whole settings file, so Kivori asks `claude --version` (free, hourly, only with a Claude account) and leaves these two out below that or when the version is unknown. After an upgrade the page offers to update the lines. The version is that of the program Kivori finds; a second, older installation can still warn.
   - Codex runs new or changed lines only after the person trusts them with `/hooks`.
   - Hooks an administrator manages still run during a usage read. A managed skill named `usage` may still replace the command; the limits above then apply.
   - Settings a person keeps for Claude Code, such as a proxy or a helper that supplies a key, are not used for a read.
   - A reading can outlast its window. The window then shows as out of date, and Use next does not offer that account until a current reading arrives, even if its other limits are current.
   - While the computer's time of day is wrong, a usage window can look ended too early or too late, because its reset time is a time of day.
+  - Kivori checks that the settings file is unchanged just before it replaces it. A change another program makes in that last moment is lost from the file; on Windows the copy beside it has it.
   - Closing a session that is working removes it without a "finished" alert.
 - Each hook event starts Kivori's program once. The times measured on Windows are in [architecture.md](../architecture.md#ai-accounts-and-agent-alerts-adr-0020).
 - Lines name the program's full path. After Kivori moves, the accounts page says they are out of date and offers to update them.

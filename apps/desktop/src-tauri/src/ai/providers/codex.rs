@@ -22,6 +22,7 @@ const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec
         matcher: None,
         background,
         timeout_s,
+        since: None,
     }
 }
 

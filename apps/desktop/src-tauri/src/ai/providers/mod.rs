@@ -11,10 +11,31 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use super::model::{Provider, UsageProblem, UsageWindow};
+use super::process::Run;
 use super::sessions::AgentEvent;
 
 /// Set on the tools Kivori starts, so that their hooks are never counted as the person's agents.
 pub const READ_MARKER: &str = "KIVORI_USAGE_READ";
+
+/// Major, minor and patch number of a tool.
+pub type Version = (u64, u64, u64);
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Asks a program for its version, which reads no account and contacts nobody.
+#[must_use]
+pub fn version(program: &Path) -> Option<Version> {
+    let mut command = Command::new(program);
+    command.arg("--version").env(READ_MARKER, "1");
+    let mut run = Run::start(command, VERSION_TIMEOUT).ok()?;
+    run.close_input();
+    parse_version(&run.line().ok()??)
+}
+
+/// The version at the start of a line such as `2.1.357 (Claude Code)`.
+fn parse_version(line: &str) -> Option<Version> {
+    let version = semver::Version::parse(line.split_whitespace().next()?).ok()?;
+    Some((version.major, version.minor, version.patch))
+}
 
 /// One hook line Kivori adds.
 #[derive(Debug, Clone, Copy)]
@@ -24,6 +45,8 @@ pub struct HookSpec {
     /// The agent does not wait for it.
     pub background: bool,
     pub timeout_s: u32,
+    /// The first version of the tool that has this event, where older ones are still in use.
+    pub since: Option<Version>,
 }
 
 /// The only fields of a hook's input that are ever read. Everything else, prompts and replies
@@ -103,6 +126,25 @@ fn percent(value: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_version_and_nothing_else() {
+        assert_eq!(
+            parse_version("2.1.357 (Claude Code)\r\n"),
+            Some((2, 1, 357))
+        );
+        for other in ["", "claude 2.1.357", "2.1", "latest"] {
+            assert_eq!(parse_version(other), None, "{other:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let program = fake(
+            dir.path(),
+            "@echo off\necho 2.1.334 (%1)\n",
+            "echo \"2.1.334 ($1)\"\n",
+        );
+        assert_eq!(version(&program), Some((2, 1, 334)));
+        assert_eq!(version(&dir.path().join("none")), None);
+    }
 
     #[test]
     fn a_read_never_inherits_another_sign_in() {

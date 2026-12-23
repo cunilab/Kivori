@@ -12,7 +12,7 @@ use super::clock::Now;
 use super::hooks::{self, HookError, Target};
 use super::model::{Account, HookState, Provider, SessionState, UsageProblem, UsageWindow};
 use super::process::find_program;
-use super::providers::{tool, ReadContext};
+use super::providers::{self, tool, ReadContext, Version};
 use super::receiver::Receiver;
 use super::sessions::{AgentEvent, Sessions};
 use super::store::{AccountError, AccountStore};
@@ -33,6 +33,8 @@ const TICK: Duration = Duration::from_secs(5);
 const HEARD_EVERY: u64 = 60_000;
 /// The timer runs every few seconds, so a longer silence means the computer slept.
 const SLEPT_AFTER: u64 = 60_000;
+/// How often the installed tools' versions are looked at.
+const VERSIONS_EVERY: u64 = 60 * 60_000;
 /// The time of day was set when it moves this much against the running clock.
 const CLOCK_SET: u64 = 1_000;
 
@@ -42,6 +44,8 @@ pub type Reader =
 /// Told about every new snapshot.
 pub type Notify = dyn Fn(&Snapshot) + Send + Sync;
 
+/// Asks an installed tool for its version. Replaced in tests.
+pub type VersionReader = dyn Fn(Provider) -> Option<Version> + Send + Sync;
 /// Tells the time. Replaced in tests.
 pub type Clock = dyn Fn() -> Now + Send + Sync;
 
@@ -157,6 +161,8 @@ struct State {
     sessions: Sessions,
     usage: HashMap<String, Usage>,
     heard: HashMap<String, u64>,
+    versions: HashMap<Provider, Version>,
+    versions_at: Option<u64>,
     /// When the timer or a hook last ran.
     seen: u64,
     /// Turns the running clock into the time of day.
@@ -185,6 +191,7 @@ struct Shared {
     state: Mutex<State>,
     places: Places,
     reader: Box<Reader>,
+    version: Box<VersionReader>,
     notify: Box<Notify>,
     clock: Box<Clock>,
 }
@@ -233,6 +240,7 @@ impl AiService {
     pub fn new(
         places: Places,
         reader: Box<Reader>,
+        version: Box<VersionReader>,
         notify: Box<Notify>,
         clock: Box<Clock>,
     ) -> Self {
@@ -245,11 +253,14 @@ impl AiService {
                     sessions: Sessions::default(),
                     usage: HashMap::new(),
                     heard: HashMap::new(),
+                    versions: HashMap::new(),
+                    versions_at: None,
                     seen: now.up,
                     wall_offset: now.wall_offset(),
                 }),
                 places,
                 reader,
+                version,
                 notify,
                 clock,
             }),
@@ -264,7 +275,11 @@ impl AiService {
         let reader = Box::new(move |provider, folder: Option<&Path>| {
             read_with_tool(&tools, provider, folder)
         });
-        let service = Self::new(places, reader, notify, Box::new(Now::read));
+        let home = places.home.clone();
+        let version = Box::new(move |provider| {
+            providers::version(&find_program(tool(provider).program(), &home)?)
+        });
+        let service = Self::new(places, reader, version, notify, Box::new(Now::read));
         service.listen();
         let timer = service.clone();
         let spawned = std::thread::Builder::new()
@@ -311,6 +326,7 @@ impl AiService {
             file: tool(account.provider).hook_file(&state.store.config_dir(account)),
             program: places.program.clone(),
             endpoint: places.data.clone().unwrap_or_default().join(ENDPOINT_FILE),
+            version: state.versions.get(&account.provider).copied(),
         }
     }
 
@@ -390,6 +406,46 @@ impl AiService {
         for id in due {
             self.read(&id);
         }
+        let versions_at = lock(&self.shared.state).versions_at;
+        if versions_at.is_none_or(|at| now.up.saturating_sub(at) >= VERSIONS_EVERY) {
+            self.check_versions();
+        }
+    }
+
+    /// Looks in the background which versions are installed, for the tools where hook lines depend
+    /// on it. No tool is touched without an account.
+    fn check_versions(&self) {
+        let now = (self.shared.clock)().up;
+        let wanted: Vec<Provider> = {
+            let mut state = lock(&self.shared.state);
+            state.versions_at = Some(now);
+            let accounts = state.store.accounts();
+            Provider::ALL
+                .iter()
+                .copied()
+                .filter(|provider| accounts.iter().any(|a| a.provider == *provider))
+                .filter(|provider| tool(*provider).hooks().iter().any(|h| h.since.is_some()))
+                .collect()
+        };
+        if wanted.is_empty() {
+            return;
+        }
+        let service = self.clone();
+        std::thread::spawn(move || {
+            let mut changed = false;
+            for provider in wanted {
+                // A check that fails says nothing new.
+                if let Some(version) = (service.shared.version)(provider) {
+                    let before = lock(&service.shared.state)
+                        .versions
+                        .insert(provider, version);
+                    changed |= before != Some(version);
+                }
+            }
+            if changed {
+                service.publish();
+            }
+        });
     }
 
     /// Reads one account in the background, unless it is already being read.
@@ -497,6 +553,7 @@ impl AiService {
                 .store
                 .add(new.provider, &new.name, new.folder.as_deref())?;
         self.read(&account.id);
+        self.check_versions();
         Ok(self.publish())
     }
 
@@ -538,8 +595,9 @@ impl AiService {
         Ok(self.publish())
     }
 
-    /// Forgets an account and takes its own hook lines out.
-    pub fn remove(&self, id: &str) -> Result<Snapshot, &'static str> {
+    /// Forgets an account and takes its own hook lines out. `keep_lines`: the person agreed to leave
+    /// them in a settings file that cannot be read. Their events are then ignored.
+    pub fn remove(&self, id: &str, keep_lines: bool) -> Result<Snapshot, &'static str> {
         {
             let mut state = lock(&self.shared.state);
             let account = state
@@ -551,6 +609,8 @@ impl AiService {
                 Ok(()) => {}
                 // With alerts never on there is nothing of Kivori's in a file it cannot read.
                 Err(_) if !account.alerts_enabled => {}
+                Err(HookError::SettingsUnreadable | HookError::SettingsLinkBroken)
+                    if keep_lines => {}
                 Err(error) => return Err(error.code()),
             }
             state.store.remove(id).map_err(AccountError::code)?;
@@ -647,6 +707,8 @@ mod tests {
         /// Every snapshot the webview was told about.
         told: Arc<Mutex<Vec<Snapshot>>>,
         time: Arc<Mutex<Now>>,
+        /// The installed version of every tool.
+        version: Arc<Mutex<Option<Version>>>,
     }
 
     type Answer = Result<Vec<UsageWindow>, UsageProblem>;
@@ -677,9 +739,12 @@ mod tests {
             wall: 1_800_000_000_000,
         }));
         let telling_time = Arc::clone(&time);
+        let version = Arc::new(Mutex::new(None));
+        let installed = Arc::clone(&version);
         let service = AiService::new(
             places(root.path()),
             reader,
+            Box::new(move |_| *lock(&installed)),
             Box::new(move |snapshot| lock(&telling).push(snapshot.clone())),
             Box::new(move || *lock(&telling_time)),
         );
@@ -690,6 +755,7 @@ mod tests {
             reads,
             told,
             time,
+            version,
         }
     }
 
@@ -1026,7 +1092,12 @@ mod tests {
             .service
             .install_hooks(&work, &preview.fingerprint)
             .unwrap();
-        assert!(setup.service.remove(&work).unwrap().accounts.is_empty());
+        assert!(setup
+            .service
+            .remove(&work, false)
+            .unwrap()
+            .accounts
+            .is_empty());
         assert!(!std::fs::read_to_string(&file)
             .unwrap()
             .contains(hooks::SUBCOMMAND));
@@ -1231,5 +1302,59 @@ mod tests {
         let usage = setup.dto(&work).usage;
         assert!(!usage.reading, "read again");
         assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+    }
+
+    #[test]
+    fn an_upgrade_of_the_tool_offers_new_lines() {
+        let setup = setup();
+        *lock(&setup.version) = Some((2, 1, 334));
+        let work = setup.account("work");
+        let until = |wanted: HookState| {
+            let end = Instant::now() + WAIT;
+            while setup.dto(&work).hooks != wanted {
+                assert!(Instant::now() < end, "never {wanted:?}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        assert!(!preview.lines.contains("Interrupt"));
+        setup
+            .service
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        until(HookState::Installed);
+
+        *lock(&setup.version) = Some((2, 1, 357));
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        until(HookState::Outdated);
+        assert!(lock(&setup.told)
+            .iter()
+            .any(|s| s.accounts[0].hooks == HookState::Outdated));
+        assert!(setup
+            .service
+            .preview_hooks(&work)
+            .unwrap()
+            .lines
+            .contains("Interrupt"));
+    }
+
+    #[test]
+    fn an_account_with_an_unreadable_settings_file_can_go_when_the_person_agrees() {
+        let setup = setup();
+        let work = setup.account("work");
+        let file = setup.root.path().join("work").join("settings.json");
+        std::fs::write(&file, "{ broken").unwrap();
+        assert_eq!(
+            setup.service.remove(&work, false).unwrap_err(),
+            "settingsUnreadable"
+        );
+        assert!(setup
+            .service
+            .remove(&work, true)
+            .unwrap()
+            .accounts
+            .is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
     }
 }

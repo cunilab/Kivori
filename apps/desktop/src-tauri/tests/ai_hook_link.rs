@@ -89,6 +89,7 @@ fn installed_line(provider: Provider, dir: &Path, program: &Path) -> Value {
         file: tool(provider).hook_file(dir),
         program: program.to_path_buf(),
         endpoint: dir.join("ai-endpoint.json"),
+        version: None,
     };
     let preview = hooks::preview(&target).expect("preview");
     hooks::install(&target, &preview.fingerprint).expect("install");

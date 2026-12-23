@@ -252,7 +252,8 @@ while Kivori is closed. Turning alerts off, or removing the account, takes out K
 
 - In Codex, type `/hooks` and trust the Kivori entries, or they do not run. You must do this again
   whenever the lines change.
-- Claude Code reports an interrupted turn only from version 2.1.335.
+- Claude Code reports an interrupted turn only from version 2.1.335. Kivori leaves that line out for
+  older versions, which would warn about it, and offers **Update lines** after you upgrade.
 - If Kivori is moved or reinstalled elsewhere, the page says the lines no longer match; choose
   **Update lines**.
 

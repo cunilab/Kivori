@@ -145,7 +145,7 @@ export const strings = {
       installed: 'Alert lines are in place.',
       noEvent: 'No event received yet.',
       lastEvent: 'Last event {ago}.',
-      outdated: 'The alert lines no longer match this copy of Kivori.',
+      outdated: 'The alert lines no longer match this copy of Kivori or your version of {tool}.',
       missing: 'The alert lines are no longer in the settings file.',
       unreadable: 'The settings file could not be read, so Kivori left it alone.',
       codexTrust:
@@ -183,6 +183,8 @@ export const strings = {
     removal: {
       title: 'Remove {account}?',
       body: 'Kivori forgets this account and removes its own alert lines. The tool, its sign-in and its folder stay as they are.',
+      linesStay:
+        'Kivori forgets this account but cannot read {file}, so its alert lines stay there. They do nothing without the account. To take them out, delete the entries that contain “kivori-agent-hook”.',
       confirm: 'Remove account',
     },
     errors: {
@@ -191,6 +193,8 @@ export const strings = {
       folderMissing: 'That folder does not exist.',
       settingsChanged: 'The settings file changed since you looked. Check the lines and try again.',
       settingsUnreadable: 'The settings file could not be read, so Kivori left it alone.',
+      settingsLinkBroken:
+        'The settings file is a link to a file that does not exist, so Kivori left it alone. Restore that file or remove the link.',
       unknownAccount: 'That account no longer exists.',
       failed: 'That did not work. Try again.',
     },

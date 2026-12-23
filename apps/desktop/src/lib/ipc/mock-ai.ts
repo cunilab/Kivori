@@ -232,8 +232,9 @@ export function mockUpdateAiAccount(change: AiAccountChange): AiSnapshotDto {
   }));
 }
 
-export function mockRemoveAiAccount(id: string): AiSnapshotDto {
-  find(id);
+export function mockRemoveAiAccount(id: string, keepLines: boolean): AiSnapshotDto {
+  const { alertsEnabled, hooks } = find(id);
+  if (alertsEnabled && hooks === 'unreadable' && !keepLines) throw new Error('settingsUnreadable');
   const snapshot = current();
   return publish({
     accounts: snapshot.accounts.filter((value) => value.id !== id),

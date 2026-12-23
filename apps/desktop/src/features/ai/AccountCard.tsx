@@ -111,7 +111,7 @@ function Alerts({
     hooks === 'installed'
       ? t.hooks.installed
       : hooks === 'outdated'
-        ? t.hooks.outdated
+        ? format(t.hooks.outdated, { tool: t.tool[provider] })
         : hooks === 'unreadable'
           ? t.hooks.unreadable
           : t.hooks.missing;
@@ -203,6 +203,9 @@ export function AccountCard({
       setRenaming(null);
     });
   };
+
+  /** Kivori cannot take its lines out of a file it cannot read. */
+  const linesStay = alertsEnabled && hooks === 'unreadable';
 
   return (
     <Card size="sm" data-testid={`ai-account-${id}`}>
@@ -361,7 +364,9 @@ export function AccountCard({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{format(t.removal.title, { account: title })}</AlertDialogTitle>
-            <AlertDialogDescription>{t.removal.body}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {linesStay ? format(t.removal.linesStay, { file: account.hookFile }) : t.removal.body}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
@@ -369,7 +374,7 @@ export function AccountCard({
               variant="destructive"
               onClick={() => {
                 setRemoving(false);
-                run(() => removeAiAccount(id));
+                run(() => removeAiAccount(id, linesStay));
               }}
             >
               {t.removal.confirm}

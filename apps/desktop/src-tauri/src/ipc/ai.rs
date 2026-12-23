@@ -29,8 +29,12 @@ pub fn update_ai_account(
 }
 
 #[tauri::command]
-pub fn remove_ai_account(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
-    ai.remove(&id).map_err(str::to_string)
+pub fn remove_ai_account(
+    ai: State<'_, AiService>,
+    id: String,
+    keep_lines: bool,
+) -> Result<Snapshot, String> {
+    ai.remove(&id, keep_lines).map_err(str::to_string)
 }
 
 #[tauri::command]

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { mockResetAi } from '../../../lib/ipc/mock-ai';
+import { mockAiSnapshot, mockResetAi } from '../../../lib/ipc/mock-ai';
 import { AiPage } from '../AiPage';
 
 const open = (query = ''): ReturnType<typeof userEvent.setup> => {
@@ -140,6 +140,30 @@ describe('AI accounts', () => {
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Remove account' }));
     await waitFor(() => expect(screen.queryByText('Claude Code · Lab')).not.toBeInTheDocument());
+  });
+
+  it('removes an account whose settings file cannot be read, after saying the lines stay', async () => {
+    const user = open('?ai=sample');
+    mockAiSnapshot().accounts[1].hooks = 'unreadable';
+    render(<AiPage />);
+    const home = await card('Claude Code · Home');
+    await user.click(within(home).getByRole('button', { name: 'Remove: Claude Code · Home' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(
+      'cannot read C:\\ai\\claude-home\\settings.json, so its alert lines stay there',
+    );
+    expect(dialog).not.toHaveTextContent('removes its own alert lines');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove account' }));
+    await waitFor(() => expect(screen.queryByText('Claude Code · Home')).not.toBeInTheDocument());
+  });
+
+  it('offers new lines after the tool was upgraded', async () => {
+    open('?ai=sample');
+    mockAiSnapshot().accounts[1].hooks = 'outdated';
+    render(<AiPage />);
+    const home = await card('Claude Code · Home');
+    expect(home).toHaveTextContent('or your version of Claude Code');
+    expect(within(home).getByRole('button', { name: /^Update lines/ })).toBeVisible();
   });
 
   it('previews every screen', async () => {

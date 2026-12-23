@@ -855,8 +855,11 @@ export function updateAiAccount(change: AiAccountChange): Promise<AiSnapshotDto>
   return aiSnapshot('update_ai_account', { change }, (mock) => mock.mockUpdateAiAccount(change));
 }
 
-export function removeAiAccount(id: string): Promise<AiSnapshotDto> {
-  return aiSnapshot('remove_ai_account', { id }, (mock) => mock.mockRemoveAiAccount(id));
+/** `keepLines`: leave Kivori's lines in a settings file that cannot be read. */
+export function removeAiAccount(id: string, keepLines: boolean): Promise<AiSnapshotDto> {
+  return aiSnapshot('remove_ai_account', { id, keepLines }, (mock) =>
+    mock.mockRemoveAiAccount(id, keepLines),
+  );
 }
 
 /** Reads one account's usage now. A read already running for it is not doubled. */

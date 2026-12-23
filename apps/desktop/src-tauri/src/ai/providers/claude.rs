@@ -55,6 +55,7 @@ const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec
         matcher: None,
         background,
         timeout_s,
+        since: None,
     }
 }
 
@@ -74,9 +75,15 @@ const HOOKS: [HookSpec; 10] = [
     hook("PostToolUseFailure", true, 10),
     hook("SubagentStop", true, 10),
     hook("Stop", true, 10),
-    hook("StopFailure", true, 10),
+    HookSpec {
+        since: Some((2, 1, 78)),
+        ..hook("StopFailure", true, 10)
+    },
     // Claude Code ignores `async` here, and a session that is closing does not wait for one.
-    hook("Interrupt", false, 3),
+    HookSpec {
+        since: Some((2, 1, 335)),
+        ..hook("Interrupt", false, 3)
+    },
     hook("SessionEnd", false, 3),
 ];
 

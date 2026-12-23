@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use super::model::{HookState, Provider};
-use super::providers::{tool, HookSpec};
+use super::providers::{tool, HookSpec, Version};
 
 /// The forwarder's subcommand. Its presence is also how Kivori recognises its own lines.
 pub const SUBCOMMAND: &str = "kivori-agent-hook";
@@ -30,6 +30,17 @@ pub struct Target {
     pub program: PathBuf,
     /// The file that tells the forwarder where Kivori listens.
     pub endpoint: PathBuf,
+    /// The installed tool's version, if it is known.
+    pub version: Option<Version>,
+}
+
+impl Target {
+    /// Whether this tool knows the event. An older one warns about it at every start, or ignores
+    /// the whole file, so an event is left out while that is not certain.
+    fn knows(&self, spec: &HookSpec) -> bool {
+        spec.since
+            .is_none_or(|since| self.version.is_some_and(|version| version >= since))
+    }
 }
 
 /// What installing would do.
@@ -48,6 +59,8 @@ pub struct Preview {
 pub enum HookError {
     SettingsChanged,
     SettingsUnreadable,
+    /// The settings file is a link to a file that is not there.
+    SettingsLinkBroken,
     Failed,
 }
 
@@ -57,6 +70,7 @@ impl HookError {
         match self {
             Self::SettingsChanged => "settingsChanged",
             Self::SettingsUnreadable => "settingsUnreadable",
+            Self::SettingsLinkBroken => "settingsLinkBroken",
             Self::Failed => "failed",
         }
     }
@@ -128,20 +142,14 @@ fn handler(target: &Target, spec: &HookSpec) -> Value {
     handler
 }
 
-/// Kivori's groups, one per event.
-fn groups(target: &Target) -> Vec<(&'static str, Value)> {
-    tool(target.provider)
-        .hooks()
-        .iter()
-        .map(|spec| {
-            let mut group = Map::new();
-            if let Some(matcher) = spec.matcher {
-                group.insert("matcher".to_string(), matcher.into());
-            }
-            group.insert("hooks".to_string(), json!([handler(target, spec)]));
-            (spec.event, Value::Object(group))
-        })
-        .collect()
+/// Kivori's group for one event.
+fn group(target: &Target, spec: &HookSpec) -> Value {
+    let mut group = Map::new();
+    if let Some(matcher) = spec.matcher {
+        group.insert("matcher".to_string(), matcher.into());
+    }
+    group.insert("hooks".to_string(), json!([handler(target, spec)]));
+    Value::Object(group)
 }
 
 fn is_ours(handler: &Value) -> bool {
@@ -219,13 +227,16 @@ fn add(document: &mut Value, target: &Target) -> Result<(), HookError> {
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or(HookError::SettingsUnreadable)?;
-    for (event, group) in groups(target) {
+    for spec in tool(target.provider).hooks() {
+        if !target.knows(spec) {
+            continue;
+        }
         hooks
-            .entry(event)
+            .entry(spec.event)
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
             .ok_or(HookError::SettingsUnreadable)?
-            .push(group);
+            .push(group(target, spec));
     }
     Ok(())
 }
@@ -245,6 +256,10 @@ fn load(file: &Path) -> Result<Loaded, HookError> {
     let meta = match fs::metadata(&path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // Writing here would put a plain file in the place of the person's link.
+            if fs::symlink_metadata(&path).is_ok() {
+                return Err(HookError::SettingsLinkBroken);
+            }
             return Ok(Loaded {
                 path,
                 bytes: None,
@@ -302,12 +317,19 @@ pub fn state(target: &Target) -> HookState {
     if found.is_empty() {
         return HookState::NotInstalled;
     }
-    for (event, group) in groups(target) {
-        match found.iter().position(|(e, g)| e == event && *g == group) {
-            Some(at) => {
+    for spec in tool(target.provider).hooks() {
+        let group = group(target, spec);
+        // With the version unknown, lines are right with and without a newer event.
+        let unsure = spec.since.is_some() && target.version.is_none();
+        match found
+            .iter()
+            .position(|(e, g)| e == spec.event && *g == group)
+        {
+            Some(at) if unsure || target.knows(spec) => {
                 found.swap_remove(at);
             }
-            None => return HookState::Outdated,
+            None if !target.knows(spec) => {}
+            _ => return HookState::Outdated,
         }
     }
     if found.is_empty() {
@@ -405,7 +427,12 @@ fn write(loaded: &Loaded, document: &Value) -> Result<(), HookError> {
         file.sync_all()?;
         drop(file);
         match original {
-            Some(_) => replace_keeping_backup(&loaded.path, &tmp, &backup_path(&loaded.path)),
+            Some(_) => replace_or_restore(
+                &loaded.path,
+                &tmp,
+                &backup_path(&loaded.path),
+                replace_keeping_backup,
+            ),
             None => fs::rename(&tmp, &loaded.path),
         }
     })();
@@ -413,6 +440,21 @@ fn write(loaded: &Loaded, document: &Value) -> Result<(), HookError> {
         let _ = fs::remove_file(&tmp);
     }
     result.map_err(|_| HookError::Failed)
+}
+
+/// Runs `replace`. On Windows it can stop when the old file already has its backup name and the new
+/// one is not in place yet (`ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`). The old file is then put back.
+fn replace_or_restore(
+    target: &Path,
+    new: &Path,
+    backup: &Path,
+    replace: impl Fn(&Path, &Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    replace(target, new, backup).inspect_err(|_| {
+        if matches!(target.try_exists(), Ok(false)) {
+            let _ = fs::rename(backup, target);
+        }
+    })
 }
 
 /// Puts `new` in place of `target` and keeps the old file as `backup`, both with its access rights.
@@ -474,6 +516,7 @@ mod tests {
             file: tool(provider).hook_file(dir),
             program: dir.join("kivori-desktop.exe"),
             endpoint: dir.join("ai-endpoint.json"),
+            version: Some((2, 1, 357)),
         }
     }
 
@@ -694,5 +737,86 @@ mod tests {
         add_lines(&target);
         assert_eq!(icacls(&[], &target.file), wanted);
         assert_eq!(icacls(&[], &backups(dir.path()).remove(0)), wanted);
+    }
+
+    #[test]
+    fn a_replacement_that_fails_halfway_puts_the_old_file_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        let (target, new, backup) = (path("settings.json"), path("new"), path("backup"));
+        fs::write(&target, "old").unwrap();
+        fs::write(&new, "new").unwrap();
+        let halfway = |target: &Path, _: &Path, backup: &Path| {
+            fs::rename(target, backup)?;
+            Err(io::Error::other("injected"))
+        };
+        assert!(replace_or_restore(&target, &new, &backup, halfway).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+
+        // A failure that left the file alone changes nothing.
+        fs::write(&backup, "older").unwrap();
+        let at_once = |_: &Path, _: &Path, _: &Path| Err(io::Error::other("injected"));
+        assert!(replace_or_restore(&target, &new, &backup, at_once).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "older");
+    }
+
+    #[test]
+    fn a_link_to_nothing_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        let gone = dir.path().join("gone");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&gone, &target.file).unwrap();
+        // A file link needs special rights on Windows; a folder junction does not.
+        #[cfg(windows)]
+        {
+            fs::create_dir(&gone).unwrap();
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([&target.file, &gone])
+                .output()
+                .unwrap();
+            assert!(made.status.success());
+            fs::remove_dir(&gone).unwrap();
+        }
+        assert_eq!(preview(&target), Err(HookError::SettingsLinkBroken));
+        assert_eq!(remove(&target), Err(HookError::SettingsLinkBroken));
+        assert_eq!(state(&target), HookState::Unreadable);
+        assert!(fs::symlink_metadata(&target.file).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn an_event_the_installed_version_does_not_know_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let with = |version| Target {
+            version,
+            ..target(dir.path(), Provider::Claude)
+        };
+        let has = |version, event: &str| {
+            let lines = preview(&with(version)).unwrap().lines;
+            lines.contains(&format!("\"{event}\""))
+        };
+        for (version, interrupt, failure) in [
+            (None, false, false),
+            (Some((2, 1, 77)), false, false),
+            (Some((2, 1, 334)), false, true),
+            (Some((2, 1, 335)), true, true),
+            (Some((3, 0, 0)), true, true),
+        ] {
+            assert_eq!(has(version, "Interrupt"), interrupt, "{version:?}");
+            assert_eq!(has(version, "StopFailure"), failure, "{version:?}");
+            assert!(has(version, "UserPromptSubmit"));
+        }
+
+        // After an upgrade the lines are offered again; before the version is known they are not.
+        add_lines(&with(Some((2, 1, 334))));
+        assert_eq!(state(&with(Some((2, 1, 334)))), HookState::Installed);
+        assert_eq!(state(&with(None)), HookState::Installed);
+        assert_eq!(state(&with(Some((2, 1, 335)))), HookState::Outdated);
+        add_lines(&with(Some((2, 1, 335))));
+        assert_eq!(state(&with(Some((2, 1, 335)))), HookState::Installed);
+        assert_eq!(state(&with(None)), HookState::Installed);
+        assert_eq!(state(&with(Some((2, 1, 334)))), HookState::Outdated);
     }
 }
