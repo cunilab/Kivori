@@ -79,7 +79,7 @@ describe('AI accounts', () => {
     await user.click(alerts);
     let dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByLabelText('Lines to be added')).toHaveTextContent(
-      'agent-hook codex a4',
+      'kivori-agent-hook codex a4',
     );
     expect(dialog).toHaveTextContent('C:\\ai\\codex-side\\hooks.json.kivori-backup');
     expect(dialog).toHaveTextContent('type /hooks');

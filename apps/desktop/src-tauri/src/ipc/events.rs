@@ -53,11 +53,12 @@ pub fn activity_log_emission(event: &ActivityEvent) -> ActivityLogEmission {
     }
 }
 
-/// Broadcasts a typed activity record to the webview.
+/// Broadcasts the AI accounts, their usage and the agent sessions to the webview.
 pub fn emit_ai_snapshot(app: &AppHandle, snapshot: &crate::ai::service::Snapshot) {
     let _ = app.emit(AI_SNAPSHOT, snapshot);
 }
 
+/// Broadcasts a typed activity record to the webview.
 pub fn emit_activity_log(app: &AppHandle, event: &ActivityEvent) {
     let emission = activity_log_emission(event);
     let _ = app.emit(emission.name, &emission.payload);
