@@ -35,7 +35,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - The `Interrupt` hook needs Claude Code 2.1.335 or later.
   - Codex runs new or changed lines only after the person trusts them with `/hooks`.
   - Hooks an administrator manages still run during a usage read.
-  - Claude Code can report a window that has already ended. It shows as out of date, and Use next does not offer that account until a current reading arrives.
+  - A reading can outlast its window. The window then shows as out of date, and Use next does not offer that account until a current reading arrives, even if its other limits are current.
   - Closing a session that is working removes it without a "finished" alert.
 - Each hook event starts Kivori's program once. The times measured on Windows are in [architecture.md](../architecture.md#ai-accounts-and-agent-alerts-adr-0020).
 - Lines name the program's full path. After Kivori moves, the accounts page says they are out of date and offers to update them.

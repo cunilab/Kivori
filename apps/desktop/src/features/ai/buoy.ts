@@ -22,7 +22,8 @@ export function percentLeft(usedPercent: number): number {
 
 /**
  * A window whose reset time has passed describes a limit that no longer applies: what is left of it
- * is not known, so it is neither shown as current nor taken to be unused. Tools can report one.
+ * is not known, so it is neither shown as current nor taken to be unused. A kept reading can get
+ * there.
  */
 export function outdated(window: AiWindowDto, now: number): boolean {
   return window.resetsAt !== null && window.resetsAt <= now;
