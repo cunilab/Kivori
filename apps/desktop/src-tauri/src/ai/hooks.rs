@@ -35,8 +35,8 @@ pub struct Target {
 }
 
 impl Target {
-    /// Whether this tool knows the event. An older one warns about it at every start, or ignores
-    /// the whole file, so an event is left out while that is not certain.
+    /// Whether this tool knows the event. An older one warns about it at every start, so an event
+    /// is left out while that is not certain.
     fn knows(&self, spec: &HookSpec) -> bool {
         spec.since
             .is_none_or(|since| self.version.is_some_and(|version| version >= since))
@@ -797,16 +797,14 @@ mod tests {
             let lines = preview(&with(version)).unwrap().lines;
             lines.contains(&format!("\"{event}\""))
         };
-        for (version, interrupt, failure) in [
-            (None, false, false),
-            (Some((2, 1, 77)), false, false),
-            (Some((2, 1, 334)), false, true),
-            (Some((2, 1, 335)), true, true),
-            (Some((3, 0, 0)), true, true),
+        for (version, interrupt) in [
+            (None, false),
+            (Some((2, 1, 334)), false),
+            (Some((2, 1, 335)), true),
+            (Some((3, 0, 0)), true),
         ] {
             assert_eq!(has(version, "Interrupt"), interrupt, "{version:?}");
-            assert_eq!(has(version, "StopFailure"), failure, "{version:?}");
-            assert!(has(version, "UserPromptSubmit"));
+            assert!(has(version, "StopFailure"));
         }
 
         // After an upgrade the lines are offered again; before the version is known they are not.

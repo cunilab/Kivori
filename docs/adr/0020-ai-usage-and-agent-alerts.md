@@ -39,7 +39,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds.
   - Sessions that use another folder are not seen.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
-  - The `Interrupt` hook needs Claude Code 2.1.335 and `StopFailure` 2.1.78. Older versions warn about an unknown event at every start, or ignore the whole settings file, so Kivori asks `claude --version` (free, hourly, only with a Claude account) and leaves these two out below that or when the version is unknown. After an upgrade the page offers to update the lines. The version is that of the program Kivori finds; a second, older installation can still warn.
+  - The `Interrupt` hook needs Claude Code 2.1.335. Older versions warn about an unknown event at every start, so Kivori asks `claude --version` (free, hourly, only with a Claude account) and leaves this one out below that or when the version is unknown. The other events are always added; the newest, `StopFailure`, needs 2.1.78. After an upgrade the page offers to update the lines. The version is that of the program Kivori finds; a second, older installation can still warn.
   - Codex runs new or changed lines only after the person trusts them with `/hooks`.
   - Hooks an administrator manages still run during a usage read. A managed skill named `usage` may still replace the command; the limits above then apply.
   - Settings a person keeps for Claude Code, such as a proxy or a helper that supplies a key, are not used for a read.

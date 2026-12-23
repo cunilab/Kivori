@@ -714,9 +714,10 @@ mod tests {
         /// The installed version of every tool.
         version: Arc<Mutex<Option<Version>>>,
         /// Makes the next snapshot take this long to send, and says here when it began.
-        slow: Arc<Mutex<Option<(Duration, mpsc::Sender<()>)>>>,
+        slow: Arc<Mutex<Slow>>,
     }
 
+    type Slow = Option<(Duration, mpsc::Sender<()>)>;
     type Answer = Result<Vec<UsageWindow>, UsageProblem>;
 
     fn places(root: &Path) -> Places {
@@ -747,7 +748,7 @@ mod tests {
         let telling_time = Arc::clone(&time);
         let version = Arc::new(Mutex::new(None));
         let installed = Arc::clone(&version);
-        let slow = Arc::new(Mutex::new(None::<(Duration, mpsc::Sender<()>)>));
+        let slow = Arc::new(Mutex::new(Slow::None));
         let slowed = Arc::clone(&slow);
         let service = AiService::new(
             places(root.path()),

@@ -80,10 +80,7 @@ const HOOKS: [HookSpec; 10] = [
     hook("PostToolUseFailure", true, 10),
     hook("SubagentStop", true, 10),
     hook("Stop", true, 10),
-    HookSpec {
-        since: Some((2, 1, 78)),
-        ..hook("StopFailure", true, 10)
-    },
+    hook("StopFailure", true, 10),
     // Claude Code ignores `async` here, and a session that is closing does not wait for one.
     HookSpec {
         since: Some((2, 1, 335)),
