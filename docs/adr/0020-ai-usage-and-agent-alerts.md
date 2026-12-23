@@ -1,0 +1,49 @@
+# ADR-0020: AI usage and agent alerts from the official tools on this computer
+
+- **Status:** Proposed
+- **Date:** 2026-12-23
+- **Related:** [ADR-0015](./0015-app-updates-through-github-releases.md), [architecture.md, AI accounts and agent alerts](../architecture.md#ai-accounts-and-agent-alerts-adr-0020), [architecture.md, offline-first rule](../architecture.md#offline-first-rule)
+
+## Context
+
+Buoy, a second small desk device with a round screen, will show how much of an AI plan is left and when an agent needs the person. Its hardware has not arrived, so the desktop part and an on-screen preview come first. Kivori has to do this itself, without a helper app. The vendors do not allow other programs to collect or pass on their sign-ins, and the offline-first rule allows Kivori's own network code in one module only.
+
+## Decision
+
+**Accounts.** An account is one sign-in of one tool, told apart by its configuration folder: provider, a name of up to 16 characters, the folder, usage on or off, alerts on or off. `ai-accounts.json` in the app's data folder holds up to 12 and no secret. A new tool is one file under `src/ai/providers/`, one `Provider` variant and its webview names.
+
+**Usage** comes only from the official program, run with the account's folder. Kivori never opens a credential file.
+
+- Claude Code: `claude -p --output-format stream-json --verbose --no-session-persistence --strict-mcp-config --settings <file that turns hooks off>`, with `/usage` on standard input. A result that reports any cost stops reading that account until the person turns reading on again.
+- Codex: `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`.
+- Variables that would swap in another credential or server are removed first. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one account, at most 30 s per read. A window whose reset time has passed is out of date.
+
+**Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name and session id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
+
+**Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing.
+
+**Offline guards.** `src/ai/receiver.rs` and `src/ai/forwarder.rs` may name a TCP socket; nothing else outside `src/updater/` may, and `tests/offline_smoke.rs` checks that those two can only use 127.0.0.1.
+
+## Consequences
+
+- Reading usage makes the official tool contact its own company. Kivori itself sends nothing, and turning "Read usage" off for an account stops its reads.
+- Claude Code documents its usage report as experimental. A change shows as "not understood", never as a guess.
+- Known limits:
+  - A question written as ordinary text looks like finished work.
+  - Sessions that use another folder are not seen.
+  - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
+  - The `Interrupt` hook needs Claude Code 2.1.335 or later.
+  - Codex runs new or changed lines only after the person trusts them with `/hooks`.
+  - Hooks an administrator manages still run during a usage read.
+  - Claude Code can report a window that has already ended. It shows as out of date, and Use next does not offer that account until a current reading arrives.
+  - Closing a session that is working removes it without a "finished" alert.
+- Each hook event starts Kivori's program once. The times measured on Windows are in [architecture.md](../architecture.md#ai-accounts-and-agent-alerts-adr-0020).
+- Lines name the program's full path. After Kivori moves, the accounts page says they are out of date and offers to update them.
+
+## Alternatives considered
+
+- Reading the tools' credential files and calling the vendors' services: rejected, it collects sign-ins.
+- HTTP hooks: rejected, Codex runs command hooks and MCP tools only, and one command forwarder serves both.
+- Named pipes or Unix sockets: they would leave the offline guards unchanged, but need separate code for Windows. Loopback TCP with a token is one standard-library path for all systems.
+- Reading the tools' session transcripts for events: rejected, they hold prompts and replies.
+- Relying on Orca or another helper app: rejected, Kivori must work by itself.

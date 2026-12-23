@@ -228,7 +228,47 @@ BOOT is the pinhole in the base labelled BOOT; a paperclip reaches it.
 - **Asking for help.** On the Device page choose **Copy diagnostics** and paste it into your message.
   It holds versions and status only: no port names, file paths or device IDs.
 
+## AI accounts and the Buoy preview
+
+The **AI accounts** page follows your Claude Code and Codex accounts and shows on screen what Buoy,
+a separate round desk device, will show. Buoy itself is not available yet. Kivori does not touch any
+AI tool until you add an account.
+
+**Add an account.** Choose **Add account**, pick the tool, give it a short name and choose the tool's
+default folder or another one. Two accounts of one tool need two folders. Sign in with the tool's own
+steps, which the page shows; Kivori never sees or stores your password. **Test** reads the usage now.
+
+**Usage.** With **Read usage** on, Kivori reads each account every few minutes and after an agent
+finishes. The screens show the percentage **left**: green above 20, amber at 20 or less, red at 5 or
+less. Numbers that are old are marked, and a limit whose reset time has passed shows as out of date
+until the next reading. **Use next** only suggests an account; Kivori never switches for you.
+
+**Alerts.** Turning on **Alerts** shows the exact lines Kivori will add to the tool's settings file
+and saves a copy of the file first. Your other hooks and your status line stay. The lines only report
+that work started, finished or needs you: they cannot approve, deny or block anything, and do nothing
+while Kivori is closed. Turning alerts off, or removing the account, takes out Kivori's lines only.
+
+- In Codex, type `/hooks` and trust the Kivori entries, or they do not run. You must do this again
+  whenever the lines change.
+- Claude Code reports an interrupted turn only from version 2.1.335.
+- If Kivori is moved or reinstalled elsewhere, the page says the lines no longer match; choose
+  **Update lines**.
+
+**What Kivori cannot tell.**
+
+- A question written as ordinary text looks like finished work.
+- Alerts come only from sessions that use an account's folder.
+- A run without a window can end before "finished" arrives. It then just disappears.
+
+**What goes online.** Reading usage runs the official Claude Code or Codex program on your computer,
+and that program contacts its own company's service. Turn **Read usage** off to stop it. Kivori sends
+nothing online itself, and alerts never leave your computer. Kivori stores the account names, folder
+paths and usage settings; it never stores your sign-in, prompts or replies.
+
 ## Uninstall
+
+If you turned alerts on, turn them off or remove the accounts first, so Kivori takes its lines out of
+your AI tools' settings. Lines left behind do nothing once Kivori is gone.
 
 Windows: Settings, Apps, Kivori, Uninstall. This also removes the start-with-Windows entry. Your
 settings stay in your user data folder (`%LOCALAPPDATA%\id.cunilab.kivori`, plus
@@ -238,8 +278,10 @@ package manager, or delete the AppImage; configuration remains in your user data
 
 ## Privacy
 
-Kivori works fully offline. It has no telemetry, no account and no cloud, and nothing in the app
-needs the internet. Your settings and the session activity list stay on your computer.
+Kivori has no telemetry, no Kivori account and no cloud. The controls and the screen work without
+the internet. What can go online: the app update check, and, if you turn on **Read usage** for an AI
+account, the official Claude Code or Codex program contacting its own company's service. Your
+settings and the session activity list stay on your computer.
 
 Knob Hold alone has no action and no hold ring. Existing knob-Hold bindings are ignored. Double press and the middle button's Hold keep their old behaviour unless you bind them to something else: view switching, and mic mute. Your pinned profile list stays available in the picker.
 
