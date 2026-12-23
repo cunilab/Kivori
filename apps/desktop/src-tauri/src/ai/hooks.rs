@@ -1,0 +1,698 @@
+//! Adding and removing Kivori's hook lines in a tool's settings file.
+//!
+//! Only Kivori's own entries are ever touched: everything else, the status line included, is kept in
+//! its order. Every write keeps a copy of the file beside it with the same access rights, because a
+//! settings file can hold secrets. Those contents never leave this module.
+
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Map, Value};
+
+use super::model::{HookState, Provider};
+use super::providers::{tool, HookSpec};
+
+/// The forwarder's subcommand. Its presence is also how Kivori recognises its own lines.
+pub const SUBCOMMAND: &str = "kivori-agent-hook";
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+/// Where one account's lines go and what they run.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub provider: Provider,
+    pub account_id: String,
+    /// The settings file.
+    pub file: PathBuf,
+    /// Kivori's own program.
+    pub program: PathBuf,
+    /// The file that tells the forwarder where Kivori listens.
+    pub endpoint: PathBuf,
+}
+
+/// What installing would do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    pub file: PathBuf,
+    /// `None` when there is no file yet.
+    pub backup: Option<PathBuf>,
+    /// Only the lines being added.
+    pub lines: String,
+    /// Changes if the file does.
+    pub fingerprint: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookError {
+    SettingsChanged,
+    SettingsUnreadable,
+    Failed,
+}
+
+impl HookError {
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::SettingsChanged => "settingsChanged",
+            Self::SettingsUnreadable => "settingsUnreadable",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// Quotes a PowerShell literal. PowerShell treats the curly single quotes as quotes too.
+fn powershell_quote(text: &str) -> String {
+    let mut quoted = String::from("'");
+    for c in text.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            quoted.push(c);
+        }
+        quoted.push(c);
+    }
+    quoted.push('\'');
+    quoted
+}
+
+fn sh_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// A shell line that runs the forwarder only while Kivori is still installed, and succeeds either
+/// way, so a moved or removed Kivori is never an error inside the agent.
+fn guard(target: &Target) -> String {
+    let program = target.program.to_string_lossy();
+    let endpoint = target.endpoint.to_string_lossy();
+    let (provider, account) = (target.provider.token(), &target.account_id);
+    if cfg!(windows) {
+        let program = powershell_quote(&program);
+        let endpoint = powershell_quote(&endpoint);
+        // `Out-Null` makes PowerShell wait for a program without a console window.
+        format!(
+            "if (Test-Path -LiteralPath {program} -PathType Leaf) \
+             {{ & {program} {SUBCOMMAND} {provider} {account} {endpoint} | Out-Null }}; exit 0"
+        )
+    } else {
+        let program = sh_quote(&program);
+        let endpoint = sh_quote(&endpoint);
+        format!(
+            "if [ -x {program} ]; then {program} {SUBCOMMAND} {provider} {account} {endpoint} \
+             >/dev/null 2>&1; fi; exit 0"
+        )
+    }
+}
+
+/// One hook handler, in the form each tool runs it.
+fn handler(target: &Target, spec: &HookSpec) -> Value {
+    let guard = guard(target);
+    let mut handler = match target.provider {
+        // A program and its arguments, so no further shell reads the line.
+        Provider::Claude if cfg!(windows) => json!({
+            "type": "command",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-NonInteractive", "-Command", guard],
+        }),
+        Provider::Claude => json!({"type": "command", "command": "/bin/sh", "args": ["-c", guard]}),
+        // Codex takes one line: PowerShell runs it on Windows, the person's shell elsewhere.
+        Provider::Codex if cfg!(windows) => json!({"type": "command", "command": guard}),
+        Provider::Codex => json!({
+            "type": "command",
+            "command": format!("/bin/sh -c {}", sh_quote(&guard)),
+        }),
+    };
+    if spec.background {
+        handler["async"] = Value::Bool(true);
+    }
+    handler["timeout"] = spec.timeout_s.into();
+    handler
+}
+
+/// Kivori's groups, one per event.
+fn groups(target: &Target) -> Vec<(&'static str, Value)> {
+    tool(target.provider)
+        .hooks()
+        .iter()
+        .map(|spec| {
+            let mut group = Map::new();
+            if let Some(matcher) = spec.matcher {
+                group.insert("matcher".to_string(), matcher.into());
+            }
+            group.insert("hooks".to_string(), json!([handler(target, spec)]));
+            (spec.event, Value::Object(group))
+        })
+        .collect()
+}
+
+fn is_ours(handler: &Value) -> bool {
+    let marked = |value: &Value| value.as_str().is_some_and(|text| text.contains(SUBCOMMAND));
+    marked(&handler["command"])
+        || handler["args"]
+            .as_array()
+            .is_some_and(|args| args.iter().any(marked))
+}
+
+/// Every one of Kivori's handlers in the document, as `(event, group holding just it)`.
+fn installed(document: &Value) -> Vec<(String, Value)> {
+    let mut found = Vec::new();
+    let Some(hooks) = document["hooks"].as_object() else {
+        return found;
+    };
+    for (event, groups) in hooks {
+        for group in groups.as_array().into_iter().flatten() {
+            for handler in group["hooks"].as_array().into_iter().flatten() {
+                if is_ours(handler) {
+                    let mut single = group.clone();
+                    single["hooks"] = json!([handler]);
+                    found.push((event.clone(), single));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Takes Kivori's handlers out, with any group or event that held nothing else.
+fn strip(document: &mut Value) {
+    let Some(root) = document.as_object_mut() else {
+        return;
+    };
+    let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let mut removed = false;
+    let mut empty_events = Vec::new();
+    for (event, groups) in hooks.iter_mut() {
+        let Some(groups) = groups.as_array_mut() else {
+            continue;
+        };
+        let mut touched = false;
+        groups.retain_mut(|group| {
+            let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            let before = handlers.len();
+            handlers.retain(|handler| !is_ours(handler));
+            let changed = handlers.len() != before;
+            touched |= changed;
+            !(changed && handlers.is_empty())
+        });
+        removed |= touched;
+        if touched && groups.is_empty() {
+            empty_events.push(event.clone());
+        }
+    }
+    for event in empty_events {
+        hooks.shift_remove(&event);
+    }
+    if removed && hooks.is_empty() {
+        root.shift_remove("hooks");
+    }
+}
+
+fn add(document: &mut Value, target: &Target) -> Result<(), HookError> {
+    let root = document
+        .as_object_mut()
+        .ok_or(HookError::SettingsUnreadable)?;
+    let hooks = root
+        .entry("hooks")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or(HookError::SettingsUnreadable)?;
+    for (event, group) in groups(target) {
+        hooks
+            .entry(event)
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .ok_or(HookError::SettingsUnreadable)?
+            .push(group);
+    }
+    Ok(())
+}
+
+struct Loaded {
+    /// The file itself, with links resolved, so a linked settings file stays linked.
+    path: PathBuf,
+    /// `None` when there is no file.
+    bytes: Option<Vec<u8>>,
+    document: Value,
+}
+
+fn load(file: &Path) -> Result<Loaded, HookError> {
+    let path = fs::canonicalize(file)
+        .map(plain)
+        .unwrap_or_else(|_| file.to_path_buf());
+    let meta = match fs::metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(Loaded {
+                path,
+                bytes: None,
+                document: Value::Object(Map::new()),
+            });
+        }
+        Err(_) => return Err(HookError::SettingsUnreadable),
+    };
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return Err(HookError::SettingsUnreadable);
+    }
+    let bytes = fs::read(&path).map_err(|_| HookError::SettingsUnreadable)?;
+    let text = bytes.strip_prefix(BOM).unwrap_or(&bytes);
+    let document = if text.iter().all(u8::is_ascii_whitespace) {
+        Value::Object(Map::new())
+    } else {
+        serde_json::from_slice::<Value>(text).map_err(|_| HookError::SettingsUnreadable)?
+    };
+    if !document.is_object() || !matches!(document["hooks"], Value::Null | Value::Object(_)) {
+        return Err(HookError::SettingsUnreadable);
+    }
+    Ok(Loaded {
+        path,
+        bytes: Some(bytes),
+        document,
+    })
+}
+
+/// Drops the `\\?\` prefix `canonicalize` adds on Windows, which only clutters what is shown.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
+/// The first free name for a copy of `path`.
+fn backup_path(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut candidate = path.with_file_name(format!("{name}.kivori-backup"));
+    let mut n = 1u32;
+    while fs::symlink_metadata(&candidate).is_ok() {
+        n += 1;
+        candidate = path.with_file_name(format!("{name}.kivori-backup-{n}"));
+    }
+    candidate
+}
+
+#[must_use]
+pub fn state(target: &Target) -> HookState {
+    let Ok(loaded) = load(&target.file) else {
+        return HookState::Unreadable;
+    };
+    let mut found = installed(&loaded.document);
+    if found.is_empty() {
+        return HookState::NotInstalled;
+    }
+    for (event, group) in groups(target) {
+        match found.iter().position(|(e, g)| e == event && *g == group) {
+            Some(at) => {
+                found.swap_remove(at);
+            }
+            None => return HookState::Outdated,
+        }
+    }
+    if found.is_empty() {
+        HookState::Installed
+    } else {
+        HookState::Outdated
+    }
+}
+
+fn fingerprint(loaded: &Loaded, lines: &str) -> String {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    loaded.bytes.hash(&mut hasher);
+    lines.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn lines(target: &Target) -> Result<String, HookError> {
+    let mut document = json!({});
+    add(&mut document, target)?;
+    serde_json::to_string_pretty(&document).map_err(|_| HookError::Failed)
+}
+
+pub fn preview(target: &Target) -> Result<Preview, HookError> {
+    let loaded = load(&target.file)?;
+    // Fail now, not after the person agreed, if the lines cannot be added.
+    let mut next = loaded.document.clone();
+    strip(&mut next);
+    add(&mut next, target)?;
+    let lines = lines(target)?;
+    Ok(Preview {
+        backup: loaded.bytes.as_ref().map(|_| backup_path(&loaded.path)),
+        fingerprint: fingerprint(&loaded, &lines),
+        file: loaded.path,
+        lines,
+    })
+}
+
+/// Adds the lines the person saw. Doing it again changes nothing.
+pub fn install(target: &Target, seen: &str) -> Result<(), HookError> {
+    if state(target) == HookState::Installed {
+        return Ok(());
+    }
+    let loaded = load(&target.file)?;
+    if fingerprint(&loaded, &lines(target)?) != seen {
+        return Err(HookError::SettingsChanged);
+    }
+    let mut next = loaded.document.clone();
+    strip(&mut next);
+    add(&mut next, target)?;
+    write(&loaded, &next)
+}
+
+/// Removes Kivori's lines and nothing else.
+pub fn remove(target: &Target) -> Result<(), HookError> {
+    let loaded = load(&target.file)?;
+    if installed(&loaded.document).is_empty() {
+        return Ok(());
+    }
+    let mut next = loaded.document.clone();
+    strip(&mut next);
+    write(&loaded, &next)
+}
+
+fn write(loaded: &Loaded, document: &Value) -> Result<(), HookError> {
+    let mut bytes = serde_json::to_vec_pretty(document).map_err(|_| HookError::Failed)?;
+    let original = loaded.bytes.as_deref();
+    if original.is_none_or(|old| old.ends_with(b"\n")) {
+        bytes.push(b'\n');
+    }
+    if original.is_some_and(|old| old.starts_with(BOM)) {
+        bytes.splice(0..0, BOM.iter().copied());
+    }
+    let tmp = {
+        let name = loaded
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        loaded.path.with_file_name(format!("{name}.kivori-new"))
+    };
+    let result = (|| {
+        if let Some(parent) = loaded.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let _ = fs::remove_file(&tmp);
+        let mut file = options.open(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        match original {
+            Some(_) => replace_keeping_backup(&loaded.path, &tmp, &backup_path(&loaded.path)),
+            None => fs::rename(&tmp, &loaded.path),
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.map_err(|_| HookError::Failed)
+}
+
+/// Puts `new` in place of `target` and keeps the old file as `backup`, both with its access rights.
+#[cfg(windows)]
+fn replace_keeping_backup(target: &Path, new: &Path, backup: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{ReplaceFileW, REPLACE_FILE_FLAGS};
+
+    let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
+    let (target, new, backup) = (wide(target), wide(new), wide(backup));
+    // SAFETY: the three names are NUL-terminated and outlive the call.
+    unsafe {
+        ReplaceFileW(
+            PCWSTR(target.as_ptr()),
+            PCWSTR(new.as_ptr()),
+            PCWSTR(backup.as_ptr()),
+            REPLACE_FILE_FLAGS(0),
+            None,
+            None,
+        )
+    }
+    .map_err(|_| io::Error::other("replace failed"))
+}
+
+#[cfg(not(windows))]
+fn replace_keeping_backup(target: &Path, new: &Path, backup: &Path) -> io::Result<()> {
+    // `copy` keeps the permissions.
+    fs::copy(target, backup)?;
+    fs::set_permissions(new, fs::metadata(target)?.permissions())?;
+    fs::rename(new, target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECRET: &str = "sk-secret-in-env-block";
+
+    fn existing() -> String {
+        format!(
+            r#"{{
+  "statusLine": {{ "type": "command", "command": "my-status" }},
+  "env": {{ "TOKEN": "{SECRET}" }},
+  "hooks": {{
+    "Stop": [ {{ "hooks": [ {{ "type": "command", "command": "mine-on-stop" }} ] }} ],
+    "PreToolUse": [ {{ "matcher": "Bash", "hooks": [ {{ "type": "command", "command": "mine" }} ] }} ]
+  }},
+  "model": "x"
+}}
+"#
+        )
+    }
+
+    fn target(dir: &Path, provider: Provider) -> Target {
+        Target {
+            provider,
+            account_id: "0123456789abcdef".to_string(),
+            file: tool(provider).hook_file(dir),
+            program: dir.join("kivori-desktop.exe"),
+            endpoint: dir.join("ai-endpoint.json"),
+        }
+    }
+
+    fn add_lines(target: &Target) {
+        let seen = preview(target).unwrap().fingerprint;
+        install(target, &seen).unwrap();
+    }
+
+    fn read(path: &Path) -> Value {
+        serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    }
+
+    fn keys(value: &Value) -> Vec<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    }
+
+    fn backups(dir: &Path) -> Vec<PathBuf> {
+        let mut found: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.to_string_lossy().contains(".kivori-backup"))
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn adds_beside_everything_already_there_once_and_takes_only_its_own_back() {
+        for provider in Provider::ALL.iter().copied() {
+            let dir = tempfile::tempdir().unwrap();
+            let target = target(dir.path(), provider);
+            let original = existing();
+            fs::write(&target.file, &original).unwrap();
+            let before: Value = serde_json::from_str(&original).unwrap();
+            assert_eq!(state(&target), HookState::NotInstalled);
+
+            let shown = preview(&target).unwrap();
+            assert!(!shown.lines.contains(SECRET) && !shown.lines.contains("mine"));
+            assert!(shown.lines.contains(SUBCOMMAND));
+            install(&target, &shown.fingerprint).unwrap();
+
+            assert_eq!(state(&target), HookState::Installed);
+            let after = read(&target.file);
+            assert_eq!(keys(&after), keys(&before), "key order is kept");
+            for key in ["statusLine", "env", "model"] {
+                assert_eq!(after[key], before[key]);
+            }
+            assert_eq!(after["hooks"]["PreToolUse"], before["hooks"]["PreToolUse"]);
+            assert_eq!(after["hooks"]["Stop"][0], before["hooks"]["Stop"][0]);
+            assert_eq!(after["hooks"]["Stop"].as_array().unwrap().len(), 2);
+            let backup = shown.backup.unwrap();
+            assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+
+            // Again, with the old or a new preview: nothing changes, not even a backup.
+            let installed = fs::read(&target.file).unwrap();
+            install(&target, &shown.fingerprint).unwrap();
+            add_lines(&target);
+            assert_eq!(fs::read(&target.file).unwrap(), installed);
+            assert_eq!(backups(dir.path()).len(), 1);
+
+            remove(&target).unwrap();
+            assert_eq!(state(&target), HookState::NotInstalled);
+            assert_eq!(read(&target.file), before);
+            assert_eq!(keys(&read(&target.file)["hooks"]), keys(&before["hooks"]));
+            assert_eq!(backups(dir.path()).len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_missing_file_is_created_and_emptied_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Codex);
+        let shown = preview(&target).unwrap();
+        assert_eq!(shown.backup, None);
+        assert!(!target.file.exists(), "a preview writes nothing");
+        install(&target, &shown.fingerprint).unwrap();
+        assert_eq!(state(&target), HookState::Installed);
+        remove(&target).unwrap();
+        assert_eq!(read(&target.file), json!({}));
+    }
+
+    #[test]
+    fn lines_from_an_earlier_place_are_replaced_not_doubled() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut target = target(dir.path(), Provider::Claude);
+        add_lines(&target);
+        let count = installed(&read(&target.file)).len();
+        target.program = dir.path().join("moved").join("kivori-desktop.exe");
+        assert_eq!(state(&target), HookState::Outdated);
+        add_lines(&target);
+        assert_eq!(state(&target), HookState::Installed);
+        assert_eq!(installed(&read(&target.file)).len(), count);
+        // A line the person deleted is put back.
+        let mut document = read(&target.file);
+        document["hooks"]
+            .as_object_mut()
+            .unwrap()
+            .shift_remove("Stop");
+        fs::write(&target.file, document.to_string()).unwrap();
+        assert_eq!(state(&target), HookState::Outdated);
+        add_lines(&target);
+        assert_eq!(installed(&read(&target.file)).len(), count);
+    }
+
+    #[test]
+    fn a_file_it_cannot_understand_is_left_alone() {
+        for broken in [
+            "{ // comment\n}",
+            "[1]",
+            r#"{"hooks": []}"#,
+            r#"{"hooks":{"Stop":{}}}"#,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let target = target(dir.path(), Provider::Claude);
+            fs::write(&target.file, broken).unwrap();
+            assert_eq!(
+                preview(&target),
+                Err(HookError::SettingsUnreadable),
+                "{broken}"
+            );
+            assert!(install(&target, "0").is_err());
+            let _ = remove(&target);
+            assert_eq!(fs::read_to_string(&target.file).unwrap(), broken);
+            assert!(backups(dir.path()).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_file_changed_since_the_preview_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        fs::write(&target.file, "{}").unwrap();
+        let seen = preview(&target).unwrap().fingerprint;
+        fs::write(&target.file, r#"{"model":"y"}"#).unwrap();
+        assert_eq!(install(&target, &seen), Err(HookError::SettingsChanged));
+        assert_eq!(
+            fs::read_to_string(&target.file).unwrap(),
+            r#"{"model":"y"}"#
+        );
+    }
+
+    #[test]
+    fn quotes_survive_each_shell() {
+        assert_eq!(
+            powershell_quote("a'b\u{2019}c $x `n"),
+            "'a''b\u{2019}\u{2019}c $x `n'"
+        );
+        assert_eq!(sh_quote("a'b $x"), "'a'\\''b $x'");
+    }
+
+    /// The real shell runs the real line with Kivori's program gone.
+    #[test]
+    fn the_line_is_silent_and_succeeds_when_kivori_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let odd = dir.path().join("Kïvori d'Ö \u{2019}q\u{2018} $x (1) [2]");
+        fs::create_dir_all(&odd).unwrap();
+        let line = guard(&target(&odd, Provider::Claude));
+        let mut command = if cfg!(windows) {
+            let mut command = std::process::Command::new("powershell.exe");
+            command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+            command
+        } else {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.arg("-c");
+            command
+        };
+        let output = command.arg(line).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_stays_private_and_a_linked_one_stays_linked() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("dotfiles.json");
+        fs::write(&real, "{}").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        std::os::unix::fs::symlink(&real, &target.file).unwrap();
+        add_lines(&target);
+        assert!(fs::symlink_metadata(&target.file).unwrap().is_symlink());
+        for path in [real, backups(dir.path()).remove(0)] {
+            let mode = fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_private_file_and_its_copy_keep_its_access_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        fs::write(&target.file, "{}").unwrap();
+        let user = std::env::var("USERNAME").unwrap();
+        let icacls = |args: &[&str], file: &Path| {
+            let output = std::process::Command::new("icacls")
+                .arg(file)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            // The listing starts with the file's own name.
+            String::from_utf8_lossy(&output.stdout)
+                .replace(&file.to_string_lossy().into_owned(), "")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        icacls(
+            &["/inheritance:r", "/grant:r", &format!("{user}:F")],
+            &target.file,
+        );
+        let wanted = icacls(&[], &target.file);
+        add_lines(&target);
+        assert_eq!(icacls(&[], &target.file), wanted);
+        assert_eq!(icacls(&[], &backups(dir.path()).remove(0)), wanted);
+    }
+}
