@@ -1,0 +1,375 @@
+import { useState } from 'react';
+import type { FormEvent, ReactElement } from 'react';
+import { toast } from 'sonner';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@kivori/ui/components/alert-dialog';
+import { Button } from '@kivori/ui/components/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@kivori/ui/components/card';
+import { Input } from '@kivori/ui/components/input';
+import { Label } from '@kivori/ui/components/label';
+import { Switch } from '@kivori/ui/components/switch';
+import { format, strings } from '@/lib/i18n/strings';
+import {
+  installAiHooks,
+  previewAiHooks,
+  refreshAiUsage,
+  removeAiAccount,
+  removeAiHooks,
+  updateAiAccount,
+} from '@/lib/ipc';
+import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
+import { BuoyScreen } from './BuoyScreen';
+import { duration, percentLeft, when, windowName } from './buoy';
+import { errorText } from './errors';
+
+const t = strings.ai;
+
+export function signInHelp(account: Pick<AiAccountDto, 'provider' | 'folder'>): string {
+  return (account.folder === null ? t.add.signInDefault : t.add.signInOther)[account.provider];
+}
+
+function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactElement {
+  const { usage, provider, usageEnabled } = account;
+  const tool = t.tool[provider];
+  if (!usageEnabled) return <p className="text-sm text-muted-foreground">{t.usage.off}</p>;
+  return (
+    <div className="space-y-1 text-sm">
+      {usage.windows.length ? (
+        <ul className="space-y-0.5 tabular-nums">
+          {usage.windows.map((window) => (
+            <li key={`${window.kind}:${window.label}:${window.windowMinutes}`}>
+              <span className="font-medium">
+                {format(t.usage.line, {
+                  window: windowName(window),
+                  percent: percentLeft(window.usedPercent),
+                })}
+              </span>
+              {window.resetsAt === null ? null : (
+                <span className="text-muted-foreground">
+                  {' · '}
+                  {format(t.usage.resets, { when: when(window.resetsAt, now) })}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div role="status" className="space-y-1">
+        {usage.reading ? <p className="text-muted-foreground">{t.usage.reading}</p> : null}
+        {usage.problem ? (
+          <p className="text-warning">{format(t.usage.problem[usage.problem], { tool })}</p>
+        ) : null}
+        {usage.problem === 'signedOut' ? (
+          <p className="text-muted-foreground">{signInHelp(account)}</p>
+        ) : null}
+        {(usage.stale || usage.problem) && usage.readAt !== null ? (
+          <p className="text-muted-foreground">
+            {format(t.usage.stale, { when: when(usage.readAt, now) })}
+          </p>
+        ) : null}
+        {!usage.windows.length && !usage.problem && !usage.reading ? (
+          <p className="text-muted-foreground">{t.usage.never}</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Alerts({
+  account,
+  now,
+  onAdd,
+}: {
+  account: AiAccountDto;
+  now: number;
+  onAdd: () => void;
+}): ReactElement | null {
+  const { hooks, alertsEnabled, lastEventAt, provider } = account;
+  if (!alertsEnabled && hooks === 'notInstalled') return null;
+  const message =
+    hooks === 'installed'
+      ? t.hooks.installed
+      : hooks === 'outdated'
+        ? t.hooks.outdated
+        : hooks === 'unreadable'
+          ? t.hooks.unreadable
+          : t.hooks.missing;
+  const heard =
+    lastEventAt === null
+      ? t.hooks.noEvent
+      : format(t.hooks.lastEvent, {
+          ago: format(t.time.ago, { time: duration(now - lastEventAt) }),
+        });
+  return (
+    <div className="space-y-1 text-sm text-muted-foreground">
+      <p>
+        {message} {hooks === 'installed' ? heard : null}
+      </p>
+      {provider === 'codex' && hooks === 'installed' && lastEventAt === null ? (
+        <p>{t.hooks.codexTrust}</p>
+      ) : null}
+      {hooks === 'outdated' || hooks === 'notInstalled' ? (
+        <Button size="sm" variant="outline" onClick={onAdd}>
+          {hooks === 'outdated' ? t.actions.updateLines : t.actions.addLines}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** "Buoy shows that account's level and a sample alert." */
+function TestResult({ account, now }: { account: AiAccountDto; now: number }): ReactElement {
+  const snapshot = {
+    accounts: [account],
+    sessions: [
+      {
+        id: 'sample',
+        accountId: account.id,
+        state: 'needsYou' as const,
+        since: now,
+        startedAt: now,
+      },
+    ],
+  };
+  return (
+    <div className="flex flex-wrap items-start gap-4" data-testid="test-result">
+      {(['level', 'need'] as const).map((screen) => (
+        <figure key={screen} className="w-32 space-y-1">
+          <div className="rounded-full bg-neutral-800 p-1.5">
+            <BuoyScreen screen={screen} snapshot={snapshot} accountId={account.id} now={now} />
+          </div>
+          <figcaption className="text-center text-xs text-muted-foreground">
+            {screen === 'level' ? t.preview.screens.level : t.add.sample}
+          </figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+export function AccountCard({
+  account,
+  now,
+}: {
+  account: AiAccountDto;
+  now: number;
+}): ReactElement {
+  const { id, name, provider, folder, usageEnabled, alertsEnabled, hooks, usage } = account;
+  const tool = t.tool[provider];
+  const title = format(t.accountTitle, { tool, name });
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [preview, setPreview] = useState<AiHookPreviewDto | null>(null);
+  const [turningOff, setTurningOff] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [tested, setTested] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const run = (action: () => Promise<unknown>): void => {
+    setBusy(true);
+    action()
+      .catch((error: unknown) => toast.error(errorText(error)))
+      .finally(() => setBusy(false));
+  };
+  const change = (next: Partial<{ name: string; usageEnabled: boolean; alertsEnabled: boolean }>) =>
+    updateAiAccount({ id, name, usageEnabled, alertsEnabled, ...next });
+  const showLines = (): void => run(async () => setPreview(await previewAiHooks(id)));
+
+  const rename = (event: FormEvent): void => {
+    event.preventDefault();
+    const next = renaming ?? name;
+    run(async () => {
+      await change({ name: next });
+      setRenaming(null);
+    });
+  };
+
+  return (
+    <Card size="sm" data-testid={`ai-account-${id}`}>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription className="break-all">{folder ?? t.add.folderDefault}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Usage account={account} now={now} />
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="flex items-center gap-2">
+            <Switch
+              id={`${id}-usage`}
+              aria-label={`${t.switches.usage}: ${title}`}
+              checked={usageEnabled}
+              disabled={busy}
+              onCheckedChange={(checked) => run(() => change({ usageEnabled: checked }))}
+            />
+            <Label htmlFor={`${id}-usage`}>{t.switches.usage}</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch
+              id={`${id}-alerts`}
+              aria-label={`${t.switches.alerts}: ${title}`}
+              checked={alertsEnabled}
+              disabled={busy}
+              onCheckedChange={(checked) => {
+                if (checked) {
+                  if (hooks === 'installed') run(() => change({ alertsEnabled: true }));
+                  else showLines();
+                } else if (hooks === 'notInstalled') run(() => change({ alertsEnabled: false }));
+                else setTurningOff(true);
+              }}
+            />
+            <Label htmlFor={`${id}-alerts`}>{t.switches.alerts}</Label>
+          </div>
+        </div>
+
+        <Alerts account={account} now={now} onAdd={showLines} />
+
+        {renaming === null ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || usage.reading}
+              aria-label={`${t.actions.test}: ${title}`}
+              onClick={() => {
+                setTested(true);
+                if (usageEnabled) run(() => refreshAiUsage(id));
+              }}
+            >
+              {t.actions.test}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`${t.actions.rename}: ${title}`}
+              onClick={() => setRenaming(name)}
+            >
+              {t.actions.rename}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`${t.actions.remove}: ${title}`}
+              onClick={() => setRemoving(true)}
+            >
+              {t.actions.remove}
+            </Button>
+          </div>
+        ) : (
+          <form className="flex flex-wrap items-center gap-2" onSubmit={rename}>
+            <Input
+              aria-label={t.add.name}
+              value={renaming}
+              maxLength={AI_NAME_MAX}
+              required
+              autoFocus
+              className="w-44"
+              onChange={(event) => setRenaming(event.target.value)}
+            />
+            <Button size="sm" type="submit" disabled={busy}>
+              {t.actions.save}
+            </Button>
+            <Button size="sm" type="button" variant="ghost" onClick={() => setRenaming(null)}>
+              {t.actions.cancel}
+            </Button>
+          </form>
+        )}
+
+        {tested ? <TestResult account={account} now={now} /> : null}
+      </CardContent>
+
+      <AlertDialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t.lines.title}</AlertDialogTitle>
+            <AlertDialogDescription className="break-all">
+              {format(t.lines.body, { file: preview?.file ?? '' })}{' '}
+              {preview?.backup
+                ? format(t.lines.backup, { backup: preview.backup })
+                : t.lines.newFile}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <pre
+            tabIndex={0}
+            aria-label={t.lines.label}
+            className="max-h-56 overflow-auto rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap"
+          >
+            {preview?.lines}
+          </pre>
+          <p className="text-sm text-muted-foreground">{t.lines.what}</p>
+          {provider === 'codex' ? (
+            <p className="text-sm text-muted-foreground">{t.hooks.codexTrust}</p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const shown = preview;
+                setPreview(null);
+                if (shown) run(() => installAiHooks(id, shown.fingerprint));
+              }}
+            >
+              {t.actions.addLines}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={turningOff} onOpenChange={setTurningOff}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t.turnOff.title}</AlertDialogTitle>
+            <AlertDialogDescription className="break-all">
+              {format(t.turnOff.body, { file: account.hookFile })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setTurningOff(false);
+                run(() => removeAiHooks(id));
+              }}
+            >
+              {t.actions.turnOff}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={removing} onOpenChange={setRemoving}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{format(t.removal.title, { account: title })}</AlertDialogTitle>
+            <AlertDialogDescription>{t.removal.body}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setRemoving(false);
+                run(() => removeAiAccount(id));
+              }}
+            >
+              {t.removal.confirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
+  );
+}

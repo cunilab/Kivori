@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  getAiSnapshot,
   getAppInfo,
   getConfig,
   getConnectionStatus,
@@ -8,6 +9,7 @@ import {
   getSerialAccess,
   getFirmwareStatus,
   getUpdateStatus,
+  onAiSnapshot,
   onConfigChanged,
   onConnectionStatus,
   onDeskStatus,
@@ -17,6 +19,7 @@ import {
   type Unlisten,
 } from '@/lib/ipc';
 import type {
+  AiSnapshotDto,
   AppInfoDto,
   ConfigDto,
   ConnectionStatusDto,
@@ -85,6 +88,11 @@ export function useUpdateAvailable(connection: ConnectionStatusDto | null): bool
     };
   }, [generation, state]);
   return state === 'connected' && available;
+}
+
+/** AI accounts and agent sessions, following `ai://snapshot`. */
+export function useAiSnapshot(): AiSnapshotDto | null {
+  return useNative(getAiSnapshot, onAiSnapshot);
 }
 
 export function useDeskStatus(): DeskStatusDto | null {

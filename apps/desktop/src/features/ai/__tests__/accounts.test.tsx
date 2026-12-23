@@ -1,0 +1,162 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { mockResetAi } from '../../../lib/ipc/mock-ai';
+import { AiPage } from '../AiPage';
+
+const open = (query = ''): ReturnType<typeof userEvent.setup> => {
+  window.history.replaceState({}, '', `/${query}`);
+  return userEvent.setup();
+};
+const card = async (title: string): Promise<HTMLElement> => {
+  const heading = await screen.findByText(title);
+  return heading.closest<HTMLElement>('[data-testid^="ai-account-"]')!;
+};
+const violations = async (container: Element): Promise<unknown[]> =>
+  (await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })).violations;
+
+beforeEach(() => mockResetAi());
+afterEach(() => window.history.replaceState({}, '', '/'));
+
+describe('AI accounts', () => {
+  it('starts empty and says what goes online', async () => {
+    open();
+    render(<AiPage />);
+    expect(await screen.findByText(/No accounts yet/)).toBeInTheDocument();
+    expect(screen.getByText(/contacts its own company’s service/)).toBeInTheDocument();
+  });
+
+  it('adds two accounts of one tool and refuses a second use of a folder', async () => {
+    const user = open();
+    render(<AiPage />);
+    await user.type(await screen.findByLabelText('Short name'), 'Work');
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    expect(await screen.findByText('Claude Code · Work')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Short name'), 'Home');
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('already uses that folder');
+
+    await user.click(screen.getByRole('radio', { name: 'Another folder' }));
+    expect(screen.getByText(/Set CLAUDE_CONFIG_DIR to that folder/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Full path of the folder'), 'C:\\ai\\home');
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    expect(await screen.findByText('Claude Code · Home')).toBeInTheDocument();
+  });
+
+  it('keeps each account’s numbers on its own card', async () => {
+    open('?ai=sample');
+    render(<AiPage />);
+    expect(within(await card('Claude Code · Work')).getByText('weekly: 56% left')).toBeVisible();
+    expect(within(await card('Claude Code · Home')).getByText('weekly: 20% left')).toBeVisible();
+    expect(within(await card('Codex · Side')).getByText('weekly: 0% left')).toBeVisible();
+  });
+
+  it('shows the exact lines and backup before adding alerts, and adds only when accepted', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const side = await card('Codex · Side');
+    const alerts = within(side).getByRole('switch', { name: 'Alerts: Codex · Side' });
+    expect(alerts).not.toBeChecked();
+
+    await user.click(alerts);
+    let dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByLabelText('Lines to be added')).toHaveTextContent(
+      'agent-hook codex a4',
+    );
+    expect(dialog).toHaveTextContent('C:\\ai\\codex-side\\hooks.json.kivori-backup');
+    expect(dialog).toHaveTextContent('type /hooks');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(alerts).not.toBeChecked();
+
+    await user.click(alerts);
+    dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Add lines' }));
+    await waitFor(() => expect(alerts).toBeChecked());
+    expect(side).toHaveTextContent('No event received yet.');
+  });
+
+  it('turns alerts off by removing the lines, after asking', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const work = await card('Claude Code · Work');
+    const alerts = within(work).getByRole('switch', { name: 'Alerts: Claude Code · Work' });
+    await user.click(alerts);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('removes its own lines');
+    await user.click(within(dialog).getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(alerts).not.toBeChecked());
+    expect(work).not.toHaveTextContent('Alert lines');
+  });
+
+  it('turns usage reading off and on', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const work = await card('Claude Code · Work');
+    await user.click(within(work).getByRole('switch', { name: 'Read usage: Claude Code · Work' }));
+    expect(await within(work).findByText('Usage reading is off.')).toBeInTheDocument();
+  });
+
+  it('tests an account by showing its level and a sample alert', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const home = await card('Claude Code · Home');
+    await user.click(within(home).getByRole('button', { name: 'Test: Claude Code · Home' }));
+    const result = await within(home).findByTestId('test-result');
+    const [level, alert] = within(result).getAllByRole('img');
+    expect(level).toHaveAttribute('data-tone', 'amber');
+    expect(alert).toHaveAccessibleName(/^Needs you: Claude, Home, needs you/);
+    expect(result).toHaveTextContent('Sample alert');
+  });
+
+  it('renames and removes an account', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const home = await card('Claude Code · Home');
+    await user.click(within(home).getByRole('button', { name: 'Rename: Claude Code · Home' }));
+    const input = within(home).getByRole('textbox', { name: 'Short name' });
+    await user.clear(input);
+    await user.type(input, 'Lab{Enter}');
+    const lab = await card('Claude Code · Lab');
+    await user.click(within(lab).getByRole('button', { name: 'Remove: Claude Code · Lab' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove account' }));
+    await waitFor(() => expect(screen.queryByText('Claude Code · Lab')).not.toBeInTheDocument());
+  });
+
+  it('previews every screen', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    await user.click(await screen.findByRole('tab', { name: 'Buoy preview' }));
+    const group = screen.getByRole('group', { name: 'Screen' });
+    for (const name of [
+      'Buddy level',
+      'Detail',
+      'All accounts',
+      'Agents',
+      'Needs you',
+      'Finished',
+      'Stopped',
+      'Use next',
+    ]) {
+      await user.click(within(group).getByRole('button', { name }));
+      expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(new RegExp(`^${name}: `));
+    }
+    await user.click(within(group).getByRole('button', { name: 'Buddy level' }));
+    expect(screen.getByRole('img')).toHaveAttribute('data-face', 'tired');
+    await user.click(screen.getByRole('button', { name: 'Codex · Personal' }));
+    expect(screen.getByRole('img')).toHaveAttribute('data-face', 'alarmed');
+  });
+
+  it('has no axe violations on either tab', async () => {
+    const user = open('?ai=sample');
+    const { container } = render(<AiPage />);
+    await screen.findByText('Claude Code · Work');
+    expect(await violations(container)).toEqual([]);
+    await user.click(screen.getByRole('tab', { name: 'Buoy preview' }));
+    expect(await violations(container)).toEqual([]);
+  });
+});

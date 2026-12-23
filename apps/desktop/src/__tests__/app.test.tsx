@@ -29,9 +29,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('App shell', () => {
-  it('offers four device pages with Settings last in the same landmark', async () => {
+  it('offers the device pages and AI accounts, with Settings last in the same landmark', async () => {
     render(<App />);
-    expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
+    expect(navLabels()).toEqual([
+      'Home',
+      'Controls',
+      'Display',
+      'Device',
+      'AI accounts',
+      'Settings',
+    ]);
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Developer' })).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
@@ -65,7 +72,14 @@ describe('App shell', () => {
       await screen.findByRole('heading', { level: 1, name: 'Home' });
       expect(screen.queryByRole('button', { name: 'Toggle sidebar' })).not.toBeInTheDocument();
       expect(screen.queryByRole('dialog', { name: 'Sidebar' })).not.toBeInTheDocument();
-      expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
+      expect(navLabels()).toEqual([
+        'Home',
+        'Controls',
+        'Display',
+        'Device',
+        'AI accounts',
+        'Settings',
+      ]);
       expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
       await user.click(screen.getByRole('button', { name: 'Device' }));
       expect(screen.getByRole('button', { name: 'Device' })).toHaveAttribute(
@@ -110,7 +124,14 @@ describe('App shell', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Show now' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Display' })).toHaveFocus();
     expect(screen.getByRole('radiogroup', { name: 'Default view' })).toBeInTheDocument();
-    expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
+    expect(navLabels()).toEqual([
+      'Home',
+      'Controls',
+      'Display',
+      'Device',
+      'AI accounts',
+      'Settings',
+    ]);
     act(() => publish?.(connectionFixture([], { connection: 'disconnected', device: null })));
     expect(screen.getByRole('heading', { level: 1, name: 'Display' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Buddy' }));
