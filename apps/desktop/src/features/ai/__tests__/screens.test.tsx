@@ -50,6 +50,13 @@ describe('Buddy level', () => {
     );
   });
 
+  it.each(['level', 'detail'] as const)('shows no old number on %s while reading is off', (id) => {
+    const off = account('off', [window_('weekly', 44)], { usageEnabled: false });
+    const art = show(id, { accounts: [off], sessions: [] }, 'off');
+    expect(art).toHaveAccessibleName(/: No reading yet$/);
+    expect(art).not.toHaveTextContent('%');
+  });
+
   it('says there is no reading rather than showing a number', () => {
     expect(show('level', { accounts: [account('a', [])], sessions: [] })).toHaveAccessibleName(
       'Buddy level: No reading yet',

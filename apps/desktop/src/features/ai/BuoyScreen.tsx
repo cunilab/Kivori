@@ -16,6 +16,7 @@ import {
   isStale,
   outdated,
   percentLeft,
+  readings,
   tone,
   suggestNext,
   when,
@@ -261,9 +262,9 @@ function level(
 }
 
 function detail(account: AiAccountDto | undefined, now: number): Drawing {
-  const found = account ? headline(account.usage, now) : null;
-  if (!account || !found) return empty(missing(account ? [account] : [], now));
-  const stale = isStale(account.usage, now);
+  const reading = account && readings([account], now)[0];
+  if (!reading) return empty(missing(account ? [account] : [], now));
+  const { headline: found, stale } = reading;
   const fresh = account.usage.windows.filter((window) => !outdated(window, now));
   const weekly = fresh.find((window) => window.kind === 'weekly');
   const short = fresh.find((window) => window.kind === 'fiveHour');
@@ -559,10 +560,7 @@ export function BuoyScreen({
   const draw = (): Drawing => {
     switch (screen) {
       case 'level': {
-        const found = chosen ? headline(chosen.usage, now) : null;
-        const reading = chosen
-          ? found && { account: chosen, headline: found, stale: isStale(chosen.usage, now) }
-          : automatic;
+        const reading = chosen ? (readings([chosen], now)[0] ?? null) : automatic;
         return level(reading, chosen, accounts, now, clipId);
       }
       case 'detail':
