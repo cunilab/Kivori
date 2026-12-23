@@ -3,12 +3,15 @@
 //!
 //! Kivori never reads a credential file and never keeps a prompt or a reply.
 
+pub mod forwarder;
 pub mod hooks;
 pub mod model;
 pub mod process;
 pub mod providers;
+pub mod receiver;
 pub mod sessions;
 pub mod store;
+pub mod wire;
 
 /// The time as Unix milliseconds.
 #[must_use]

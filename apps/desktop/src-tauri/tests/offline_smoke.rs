@@ -7,9 +7,11 @@
 //! asserts startup does not wait on a remote timeout, and that the frontend references no remote assets.
 //!
 //! The one network exception is app update discovery (ADR-0015): the `updater` module alone may use
-//! the network, and only in a Windows release build with the release endpoint and a public key. The
-//! last two tests pin that down: no other shipped source names a network API, and a development
-//! build (or one without a key, or macOS) never even starts the updater.
+//! the network, and only in a Windows release build with the release endpoint and a public key. Agent
+//! hooks reach the running app over 127.0.0.1 (ADR-0020), which never leaves this computer. The last
+//! tests pin that down: no other shipped source names a network API, the two files of the local link
+//! can only use 127.0.0.1, and a development build (or one without a key, or macOS) never even starts
+//! the updater.
 
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -289,25 +291,43 @@ fn frontend_assets_are_local_only() {
     );
 }
 
-#[test]
-fn network_access_is_confined_to_the_updater_module() {
-    // Mirrors the source check in scripts/check-offline-deps.sh (ADR-0015): only `src/updater/`
-    // may name the updater plugin, a network client or a socket API.
-    const NET: [&str; 9] = [
-        "tauri_plugin_updater",
-        "UpdaterExt",
-        "reqwest",
-        "ureq",
-        "hyper::",
-        "std::net",
-        "TcpStream",
-        "TcpListener",
-        "UdpSocket",
-    ];
+/// What no file outside `src/updater/` may name. Mirrors `NET_SOURCE` in the offline script.
+const NET: [&str; 9] = [
+    "tauri_plugin_updater",
+    "UpdaterExt",
+    "reqwest",
+    "ureq",
+    "hyper::",
+    "std::net",
+    "TcpStream",
+    "TcpListener",
+    "UdpSocket",
+];
+/// The only files that may use a TCP socket, for the link on this computer (ADR-0020). Mirrors
+/// `LOCAL_FILES` in the offline script.
+const LOCAL_FILES: [&str; 2] = ["src/ai/forwarder.rs", "src/ai/receiver.rs"];
+const LOCAL_MAY_NAME: [&str; 3] = ["std::net", "TcpStream", "TcpListener"];
+
+/// Lines of `text` that the file at `path`, relative to the crate, may not contain.
+fn refused_lines(path: &str, text: &str) -> Vec<String> {
+    if path.starts_with("src/updater/") {
+        return Vec::new();
+    }
+    let local = LOCAL_FILES.contains(&path);
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            NET.iter()
+                .any(|api| line.contains(api) && !(local && LOCAL_MAY_NAME.contains(api)))
+        })
+        .map(|(number, _)| format!("{path}:{}", number + 1))
+        .collect()
+}
+
+/// Every shipped source file, as (path relative to the crate, text).
+fn sources() -> Vec<(String, String)> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let allowed = manifest.join("src").join("updater");
-    let mut checked = 0usize;
-    let mut offenders = Vec::new();
+    let mut found = Vec::new();
     let mut stack = vec![manifest.join("src"), manifest.join("examples")];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -318,32 +338,118 @@ fn network_access_is_confined_to_the_updater_module() {
             if path.is_dir() {
                 stack.push(path);
             } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-                let Ok(text) = std::fs::read_to_string(&path) else {
-                    continue;
-                };
-                checked += 1;
-                if path.starts_with(&allowed) {
-                    continue;
-                }
-                for (lineno, line) in text.lines().enumerate() {
-                    if NET.iter().any(|api| line.contains(api)) {
-                        offenders.push(format!("{}:{}", path.display(), lineno + 1));
-                    }
-                }
+                let relative = path
+                    .strip_prefix(&manifest)
+                    .expect("inside the crate")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                found.push((relative, std::fs::read_to_string(&path).expect("source")));
             }
         }
     }
-    assert!(checked > 0, "native sources were found and scanned");
-    assert!(
-        std::fs::read_to_string(allowed.join("mod.rs"))
-            .expect("updater module")
-            .contains("tauri_plugin_updater"),
-        "the scan can see a network API where it is allowed"
-    );
+    found
+}
+
+#[test]
+fn network_access_is_confined_to_the_updater_and_the_local_link() {
+    // Mirrors the source check in scripts/check-offline-deps.sh (ADR-0015, ADR-0020).
+    let sources = sources();
+    assert!(sources.len() > 2, "native sources were found and scanned");
+    let offenders: Vec<_> = sources
+        .iter()
+        .flat_map(|(path, text)| refused_lines(path, text))
+        .collect();
     assert!(
         offenders.is_empty(),
-        "network APIs outside src/updater/: {offenders:?}"
+        "network APIs out of place: {offenders:?}"
     );
+    for (file, api) in [
+        ("src/updater/mod.rs", "tauri_plugin_updater"),
+        ("src/ai/receiver.rs", "TcpListener"),
+        ("src/ai/forwarder.rs", "TcpStream"),
+    ] {
+        let text = &sources.iter().find(|(path, _)| path == file).expect(file).1;
+        assert!(text.contains(api), "the scan sees {api} in {file}");
+    }
+}
+
+#[test]
+fn the_socket_exception_covers_exactly_two_files() {
+    let socket = "use std::net::TcpStream;";
+    for allowed in LOCAL_FILES {
+        assert!(refused_lines(allowed, socket).is_empty(), "{allowed}");
+        // Even they may name nothing but a TCP socket.
+        for other in [
+            "use std::net::UdpSocket;",
+            "reqwest::get(url)",
+            "use tauri_plugin_updater::UpdaterExt;",
+        ] {
+            assert_eq!(refused_lines(allowed, other).len(), 1, "{allowed}: {other}");
+        }
+    }
+    for elsewhere in [
+        "src/ai/mod.rs",
+        "src/ai/wire.rs",
+        "src/ai/providers/claude.rs",
+        "src/ai/providers/receiver.rs",
+        "src/ai/receiver/extra.rs",
+        "src/receiver.rs",
+        "src/lib.rs",
+        "examples/receiver.rs",
+    ] {
+        assert_eq!(refused_lines(elsewhere, socket).len(), 1, "{elsewhere}");
+    }
+    let script = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/check-offline-deps.sh"),
+    )
+    .expect("offline script");
+    let listed = script
+        .lines()
+        .find_map(|line| line.strip_prefix("LOCAL_FILES=("))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .expect("LOCAL_FILES");
+    let expected = LOCAL_FILES.map(|file| format!("apps/desktop/src-tauri/{file}"));
+    assert_eq!(listed.split_whitespace().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn the_local_link_can_only_use_this_computer() {
+    let sources = sources();
+    let text = |name: &str| {
+        let text = &sources.iter().find(|(path, _)| path == name).expect(name).1;
+        text.replace("\r\n", "\n")
+    };
+    let receiver = text("src/ai/receiver.rs");
+    let forwarder = text("src/ai/forwarder.rs");
+    // One function makes every address, and it can only make 127.0.0.1.
+    assert!(receiver.contains(
+        "fn loopback(port: u16) -> SocketAddr {\n    SocketAddr::from((Ipv4Addr::LOCALHOST, port))\n}"
+    ));
+    for (name, text) in [("receiver", &receiver), ("forwarder", &forwarder)] {
+        for other_address in [
+            "Ipv4Addr::new",
+            "Ipv6Addr",
+            "IpAddr::V",
+            "UNSPECIFIED",
+            "BROADCAST",
+            "0.0.0.0",
+            "to_socket_addrs",
+            "SocketAddrV",
+            "parse::<SocketAddr",
+        ] {
+            assert!(!text.contains(other_address), "{name}: {other_address}");
+        }
+        for call in ["bind(", "connect(", "connect_timeout("] {
+            for (at, _) in text.match_indices(call) {
+                let argument = text[at + call.len()..].trim_start_matches('&');
+                assert!(
+                    argument.starts_with("loopback("),
+                    "{name}: {call}{}",
+                    argument.chars().take(30).collect::<String>()
+                );
+            }
+        }
+    }
 }
 
 #[test]

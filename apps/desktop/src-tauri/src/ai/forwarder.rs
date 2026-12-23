@@ -1,0 +1,160 @@
+//! The hook's side of the link: `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`.
+//!
+//! One of the two files the offline guards let use a socket (ADR-0020). It reads the event name and
+//! session id from the hook's input, drops everything else, tells the running app and leaves. It
+//! prints nothing, decides nothing and gives up at once if Kivori is not running.
+
+use std::ffi::OsString;
+use std::io::{self, BufRead, Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+use super::model::Provider;
+use super::providers::{tool, HookInput, READ_MARKER};
+use super::receiver::loopback;
+use super::wire::{valid_session, Endpoint, Report};
+
+/// The longest wait for the app, to connect and again to send.
+const WAIT: Duration = Duration::from_millis(250);
+const MAX_ENDPOINT: u64 = 1024;
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+/// Runs one hook. Every failure is silent: a hook must never disturb the agent.
+pub fn run(args: impl Iterator<Item = OsString>) {
+    std::panic::set_hook(Box::new(|_| {}));
+    let at = super::now_ms();
+    let mut input = io::stdin().lock();
+    if std::env::var_os(READ_MARKER).is_none() {
+        let _ = forward(args, &mut input, at);
+    }
+    // Read to the end, so the tool never finds the pipe closed while still writing.
+    let _ = io::copy(&mut input, &mut io::sink());
+}
+
+fn forward(
+    mut args: impl Iterator<Item = OsString>,
+    input: &mut impl BufRead,
+    at: u64,
+) -> Option<()> {
+    let provider = Provider::from_token(args.next()?.to_str()?)?;
+    let account = args.next()?.into_string().ok()?;
+    let mut endpoint = Vec::new();
+    std::fs::File::open(args.next()?)
+        .ok()?
+        .take(MAX_ENDPOINT)
+        .read_to_end(&mut endpoint)
+        .ok()?;
+    let endpoint: Endpoint = serde_json::from_slice(&endpoint).ok()?;
+
+    if input.fill_buf().ok()?.starts_with(BOM) {
+        input.consume(BOM.len());
+    }
+    // Fields that are not named in `HookInput` are skipped without being stored.
+    let hook: HookInput = serde_json::from_reader(input).ok()?;
+    let event = tool(provider).event(&hook)?;
+    if !valid_session(&hook.session_id) {
+        return None;
+    }
+    let mut message = serde_json::to_vec(&Report {
+        token: endpoint.token,
+        provider,
+        account,
+        session: hook.session_id,
+        event,
+        at,
+    })
+    .ok()?;
+    message.push(b'\n');
+    let mut stream = TcpStream::connect_timeout(&loopback(endpoint.port), WAIT).ok()?;
+    stream.set_write_timeout(Some(WAIT)).ok()?;
+    stream.write_all(&message).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::BufReader;
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::time::Instant;
+
+    use super::*;
+
+    const PROMPT: &str = "PROMPT-TEXT-THAT-MUST-NOT-LEAVE";
+
+    fn endpoint_file(dir: &Path, port: u16) -> std::path::PathBuf {
+        let path = dir.join("endpoint.json");
+        std::fs::write(&path, format!(r#"{{"port":{port},"token":"t"}}"#)).unwrap();
+        path
+    }
+
+    fn args(provider: &str, file: &Path) -> impl Iterator<Item = OsString> {
+        [
+            OsString::from(provider),
+            OsString::from("0123456789abcdef"),
+            file.into(),
+        ]
+        .into_iter()
+    }
+
+    fn input(text: &str) -> BufReader<&[u8]> {
+        BufReader::new(text.as_bytes())
+    }
+
+    #[test]
+    fn sends_the_event_and_session_and_no_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(loopback(0)).unwrap();
+        let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        let hook = format!(
+            "\u{feff}{{\"hook_event_name\":\"Stop\",\"session_id\":\"s1\",\"prompt\":\"{PROMPT}\",\
+             \"last_assistant_message\":\"{PROMPT}\",\"transcript_path\":\"/{PROMPT}\",\
+             \"cwd\":\"/{PROMPT}\",\"background_tasks\":[{{\"type\":\"shell\",\"command\":\"{PROMPT}\"}}]}}"
+        );
+        assert!(forward(args("claude", &file), &mut input(&hook), 42).is_some());
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut sent = String::new();
+        stream.read_to_string(&mut sent).unwrap();
+        assert!(!sent.contains(PROMPT), "{sent}");
+        let report: Report = serde_json::from_str(&sent).unwrap();
+        assert_eq!(report.session, "s1");
+        assert_eq!(report.event, crate::ai::sessions::AgentEvent::Finished);
+        assert_eq!((report.token.as_str(), report.at), ("t", 42));
+    }
+
+    #[test]
+    fn does_nothing_and_does_not_wait_when_kivori_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let hook = r#"{"hook_event_name":"Stop","session_id":"s"}"#;
+        let missing = dir.path().join("none.json");
+        assert!(forward(args("claude", &missing), &mut input(hook), 0).is_none());
+
+        // An address left behind by a run that ended badly.
+        let port = TcpListener::bind(loopback(0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let file = endpoint_file(dir.path(), port);
+        let started = Instant::now();
+        assert!(forward(args("claude", &file), &mut input(hook), 0).is_none());
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn ignores_what_it_does_not_understand() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = endpoint_file(dir.path(), 9);
+        for (provider, hook) in [
+            ("other", r#"{"hook_event_name":"Stop","session_id":"s"}"#),
+            ("claude", "not json"),
+            (
+                "claude",
+                r#"{"hook_event_name":"PreToolUse","session_id":"s"}"#,
+            ),
+            ("claude", r#"{"hook_event_name":"Stop","session_id":""}"#),
+        ] {
+            assert!(forward(args(provider, &file), &mut input(hook), 0).is_none());
+        }
+        assert!(forward(std::iter::empty(), &mut input("{}"), 0).is_none());
+    }
+}
