@@ -201,7 +201,7 @@ export function AccountCard({
     <Card size="sm" data-testid={`ai-account-${id}`}>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
-        <CardDescription className="break-all">{folder ?? t.add.folderDefault}</CardDescription>
+        <CardDescription className="wrap-anywhere">{folder ?? t.add.folderDefault}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <Usage account={account} now={now} />
@@ -295,7 +295,7 @@ export function AccountCard({
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>{t.lines.title}</AlertDialogTitle>
-            <AlertDialogDescription className="break-all">
+            <AlertDialogDescription className="wrap-anywhere">
               {format(t.lines.body, { file: preview?.file ?? '' })}{' '}
               {preview?.backup
                 ? format(t.lines.backup, { backup: preview.backup })
@@ -305,7 +305,7 @@ export function AccountCard({
           <pre
             tabIndex={0}
             aria-label={t.lines.label}
-            className="max-h-56 overflow-auto rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap"
+            className="max-h-56 overflow-auto rounded-md bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap"
           >
             {preview?.lines}
           </pre>
@@ -332,7 +332,7 @@ export function AccountCard({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t.turnOff.title}</AlertDialogTitle>
-            <AlertDialogDescription className="break-all">
+            <AlertDialogDescription className="wrap-anywhere">
               {format(t.turnOff.body, { file: account.hookFile })}
             </AlertDialogDescription>
           </AlertDialogHeader>
