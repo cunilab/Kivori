@@ -53,6 +53,8 @@ pub struct AccountStore {
     dir: Option<PathBuf>,
     home: PathBuf,
     accounts: Vec<Account>,
+    /// A pause of usage reading that is kept here but could not be saved yet.
+    unsaved: bool,
 }
 
 /// The folder a tool uses when nothing tells it otherwise.
@@ -102,6 +104,7 @@ impl AccountStore {
             dir: dir.map(Path::to_path_buf),
             home: home.to_path_buf(),
             accounts: Vec::new(),
+            unsaved: false,
         };
         let Some(dir) = dir else { return store };
         let path = dir.join(FILE);
@@ -223,7 +226,7 @@ impl AccountStore {
         self.update(id, &account.name, account.usage_enabled, enabled)
     }
 
-    /// A billed read is remembered until Kivori closes even when it cannot be saved.
+    /// A billed read is remembered at once, saved or not. See [`Self::retry_save`].
     pub fn set_billed(&mut self, id: &str, billed: bool) -> Result<(), AccountError> {
         let mut next = self.accounts.clone();
         let account = next
@@ -237,7 +240,18 @@ impl AccountStore {
         if billed {
             self.accounts.clone_from(&next);
         }
-        self.save(next)
+        let saved = self.save(next);
+        self.unsaved |= billed && saved.is_err();
+        saved
+    }
+
+    /// Saves a pause that could not be saved before, if there is one. Until then, a restart forgets
+    /// it and allows one more read.
+    pub fn retry_save(&mut self) {
+        if self.unsaved {
+            // A failure is tried again at the next call.
+            let _ = self.save(self.accounts.clone());
+        }
     }
 
     pub fn remove(&mut self, id: &str) -> Result<(), AccountError> {
@@ -262,6 +276,7 @@ impl AccountStore {
         };
         write_atomic(dir, &file).map_err(|_| AccountError::Failed)?;
         self.accounts = file.accounts;
+        self.unsaved = false;
         Ok(())
     }
 }

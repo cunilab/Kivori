@@ -314,9 +314,10 @@ impl AiService {
         }
     }
 
-    /// Stops listening and removes the address file.
+    /// Stops listening, removes the address file and saves what still has to be saved.
     pub fn shutdown(&self) {
         lock(&self.receiver).take();
+        lock(&self.shared.state).store.retry_save();
     }
 
     fn publish(&self) -> Snapshot {
@@ -392,6 +393,7 @@ impl AiService {
         let now = (self.shared.clock)();
         let (changed, due) = {
             let mut state = lock(&self.shared.state);
+            state.store.retry_save();
             let mut changed = state.wake(now.up);
             changed |= state.sessions.expire(now.up);
             if state.wall_offset.abs_diff(now.wall_offset()) >= CLOCK_SET {
@@ -515,7 +517,7 @@ impl AiService {
                     if problem == UsageProblem::CostReported
                         && state.store.set_billed(id, true).is_err()
                     {
-                        tracing::warn!("a billed usage read could not be remembered");
+                        tracing::warn!("a paused usage read could not be saved yet");
                     }
                 }
             }
@@ -1354,6 +1356,27 @@ mod tests {
         let usage = setup.dto(&work).usage;
         assert!(!usage.reading, "read again");
         assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+    }
+
+    #[test]
+    fn a_pause_that_could_not_be_saved_is_saved_as_soon_as_it_can() {
+        for retry in [AiService::tick as fn(&AiService), AiService::shutdown] {
+            let setup = setup();
+            let work = setup.account("work");
+            // A folder in the place of the file Kivori writes first: every save fails.
+            let blocked = setup.root.path().join("data").join("ai-accounts.json.tmp");
+            std::fs::create_dir(&blocked).unwrap();
+            setup.answer(&work, Err(UsageProblem::CostReported));
+            retry(&setup.service);
+            std::fs::remove_dir(&blocked).unwrap();
+            retry(&setup.service);
+
+            let setup = service(setup.root);
+            assert_eq!(
+                setup.dto(&work).usage.problem,
+                Some(UsageProblem::CostReported)
+            );
+        }
     }
 
     #[test]
