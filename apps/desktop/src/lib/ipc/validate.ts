@@ -4,6 +4,7 @@
 import {
   ACTION_SPEC_KINDS,
   AI_HOOK_STATES,
+  AI_SEARCH_STATES,
   AI_PROVIDERS,
   AI_SESSION_STATES,
   AI_USAGE_PROBLEMS,
@@ -50,6 +51,7 @@ import {
 } from './types';
 import type {
   AiAccountDto,
+  AiSearchDto,
   AiHookPreviewDto,
   AiSessionDto,
   AiSnapshotDto,
@@ -832,6 +834,18 @@ function aiAccount(raw: unknown): AiAccountDto {
       r.alertsNeedVersion === null ? null : text('needed version', r.alertsNeedVersion, 32),
     hookFile: text('hook file', r.hookFile, MAX_AI_PATH),
     lastEventAt: timeOrNull('event time', r.lastEventAt),
+    asksAlerts: bool('alerts question', r.asksAlerts),
+  };
+}
+
+function aiSearch(raw: unknown): AiSearchDto {
+  const r = record('search', raw);
+  return {
+    state: oneOf('search state', AI_SEARCH_STATES, r.state),
+    unchecked: list('unchecked folders', r.unchecked).map((folder) =>
+      text('unchecked folder', folder, MAX_AI_PATH),
+    ),
+    full: bool('full list', r.full),
   };
 }
 
@@ -851,6 +865,7 @@ export function parseAiSnapshot(raw: unknown): AiSnapshotDto {
   return {
     accounts: list('accounts', r.accounts).map(aiAccount),
     sessions: list('sessions', r.sessions).map(aiSession),
+    search: aiSearch(r.search),
   };
 }
 

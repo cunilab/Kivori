@@ -1,6 +1,7 @@
 // AI accounts for the browser preview — DEV builds only, reached through `./mock`.
 // `?ai=sample` starts with accounts at 56, 20, 5 and 0 percent left, `?ai=ended` with the same
-// accounts where some windows have already ended; without either there are none.
+// accounts where some windows have already ended. `?ai=found` makes the first search find two
+// accounts and fail to check one folder; without any of these it finds nothing.
 
 import type {
   AiAccountChange,
@@ -8,6 +9,7 @@ import type {
   AiHookPreviewDto,
   AiNewAccount,
   AiProvider,
+  AiSearchDto,
   AiSnapshotDto,
   AiUsageDto,
 } from './types';
@@ -78,8 +80,11 @@ function account(
     alertsNeedVersion: null,
     hookFile: hookFile(provider, folder),
     lastEventAt: null,
+    asksAlerts: false,
   };
 }
+
+const SEARCHED: AiSearchDto = { state: 'done', unchecked: [], full: false };
 
 function sample(now: number): AiSnapshotDto {
   const alerts = (value: AiAccountDto): AiAccountDto => ({
@@ -89,6 +94,7 @@ function sample(now: number): AiSnapshotDto {
     lastEventAt: now - 2 * MINUTE,
   });
   return {
+    search: SEARCHED,
     accounts: [
       alerts(account('a1', 'claude', 'Work', null, usage(now, 29, 44))),
       alerts(account('a2', 'claude', 'Home', 'C:\\ai\\claude-home', usage(now, 35, 80))),
@@ -151,16 +157,19 @@ let state: AiSnapshotDto | null = null;
 let nextId = 1;
 const listeners = new Set<(snapshot: AiSnapshotDto) => void>();
 
+function requested(): string | null {
+  return typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ai');
+}
+
 function current(): AiSnapshotDto {
   if (!state) {
-    const wanted =
-      typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ai');
+    const wanted = requested();
     state =
       wanted === 'sample'
         ? sample(Date.now())
         : wanted === 'ended'
           ? endedSample(Date.now())
-          : { accounts: [], sessions: [] };
+          : { accounts: [], sessions: [], search: { ...SEARCHED, state: 'never' } };
   }
   return state;
 }
@@ -210,6 +219,29 @@ export function mockOnAiSnapshot(handler: (snapshot: AiSnapshotDto) => void): ()
   };
 }
 
+export function mockSearchAiAccounts(again: boolean): AiSnapshotDto {
+  const snapshot = current();
+  if (!again && snapshot.search.state !== 'never') return snapshot;
+  if (requested() !== 'found') return publish({ ...snapshot, search: SEARCHED });
+  const found = (['claude', 'codex'] as const)
+    .filter((provider) => !snapshot.accounts.some((value) => value.provider === provider))
+    .map((provider) => ({
+      ...account(
+        `f-${provider}`,
+        provider,
+        provider === 'claude' ? 'Claude' : 'Codex',
+        null,
+        usage(Date.now(), 12, 38),
+      ),
+      asksAlerts: true,
+    }));
+  return publish({
+    ...snapshot,
+    accounts: [...snapshot.accounts, ...found],
+    search: { ...SEARCHED, unchecked: ['C:\\ai\\claude-slow'] },
+  });
+}
+
 export function mockAddAiAccount(input: AiNewAccount): AiSnapshotDto {
   const name = checkName(input.name);
   const folder = input.folder?.trim() || null;
@@ -230,6 +262,7 @@ export function mockUpdateAiAccount(change: AiAccountChange): AiSnapshotDto {
     name,
     usageEnabled: change.usageEnabled,
     alertsEnabled: change.alertsEnabled,
+    asksAlerts: value.asksAlerts && !change.alertsEnabled,
   }));
 }
 
@@ -238,6 +271,7 @@ export function mockRemoveAiAccount(id: string, keepLines: boolean): AiSnapshotD
   if (alertsEnabled && hooks === 'unreadable' && !keepLines) throw new Error('settingsUnreadable');
   const snapshot = current();
   return publish({
+    ...snapshot,
     accounts: snapshot.accounts.filter((value) => value.id !== id),
     sessions: snapshot.sessions.filter((value) => value.accountId !== id),
   });
@@ -276,7 +310,12 @@ export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
 
 export function mockInstallAiHooks(id: string, fingerprint: string): AiSnapshotDto {
   if (fingerprint !== 'mock') throw new Error('settingsChanged');
-  return replace(id, (value) => ({ ...value, hooks: 'installed', alertsEnabled: true }));
+  return replace(id, (value) => ({
+    ...value,
+    hooks: 'installed',
+    alertsEnabled: true,
+    asksAlerts: false,
+  }));
 }
 
 export function mockRemoveAiHooks(id: string): AiSnapshotDto {

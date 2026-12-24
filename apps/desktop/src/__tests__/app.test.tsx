@@ -1,5 +1,6 @@
 import * as hooks from '../hooks/use-kivori';
 import * as ipc from '../lib/ipc';
+import { mockResetAi } from '../lib/ipc/mock-ai';
 import type { ConnectionStatusDto } from '../lib/ipc/types';
 import { connectionFixture } from '../test/connection';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -42,6 +43,17 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Developer' })).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+  });
+
+  it('looks for AI tools only once the AI accounts page is opened', async () => {
+    mockResetAi();
+    const search = vi.spyOn(ipc, 'searchAiAccounts');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(search).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'AI accounts' }));
+    await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith(false));
   });
 
   it('navigates between sections and marks the current one', async () => {

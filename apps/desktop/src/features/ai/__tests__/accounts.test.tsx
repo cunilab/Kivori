@@ -3,7 +3,14 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAiSnapshot, removeAiHooks } from '../../../lib/ipc';
+import {
+  getAiSnapshot,
+  installAiHooks,
+  removeAiHooks,
+  searchAiAccounts,
+  updateAiAccount,
+} from '../../../lib/ipc';
+import type { AiSearchDto } from '../../../lib/ipc/types';
 import { mockAiSnapshot, mockResetAi } from '../../../lib/ipc/mock-ai';
 import { AiPage } from '../AiPage';
 import { account } from './fixtures';
@@ -13,7 +20,10 @@ vi.mock('../../../lib/ipc', async (original) => {
   return {
     ...actual,
     getAiSnapshot: vi.fn(actual.getAiSnapshot),
+    installAiHooks: vi.fn(actual.installAiHooks),
     removeAiHooks: vi.fn(actual.removeAiHooks),
+    searchAiAccounts: vi.fn(actual.searchAiAccounts),
+    updateAiAccount: vi.fn(actual.updateAiAccount),
   };
 });
 
@@ -28,21 +38,128 @@ const card = async (title: string): Promise<HTMLElement> => {
 const violations = async (container: Element): Promise<unknown[]> =>
   (await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })).violations;
 
-beforeEach(() => mockResetAi());
+const byHand = async (user: ReturnType<typeof userEvent.setup>): Promise<void> =>
+  user.click(await screen.findByRole('button', { name: 'Add by hand' }));
+const DONE: AiSearchDto = { state: 'done', unchecked: [], full: false };
+
+beforeEach(() => {
+  mockResetAi();
+  vi.mocked(searchAiAccounts).mockClear();
+  vi.mocked(installAiHooks).mockClear();
+});
 afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('AI accounts', () => {
-  it('starts empty and says what goes online', async () => {
-    open();
-    render(<AiPage />);
-    expect(await screen.findByText(/No accounts yet/)).toBeInTheDocument();
+  it('searches when first opened and says when it finds nothing', async () => {
+    const user = open();
+    const first = render(<AiPage />);
+    expect(await screen.findByText(/found no signed-in Claude Code or Codex/)).toBeInTheDocument();
     expect(screen.getByText(/contacts its own company’s service/)).toBeInTheDocument();
+    expect(searchAiAccounts).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.queryByLabelText('Short name')).not.toBeInTheDocument();
+    first.unmount();
+
+    // Opening the page again starts nothing; only the button does.
+    render(<AiPage />);
+    await user.click(await screen.findByRole('button', { name: 'Look again' }));
+    expect(searchAiAccounts).toHaveBeenCalledTimes(2);
+    expect(searchAiAccounts).toHaveBeenLastCalledWith(true);
+  });
+
+  it('shows the found accounts and names a folder it could not check', async () => {
+    open('?ai=found');
+    render(<AiPage />);
+    expect(await card('Claude Code · Claude')).toBeVisible();
+    expect(await card('Codex · Codex')).toBeVisible();
+    expect(screen.getByText('C:\\ai\\claude-slow')).toBeVisible();
+    expect(screen.getByText(/could not check these folders/)).toBeVisible();
+    const question = screen.getByTestId('ai-alerts-question');
+    expect(question).toHaveTextContent('For Claude, Codex. Off until you say yes.');
+    expect(
+      within(question).getByRole('switch', { name: /Tell me when an agent needs me/ }),
+    ).not.toBeChecked();
+    expect(installAiHooks).not.toHaveBeenCalled();
+  });
+
+  it('turns alerts on for every found account with one yes, after showing the lines', async () => {
+    const user = open('?ai=found');
+    render(<AiPage />);
+    await user.click(await screen.findByRole('button', { name: 'See what this changes' }));
+    let dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByLabelText('Lines to be added: Claude Code · Claude'),
+    ).toHaveTextContent('kivori-agent-hook claude f-claude');
+    expect(within(dialog).getByLabelText('Lines to be added: Codex · Codex')).toHaveTextContent(
+      'kivori-agent-hook codex f-codex',
+    );
+    expect(dialog).toHaveTextContent('.codex\\hooks.json.kivori-backup');
+    expect(dialog).toHaveTextContent('type /hooks');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(installAiHooks).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('switch', { name: /Tell me when an agent needs me/ }));
+    dialog = await screen.findByRole('alertdialog');
+    expect(await violations(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, tell me' }));
+    await waitFor(() => expect(screen.queryByTestId('ai-alerts-question')).not.toBeInTheDocument());
+    for (const name of ['Claude Code · Claude', 'Codex · Codex']) {
+      expect(screen.getByRole('switch', { name: `Alerts: ${name}` })).toBeChecked();
+    }
+  });
+
+  it('names the file that failed and keeps the others on', async () => {
+    const user = open('?ai=found');
+    render(<AiPage />);
+    await user.click(await screen.findByRole('button', { name: 'See what this changes' }));
+    const actual = await vi.importActual<typeof import('../../../lib/ipc')>('../../../lib/ipc');
+    vi.mocked(installAiHooks).mockImplementation((id, fingerprint) =>
+      id === 'f-codex' ? Promise.reject('settingsChanged') : actual.installAiHooks(id, fingerprint),
+    );
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, tell me' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'C:\\Users\\you\\.codex\\hooks.json: The settings file changed since you looked.',
+    );
+    expect(screen.getByRole('switch', { name: 'Alerts: Claude Code · Claude' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Alerts: Codex · Codex' })).not.toBeChecked();
+    // The question now covers only the account that is left.
+    expect(screen.getByTestId('ai-alerts-question')).toHaveTextContent('For Codex.');
+    vi.mocked(installAiHooks).mockImplementation(actual.installAiHooks);
+  });
+
+  it('only turns on an account whose file already has the lines, with no Codex step', async () => {
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [account('Claude', [], { asksAlerts: true, hooks: 'installed' })],
+      sessions: [],
+      search: DONE,
+    });
+    vi.mocked(updateAiAccount).mockResolvedValueOnce({
+      accounts: [],
+      sessions: [],
+      search: DONE,
+    });
+    const user = open();
+    render(<AiPage />);
+    await user.click(await screen.findByRole('button', { name: 'See what this changes' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Claude: the lines are already in settings.json.');
+    expect(dialog).not.toHaveTextContent('/hooks');
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, tell me' }));
+    expect(updateAiAccount).toHaveBeenLastCalledWith({
+      id: 'Claude',
+      name: 'Claude',
+      usageEnabled: true,
+      alertsEnabled: true,
+    });
+    expect(installAiHooks).not.toHaveBeenCalled();
   });
 
   it('adds two accounts of one tool and refuses a second use of a folder', async () => {
     const user = open();
     render(<AiPage />);
-    await user.type(await screen.findByLabelText('Short name'), 'Work');
+    await byHand(user);
+    await user.type(screen.getByLabelText('Short name'), 'Work');
     await user.click(screen.getByRole('button', { name: 'Add account' }));
     expect(await screen.findByText('Claude Code · Work')).toBeInTheDocument();
 
@@ -148,6 +265,7 @@ describe('AI accounts', () => {
         account('New', []),
       ],
       sessions: [],
+      search: DONE,
     });
     open();
     render(<AiPage />);
@@ -174,6 +292,7 @@ describe('AI accounts', () => {
       /capped at 0\.01 USD.*normally stops\. It tries again later if the tool printed nothing, or the run began normally and never gave a result\./;
     expect(await card('Claude Code · Work')).toHaveTextContent(note);
     expect(await card('Codex · Side')).not.toHaveTextContent(note);
+    await byHand(user);
     const form = screen.getByRole('button', { name: 'Add account' }).closest('form')!;
     expect(form).toHaveTextContent('Read usage starts on.');
     expect(form).toHaveTextContent(note);

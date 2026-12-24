@@ -4,7 +4,7 @@
 import { useId } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { format, strings } from '@/lib/i18n/strings';
-import type { AiAccountDto, AiSessionState, AiSnapshotDto } from '@/lib/ipc/types';
+import type { AiAccountDto, AiSessionState } from '@/lib/ipc/types';
 import {
   agents,
   closestToEmpty,
@@ -22,6 +22,7 @@ import {
   when,
   windowName,
   type Face,
+  type BuoySnapshot,
   type Reading,
   type Tone,
 } from './buoy';
@@ -390,7 +391,7 @@ function agentStatus(state: AiSessionState, since: number, now: number): string 
   return state === 'failed' ? t.stopped : state === 'finished' ? t.done : t.idle;
 }
 
-function agentList(snapshot: AiSnapshotDto, now: number): Drawing {
+function agentList(snapshot: BuoySnapshot, now: number): Drawing {
   const list = agents(snapshot);
   if (!list.length) return empty(t.noAgents);
   const rows = list.slice(0, 3);
@@ -434,7 +435,7 @@ function agentList(snapshot: AiSnapshotDto, now: number): Drawing {
   return { art: dots, lines };
 }
 
-function needsYou(snapshot: AiSnapshotDto, now: number): Drawing {
+function needsYou(snapshot: BuoySnapshot, now: number): Drawing {
   // The one waiting longest first.
   const waiting = agents(snapshot)
     .filter(({ session }) => session.state === 'needsYou')
@@ -480,7 +481,7 @@ function needsYou(snapshot: AiSnapshotDto, now: number): Drawing {
   };
 }
 
-function ended(snapshot: AiSnapshotDto, state: 'finished' | 'failed'): Drawing {
+function ended(snapshot: BuoySnapshot, state: 'finished' | 'failed'): Drawing {
   const latest = agents(snapshot)
     .filter(({ session }) => session.state === state)
     .sort((a, b) => b.session.since - a.session.since)[0];
@@ -513,7 +514,7 @@ function ended(snapshot: AiSnapshotDto, state: 'finished' | 'failed'): Drawing {
   };
 }
 
-function next(snapshot: AiSnapshotDto, now: number): Drawing {
+function next(snapshot: BuoySnapshot, now: number): Drawing {
   const best = suggestNext(snapshot.accounts, now);
   if (!best) {
     const known = closestToEmpty(snapshot.accounts, now);
@@ -548,7 +549,7 @@ export function BuoyScreen({
   now,
 }: {
   screen: BuoyScreenId;
-  snapshot: AiSnapshotDto;
+  snapshot: BuoySnapshot;
   /** The account on the one-account screens; `null` follows the one closest to running out. */
   accountId: string | null;
   now: number;

@@ -36,6 +36,7 @@ export function account(
     alertsNeedVersion: null,
     hookFile: 'settings.json',
     lastEventAt: null,
+    asksAlerts: false,
     ...change,
   };
 }

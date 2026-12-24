@@ -847,6 +847,11 @@ export function getAiSnapshot(): Promise<AiSnapshotDto> {
   return aiSnapshot('get_ai_snapshot', undefined, (mock) => mock.mockAiSnapshot());
 }
 
+/** Looks for signed-in tools. Without `again` only the very first search runs. */
+export function searchAiAccounts(again: boolean): Promise<AiSnapshotDto> {
+  return aiSnapshot('search_ai_accounts', { again }, (mock) => mock.mockSearchAiAccounts(again));
+}
+
 export function addAiAccount(account: AiNewAccount): Promise<AiSnapshotDto> {
   return aiSnapshot('add_ai_account', { account }, (mock) => mock.mockAddAiAccount(account));
 }

@@ -1,16 +1,16 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { AiSnapshotDto } from '../../../lib/ipc/types';
+import type { BuoySnapshot } from '../buoy';
 import { BuoyScreen, type BuoyScreenId } from '../BuoyScreen';
 import { account, HOUR, MINUTE, NOW, session, window_ } from './fixtures';
 
-function show(id: BuoyScreenId, snapshot: AiSnapshotDto, accountId: string | null = null) {
+function show(id: BuoyScreenId, snapshot: BuoySnapshot, accountId: string | null = null) {
   render(<BuoyScreen screen={id} snapshot={snapshot} accountId={accountId} now={NOW} />);
   return screen.getByRole('img');
 }
 
-const one = (used: number): AiSnapshotDto => ({
+const one = (used: number): BuoySnapshot => ({
   accounts: [account('a', [window_('fiveHour', used), window_('weekly', 10)], { name: 'Work' })],
   sessions: [],
 });
@@ -115,7 +115,7 @@ describe.each([
 });
 
 describe('the other screens', () => {
-  const snapshot: AiSnapshotDto = {
+  const snapshot: BuoySnapshot = {
     accounts: [work, home, codex],
     sessions: [
       session('1', 'home', 'needsYou', NOW - 3 * MINUTE),

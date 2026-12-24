@@ -84,7 +84,7 @@ export const strings = {
     accountTitle: '{tool} · {name}',
     online: {
       title: 'What goes online',
-      body: 'Reading usage runs the official Claude Code or Codex program on this computer, and that program contacts its own company’s service. Kivori sends nothing online itself, and alerts never leave this computer.',
+      body: 'Looking for accounts and reading usage run the official Claude Code or Codex program on this computer, and that program contacts its own company’s service. Kivori sends nothing online itself, and alerts never leave this computer.',
     },
     limits: {
       title: 'What Kivori cannot tell',
@@ -98,7 +98,23 @@ export const strings = {
       headless:
         'A run without a window can end before “finished” arrives. It then just disappears.',
     },
-    empty: 'No accounts yet. Kivori does not touch any AI tool until you add one.',
+    search: {
+      looking: 'Looking for Claude Code and Codex…',
+      none: 'Kivori found no signed-in Claude Code or Codex on this computer.',
+      unchecked: 'Kivori could not check these folders. Look again later.',
+      full: 'Kivori can hold {max} accounts. Remove one, then look again.',
+      again: 'Look again',
+      byHand: 'Add by hand',
+    },
+    ask: {
+      question: 'Tell me when an agent needs me or finishes',
+      accounts: 'For {names}. Off until you say yes.',
+      see: 'See what this changes',
+      title: 'Turn on alerts?',
+      installed: '{account}: the lines are already in {file}.',
+      yes: 'Yes, tell me',
+      failed: '{file}: {error}',
+    },
     window: {
       fiveHour: '5-hour',
       weekly: 'weekly',

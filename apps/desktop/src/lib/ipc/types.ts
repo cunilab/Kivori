@@ -950,6 +950,8 @@ export interface AiAccountDto {
   /** The settings file the alert lines live in. */
   hookFile: string;
   lastEventAt: number | null;
+  /** A search found it and alerts were never turned on: the one question covers it. */
+  asksAlerts: boolean;
 }
 
 export interface AiSessionDto {
@@ -962,9 +964,25 @@ export interface AiSessionDto {
   startedAt: number | null;
 }
 
+/** The most accounts Kivori keeps. */
+export const AI_ACCOUNTS_MAX = 12;
+
+export const AI_SEARCH_STATES = ['never', 'running', 'done'] as const;
+export type AiSearchState = (typeof AI_SEARCH_STATES)[number];
+
+/** How the search for signed-in tools stands. */
+export interface AiSearchDto {
+  state: AiSearchState;
+  /** Folders for which the last search got no clear answer. */
+  unchecked: string[];
+  /** The list was full, so the last search did not ask about every folder. */
+  full: boolean;
+}
+
 export interface AiSnapshotDto {
   accounts: AiAccountDto[];
   sessions: AiSessionDto[];
+  search: AiSearchDto;
 }
 
 export interface AiHookPreviewDto {

@@ -16,6 +16,7 @@ vi.mock('../lib/ipc', async (original) => ({
 const snapshot = (id: string): AiSnapshotDto => ({
   accounts: [],
   sessions: [{ id, accountId: 'a', state: 'working', since: 0, startedAt: null }],
+  search: { state: 'done', unchecked: [], full: false },
 });
 const config = (revision: number): ConfigDto => ({ revision }) as ConfigDto;
 

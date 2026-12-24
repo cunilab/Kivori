@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Bot, CircleDot } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@kivori/ui/components/button';
 import {
   Card,
   CardContent,
@@ -12,11 +14,14 @@ import { Skeleton } from '@kivori/ui/components/skeleton';
 import { Page } from '@/components/kivori/page';
 import { PageTabs } from '@/components/kivori/page-tabs';
 import { useAiSnapshot } from '@/hooks/use-kivori';
-import { strings } from '@/lib/i18n/strings';
-import type { AiSnapshotDto } from '@/lib/ipc/types';
+import { format, strings } from '@/lib/i18n/strings';
+import { searchAiAccounts } from '@/lib/ipc';
+import { AI_ACCOUNTS_MAX, type AiSnapshotDto } from '@/lib/ipc/types';
 import { AccountCard } from './AccountCard';
 import { AddAccount } from './AddAccount';
+import { AlertsQuestion } from './AlertsQuestion';
 import { BuoyPreview } from './BuoyPreview';
+import { errorText } from './errors';
 
 const t = strings.ai;
 
@@ -30,7 +35,44 @@ function useNow(): number {
   return now;
 }
 
+const search = (again: boolean): void => {
+  searchAiAccounts(again).catch((error: unknown) => toast.error(errorText(error)));
+};
+
+/** How the search for signed-in tools stands, and "Look again". */
+function Search({ snapshot }: { snapshot: AiSnapshotDto }): ReactElement {
+  const { state, unchecked, full } = snapshot.search;
+  const done = state === 'done';
+  return (
+    <div className="space-y-2 text-sm text-muted-foreground">
+      <div role="status" className="space-y-1">
+        {done ? null : <p>{t.search.looking}</p>}
+        {done && !snapshot.accounts.length && !unchecked.length ? <p>{t.search.none}</p> : null}
+        {done && unchecked.length ? (
+          <>
+            <p className="text-warning">{t.search.unchecked}</p>
+            <ul className="list-disc pl-5 wrap-anywhere">
+              {unchecked.map((folder) => (
+                <li key={folder}>{folder}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {done && full ? (
+          <p className="text-warning">{format(t.search.full, { max: AI_ACCOUNTS_MAX })}</p>
+        ) : null}
+      </div>
+      {done ? (
+        <Button size="sm" variant="outline" onClick={() => search(true)}>
+          {t.search.again}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): ReactElement {
+  const [byHand, setByHand] = useState(false);
   return (
     <>
       <Card size="sm">
@@ -39,17 +81,28 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
           <CardDescription>{t.online.body}</CardDescription>
         </CardHeader>
       </Card>
+      <Search snapshot={snapshot} />
+      <AlertsQuestion accounts={snapshot.accounts.filter((account) => account.asksAlerts)} />
       {snapshot.accounts.length ? (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {snapshot.accounts.map((account) => (
             <AccountCard key={account.id} account={account} now={now} />
           ))}
         </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">{t.empty}</p>
-      )}
+      ) : null}
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <AddAccount />
+        {byHand ? (
+          <AddAccount />
+        ) : (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="justify-self-start"
+            onClick={() => setByHand(true)}
+          >
+            {t.search.byHand}
+          </Button>
+        )}
         <Card size="sm">
           <CardHeader>
             <CardTitle>{t.limits.title}</CardTitle>
@@ -73,6 +126,11 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
 export function AiPage(): ReactElement {
   const snapshot = useAiSnapshot();
   const now = useNow();
+  const never = snapshot?.search.state === 'never';
+  // Opening this page is what starts the first search. Nothing is looked at before.
+  useEffect(() => {
+    if (never) search(false);
+  }, [never]);
   return (
     <Page title={t.title} description={t.description}>
       {snapshot ? (

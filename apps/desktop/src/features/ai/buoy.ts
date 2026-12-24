@@ -11,6 +11,9 @@ import type {
 
 const t = strings.ai;
 
+/** The part of the snapshot Buoy draws from. */
+export type BuoySnapshot = Pick<AiSnapshotDto, 'accounts' | 'sessions'>;
+
 /**
  * Whole percent left. Rounded down so a screen never promises more than there is, but never down to
  * 0 while something is left: 0 means "used up".
@@ -166,7 +169,7 @@ export interface Agent {
 const URGENCY = { needsYou: 0, failed: 1, working: 2, finished: 3, idle: 4 } as const;
 
 /** Sessions with their accounts, what needs attention first. */
-export function agents(snapshot: AiSnapshotDto): Agent[] {
+export function agents(snapshot: BuoySnapshot): Agent[] {
   const accounts = new Map(snapshot.accounts.map((account) => [account.id, account]));
   return snapshot.sessions
     .flatMap((session) => {
