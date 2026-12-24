@@ -264,10 +264,25 @@ struct Loaded {
     document: Value,
 }
 
+/// The path behind the links: of the file, or else of the nearest folder above it that exists.
+fn resolve(file: &Path) -> PathBuf {
+    for existing in file.ancestors() {
+        let (Ok(real), Ok(rest)) = (fs::canonicalize(existing), file.strip_prefix(existing)) else {
+            continue;
+        };
+        let real = plain(real);
+        // Joining nothing would add a separator.
+        return if rest.as_os_str().is_empty() {
+            real
+        } else {
+            real.join(rest)
+        };
+    }
+    file.to_path_buf()
+}
+
 fn load(file: &Path) -> Result<Loaded, HookError> {
-    let path = fs::canonicalize(file)
-        .map(plain)
-        .unwrap_or_else(|_| file.to_path_buf());
+    let path = resolve(file);
     let meta = match fs::metadata(&path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -356,6 +371,7 @@ pub fn state(target: &Target) -> HookState {
 
 fn fingerprint(loaded: &Loaded, lines: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    loaded.path.hash(&mut hasher);
     loaded.bytes.hash(&mut hasher);
     lines.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
@@ -950,6 +966,60 @@ mod tests {
                 fs::read_to_string(folder.join("settings.json")).unwrap(),
                 "{}"
             );
+        }
+    }
+
+    /// The same, moved between the preview and the person's yes, and with no settings file yet.
+    #[test]
+    fn a_link_that_moved_since_the_preview_is_left_alone() {
+        for before in [Some("{}"), None] {
+            let dir = tempfile::tempdir().unwrap();
+            let (first, second) = (dir.path().join("first"), dir.path().join("second"));
+            let link = dir.path().join("link");
+            for folder in [&first, &second] {
+                fs::create_dir(folder).unwrap();
+                if let Some(before) = before {
+                    fs::write(folder.join("settings.json"), before).unwrap();
+                }
+            }
+            let point = |to: &Path| {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(to, &link).unwrap();
+                #[cfg(windows)]
+                assert!(std::process::Command::new("cmd")
+                    .args(["/C", "mklink", "/J"])
+                    .args([&link, &to.to_path_buf()])
+                    .output()
+                    .unwrap()
+                    .status
+                    .success());
+            };
+            point(&first);
+            let target = target(&link, Provider::Claude);
+            let seen = preview(&target).unwrap().fingerprint;
+            let loaded = load(&target.file).unwrap();
+            fs::remove_dir(&link)
+                .or_else(|_| fs::remove_file(&link))
+                .unwrap();
+            point(&second);
+            assert_eq!(
+                install(&target, &seen),
+                Err(HookError::SettingsChanged),
+                "{before:?}"
+            );
+            assert_eq!(
+                write(&target.file, &loaded, &json!({"ours": true})),
+                Err(HookError::SettingsChanged),
+                "{before:?}"
+            );
+            for folder in [first, second] {
+                let found = fs::read_to_string(folder.join("settings.json")).ok();
+                assert_eq!(found.as_deref(), before);
+                assert_eq!(
+                    fs::read_dir(folder).unwrap().count(),
+                    usize::from(before.is_some())
+                );
+            }
         }
     }
 
