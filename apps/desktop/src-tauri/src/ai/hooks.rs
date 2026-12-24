@@ -379,7 +379,7 @@ pub fn install(target: &Target, seen: &str) -> Result<(), HookError> {
     let mut next = loaded.document.clone();
     strip(&mut next);
     add(&mut next, target)?;
-    write(&loaded, &next)
+    write(&target.file, &loaded, &next)
 }
 
 /// Removes Kivori's lines and nothing else.
@@ -390,10 +390,12 @@ pub fn remove(target: &Target) -> Result<(), HookError> {
     }
     let mut next = loaded.document.clone();
     strip(&mut next);
-    write(&loaded, &next)
+    write(&target.file, &loaded, &next)
 }
 
-fn write(loaded: &Loaded, document: &Value) -> Result<(), HookError> {
+/// Writes `document` in the place of the file that was read from `file`. Nothing is written when
+/// another program has changed that file since.
+fn write(file: &Path, loaded: &Loaded, document: &Value) -> Result<(), HookError> {
     let mut bytes = serde_json::to_vec_pretty(document).map_err(|_| HookError::Failed)?;
     let original = loaded.bytes.as_deref();
     if original.is_none_or(|old| old.ends_with(b"\n")) {
@@ -410,40 +412,93 @@ fn write(loaded: &Loaded, document: &Value) -> Result<(), HookError> {
             .to_string_lossy();
         loaded.path.with_file_name(format!("{name}.kivori-new"))
     };
-    let result = (|| {
-        if let Some(parent) = loaded.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let _ = fs::remove_file(&tmp);
-        let mut file = options.open(&tmp)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        match original {
-            Some(_) => replace_or_restore(
-                &loaded.path,
-                &tmp,
-                &backup_path(&loaded.path),
-                replace_keeping_backup,
-            ),
-            None => fs::rename(&tmp, &loaded.path),
-        }
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result.map_err(|_| HookError::Failed)
+    let result = stage(&tmp, &bytes)
+        .map_err(|_| HookError::Failed)
+        .and_then(|()| {
+            // Writing the new file took a while. Another program may have saved its own meanwhile.
+            if !unchanged(file, loaded) {
+                return Err(HookError::SettingsChanged);
+            }
+            put(loaded, &tmp)
+        });
+    // Already gone after a success.
+    let _ = fs::remove_file(&tmp);
+    result
 }
 
-/// Runs `replace`. On Windows it can stop when the old file already has its backup name and the new
-/// one is not in place yet (`ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`). The old file is then put back.
+/// Creates a file only the person can read, and only if there is none.
+fn create_private(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+fn stage(tmp: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = tmp.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let _ = fs::remove_file(tmp);
+    let mut file = create_private(tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Whether the file is still the one that was read: the same path behind its links, the same bytes.
+fn unchanged(file: &Path, loaded: &Loaded) -> bool {
+    load(file).is_ok_and(|now| now.path == loaded.path && now.bytes == loaded.bytes)
+}
+
+/// Moves the staged file into place.
+fn put(loaded: &Loaded, tmp: &Path) -> Result<(), HookError> {
+    match loaded.bytes.as_deref() {
+        Some(_) => replace_or_restore(
+            &loaded.path,
+            tmp,
+            &backup_path(&loaded.path),
+            replace_keeping_backup,
+        )
+        .map_err(|_| HookError::Failed),
+        None => place_new(tmp, &loaded.path).map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => HookError::SettingsChanged,
+            _ => HookError::Failed,
+        }),
+    }
+}
+
+/// Moves `source` to `target` only if nothing is there: a file that appeared meanwhile is never
+/// replaced.
+fn place_new(source: &Path, target: &Path) -> io::Result<()> {
+    match fs::hard_link(source, target) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+        // Some disks have no hard links.
+        Err(_) => copy_new(source, target)?,
+    }
+    // The file is in place; a second name left behind does no harm.
+    let _ = fs::remove_file(source);
+    Ok(())
+}
+
+/// Copies `source` into a file that this call creates, with the same access rights.
+fn copy_new(source: &Path, target: &Path) -> io::Result<()> {
+    let bytes = fs::read(source)?;
+    let permissions = fs::metadata(source)?.permissions();
+    let mut file = create_private(target)?;
+    file.write_all(&bytes)
+        .and_then(|()| file.set_permissions(permissions))
+        .and_then(|()| file.sync_all())
+        .inspect_err(|_| {
+            let _ = fs::remove_file(target);
+        })
+}
+
+/// Runs `replace`. It can fail when the old file is left only as its copy, for example on Windows
+/// with `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`. The old file is then put back.
 fn replace_or_restore(
     target: &Path,
     new: &Path,
@@ -759,6 +814,92 @@ mod tests {
         assert!(replace_or_restore(&target, &new, &backup, at_once).is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "old");
         assert_eq!(fs::read_to_string(&backup).unwrap(), "older");
+    }
+
+    #[test]
+    fn a_file_changed_while_the_new_one_was_written_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        let ours = json!({"ours": true});
+        for before in [Some("{}"), None] {
+            let _ = fs::remove_file(&target.file);
+            if let Some(before) = before {
+                fs::write(&target.file, before).unwrap();
+            }
+            let loaded = load(&target.file).unwrap();
+            fs::write(&target.file, r#"{"theirs":true}"#).unwrap();
+            assert_eq!(
+                write(&target.file, &loaded, &ours),
+                Err(HookError::SettingsChanged)
+            );
+            assert_eq!(read(&target.file), json!({"theirs": true}));
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    /// A folder link that points somewhere else by the time of writing.
+    #[test]
+    fn a_link_that_moved_while_the_new_file_was_written_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (dir.path().join("first"), dir.path().join("second"));
+        let link = dir.path().join("link");
+        for folder in [&first, &second] {
+            fs::create_dir(folder).unwrap();
+            fs::write(folder.join("settings.json"), "{}").unwrap();
+        }
+        let point = |to: &Path| {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            #[cfg(windows)]
+            assert!(std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([&link, &to.to_path_buf()])
+                .output()
+                .unwrap()
+                .status
+                .success());
+        };
+        point(&first);
+        let file = link.join("settings.json");
+        let loaded = load(&file).unwrap();
+        fs::remove_dir(&link)
+            .or_else(|_| fs::remove_file(&link))
+            .unwrap();
+        point(&second);
+        assert_eq!(
+            write(&file, &loaded, &json!({"ours": true})),
+            Err(HookError::SettingsChanged)
+        );
+        for folder in [first, second] {
+            assert_eq!(
+                fs::read_to_string(folder.join("settings.json")).unwrap(),
+                "{}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_one_that_appeared() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, there) = (dir.path().join("source"), dir.path().join("there"));
+        for place in [place_new, copy_new] {
+            fs::write(&source, "ours").unwrap();
+            fs::write(&there, "theirs").unwrap();
+            let refused = place(&source, &there).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(&there).unwrap(), "theirs");
+            fs::remove_file(&there).unwrap();
+            place(&source, &there).unwrap();
+            assert_eq!(fs::read_to_string(&there).unwrap(), "ours");
+        }
+
+        // The same for a settings file that appeared after the last look.
+        let target = target(dir.path(), Provider::Claude);
+        let loaded = load(&target.file).unwrap();
+        fs::write(&target.file, "theirs").unwrap();
+        fs::write(&source, "ours").unwrap();
+        assert_eq!(put(&loaded, &source), Err(HookError::SettingsChanged));
+        assert_eq!(fs::read_to_string(&target.file).unwrap(), "theirs");
     }
 
     #[test]

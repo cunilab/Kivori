@@ -27,7 +27,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name, the session id and the subagent id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
 
-**Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. If putting the new file in place fails halfway, the old one is put back.
+**Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. Just before replacing the file Kivori reads it again, and writes nothing if its bytes or the path behind its links have changed. A file that did not exist is created only where no file is. If putting the new file in place fails halfway, the old one is put back.
 
 **Offline guards.** `src/ai/receiver.rs` and `src/ai/forwarder.rs` may name a TCP socket; nothing else outside `src/updater/` may, and `tests/offline_smoke.rs` checks that those two can only use 127.0.0.1.
 
@@ -51,7 +51,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Settings a person keeps for Claude Code, such as a proxy or a helper that supplies a key, are not used for a read.
   - A reading can outlast its window. The window then shows as out of date, and Use next does not offer that account until a current reading arrives, even if its other limits are current.
   - While the computer's time of day is wrong, a usage window can look ended too early or too late, because its reset time is a time of day.
-  - Kivori checks that the settings file is unchanged just before it replaces it. A change another program makes in that last moment is lost from the file; on Windows the copy beside it has it.
+  - A tiny gap remains between that last look and the replacement. A change another program makes in it is lost from the file. On Windows the copy beside it then has the change; on macOS and Linux only if it came before the copy was made. On a disk without hard links a new file is written where it belongs, so another program can see it half-written.
   - Closing a session that is working removes it without a "finished" alert.
 - Each hook event starts Kivori's program once. The times measured on Windows are in [architecture.md](../architecture.md#ai-accounts-and-agent-alerts-adr-0020).
 - Lines name the program's full path. After Kivori moves, the accounts page says they are out of date and offers to update them.
