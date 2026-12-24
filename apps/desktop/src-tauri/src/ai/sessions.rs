@@ -18,6 +18,8 @@ const CLOSED_MEMORY: u64 = MINUTE;
 const MAX_PER_ACCOUNT: usize = 32;
 /// Agents remembered per session. Only the newest matter.
 const MAX_AGENTS: usize = 64;
+/// Ends of subagents remembered for sessions that show nothing yet.
+const MAX_EARLY_ENDS: usize = 64;
 
 /// What a hook reported, in words no tool owns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -63,13 +65,20 @@ pub struct Session {
     heard: Vec<(String, u64)>,
     /// When everything was last known to have ended.
     all_ended_at: u64,
+    /// When the person last gave the main agent something to do.
+    prompted_at: u64,
+    /// When the session was last closed, if it opened again. Nothing that old belongs to it.
+    closed_at: Option<u64>,
 }
 
 impl Session {
     /// Whether this event is older than what is already known. Remembers it if not.
     fn is_late(&mut self, agent: &str, at: u64) -> bool {
         let known = self.heard.iter().position(|(id, _)| id == agent);
-        if at < self.all_ended_at || known.is_some_and(|index| at < self.heard[index].1) {
+        if at < self.all_ended_at
+            || self.closed_at.is_some_and(|closed| at <= closed)
+            || known.is_some_and(|index| at < self.heard[index].1)
+        {
             return true;
         }
         if let Some(index) = known {
@@ -80,6 +89,34 @@ impl Session {
         self.heard.push((agent.to_string(), at));
         false
     }
+
+    /// A close from before the newest prompt, which arrived after it. It ends what began before it
+    /// and nothing else.
+    fn end_before(&mut self, at: u64, now: u64) -> bool {
+        self.closed_at = self.closed_at.max(Some(at));
+        self.waiting.retain(|(_, since)| *since > at);
+        let (next, since) = match self.waiting.first() {
+            Some((_, since)) => (SessionState::NeedsYou, *since),
+            None if self.state == SessionState::NeedsYou => (SessionState::Working, now),
+            None => (self.state, self.since),
+        };
+        let changed = next != self.state || since != self.since;
+        if changed {
+            self.expires_at = now + limit(next);
+        }
+        self.state = next;
+        self.since = since;
+        changed
+    }
+}
+
+/// A subagent that ended in a session that shows nothing yet.
+#[derive(Debug)]
+struct EarlyEnd {
+    account_id: String,
+    session_id: String,
+    agent: String,
+    at: u64,
 }
 
 #[derive(Debug)]
@@ -94,6 +131,7 @@ struct Closed {
 pub struct Sessions {
     list: Vec<Session>,
     closed: Vec<Closed>,
+    early_ends: Vec<EarlyEnd>,
 }
 
 const fn limit(state: SessionState) -> u64 {
@@ -127,6 +165,7 @@ impl Sessions {
         // A wrong time must not freeze a session by dating an event in the future.
         let at = at.min(now);
         self.closed.retain(|closed| now < closed.ignored_until);
+        let mut closed_at = None;
         if let Some(index) = self
             .closed
             .iter()
@@ -136,7 +175,7 @@ impl Sessions {
             if event != E::Started || at <= self.closed[index].at {
                 return false;
             }
-            self.closed.remove(index);
+            closed_at = Some(self.closed.remove(index).at);
         }
         let index = self
             .list
@@ -144,12 +183,19 @@ impl Sessions {
             .position(|s| s.account_id == account_id && s.id == session_id);
 
         if event == E::Ended {
+            if let Some(session) = index.map(|index| &mut self.list[index]) {
+                if at < session.prompted_at {
+                    return session.end_before(at, now);
+                }
+            }
             self.closed.push(Closed {
                 account_id: account_id.to_string(),
                 session_id: session_id.to_string(),
                 at,
                 ignored_until: now + CLOSED_MEMORY,
             });
+            self.early_ends
+                .retain(|end| end.account_id != account_id || end.session_id != session_id);
             return index.is_some_and(|index| {
                 self.list.remove(index);
                 true
@@ -157,6 +203,19 @@ impl Sessions {
         }
 
         let Some(index) = index else {
+            let here =
+                |end: &EarlyEnd| end.account_id == account_id && end.session_id == session_id;
+            if event == E::AgentEnded && !agent.is_empty() {
+                if self.early_ends.len() >= MAX_EARLY_ENDS {
+                    self.early_ends.remove(0);
+                }
+                self.early_ends.push(EarlyEnd {
+                    account_id: account_id.to_string(),
+                    session_id: session_id.to_string(),
+                    agent: agent.to_string(),
+                    at,
+                });
+            }
             let state = match event {
                 E::Started | E::Resumed | E::StillWorking => S::Working,
                 E::NeedsYou | E::StillNeedsYou => S::NeedsYou,
@@ -165,6 +224,19 @@ impl Sessions {
                 // Nothing is known about a session that only reports these.
                 E::Recovered | E::Interrupted | E::AgentEnded | E::Ended => return false,
             };
+            let mut heard: Vec<(String, u64)> = self
+                .early_ends
+                .iter()
+                .filter(|end| here(end))
+                .map(|end| (end.agent.clone(), end.at))
+                .collect();
+            // Older than the end of its own agent.
+            if heard.iter().any(|(id, end)| id == agent && at < *end) {
+                return false;
+            }
+            heard.retain(|(id, _)| id != agent);
+            heard.push((agent.to_string(), at));
+            self.early_ends.retain(|end| !here(end));
             self.make_room(account_id);
             self.list.push(Session {
                 id: session_id.to_string(),
@@ -179,8 +251,10 @@ impl Sessions {
                 } else {
                     Vec::new()
                 },
-                heard: vec![(agent.to_string(), at)],
+                heard,
                 all_ended_at: if state == S::Finished { at } else { 0 },
+                prompted_at: if event == E::Started { at } else { 0 },
+                closed_at,
             });
             return true;
         };
@@ -190,6 +264,9 @@ impl Sessions {
             return false;
         }
         session.event_at = session.event_at.max(at);
+        if event == E::Started && agent.is_empty() {
+            session.prompted_at = session.prompted_at.max(at);
+        }
 
         match event {
             E::NeedsYou if session.waiting.iter().all(|(id, _)| id != agent) => {
@@ -200,9 +277,10 @@ impl Sessions {
             E::StillNeedsYou if session.waiting.is_empty() => {
                 session.waiting.push((agent.to_string(), at));
             }
-            // The main agent only ends its turn like this when no other agent is left.
+            // The main agent only ends its turn like this when no other agent is left. A request
+            // that came after it is not part of that turn.
             E::Finished => {
-                session.waiting.clear();
+                session.waiting.retain(|(_, since)| *since > at);
                 session.all_ended_at = at;
             }
             E::NeedsYou | E::StillNeedsYou | E::Recovered => {}
@@ -284,6 +362,7 @@ impl Sessions {
 
     pub fn remove_account(&mut self, account_id: &str) {
         self.list.retain(|s| s.account_id != account_id);
+        self.early_ends.retain(|end| end.account_id != account_id);
     }
 }
 
@@ -434,6 +513,86 @@ mod tests {
         assert!(!sessions.apply("a", "closed", "", E::Resumed, T, T + sleep + 1));
         assert!(!sessions.expire(T + sleep + NEEDS_YOU_LIMIT - 1));
         assert!(sessions.expire(T + sleep + NEEDS_YOU_LIMIT));
+    }
+
+    #[test]
+    fn a_close_that_arrives_after_the_next_prompt_leaves_the_session() {
+        let mut sessions = run_agents(&[
+            ("", E::Started, 0),
+            ("one", E::NeedsYou, 5),
+            ("", E::Started, 20),
+        ]);
+        // What waited before the close is gone; the session and the new work are not.
+        assert!(sessions.apply("a", "s", "", E::Ended, T + 10, T + 1_000));
+        assert_eq!(state(&sessions), Some(S::Working));
+        for event in [E::NeedsYou, E::Finished, E::Ended] {
+            assert!(
+                !sessions.apply("a", "s", "two", event, T + 8, T + 1_000),
+                "{event:?}"
+            );
+        }
+        assert_eq!(state(&sessions), Some(S::Working));
+        assert!(sessions.apply("a", "s", "", E::Ended, T + 30, T + 1_000));
+        assert!(sessions.list().is_empty());
+    }
+
+    #[test]
+    fn a_reopened_session_takes_nothing_from_before_it_closed() {
+        let mut sessions = run_agents(&[
+            ("", E::Started, 0),
+            ("", E::Ended, 10),
+            ("", E::Started, 20),
+        ]);
+        for (agent, event) in [
+            ("one", E::NeedsYou),
+            ("", E::StillNeedsYou),
+            ("one", E::Finished),
+            ("", E::Ended),
+        ] {
+            assert!(
+                !sessions.apply("a", "s", agent, event, T + 10, T + 1_000),
+                "{agent} {event:?}"
+            );
+            assert_eq!(state(&sessions), Some(S::Working), "{agent} {event:?}");
+        }
+        // Long after the close was forgotten, too.
+        let late = T + CLOSED_MEMORY * 5;
+        assert!(!sessions.apply("a", "s", "one", E::NeedsYou, T + 9, late));
+    }
+
+    #[test]
+    fn the_end_of_a_subagent_counts_before_its_session_shows_anything() {
+        let mut sessions = Sessions::default();
+        assert!(!sessions.apply("a", "s", "one", E::AgentEnded, T + 30, T + 100));
+        // Older than the end, so it was answered or dropped with the agent.
+        assert!(!sessions.apply("a", "s", "one", E::NeedsYou, T + 20, T + 100));
+        assert!(sessions.list().is_empty());
+        assert!(sessions.apply("a", "s", "", E::Started, T + 10, T + 100));
+        assert!(!sessions.apply("a", "s", "one", E::NeedsYou, T + 25, T + 100));
+        assert_eq!(state(&sessions), Some(S::Working));
+        // Another session and another agent are not concerned.
+        assert!(sessions.apply("a", "other", "one", E::NeedsYou, T + 20, T + 100));
+        assert!(sessions.apply("a", "s", "two", E::NeedsYou, T + 20, T + 100));
+
+        let mut sessions = Sessions::default();
+        for n in 0..MAX_EARLY_ENDS * 2 {
+            sessions.apply("a", &n.to_string(), "one", E::AgentEnded, T, T);
+        }
+        assert_eq!(sessions.early_ends.len(), MAX_EARLY_ENDS);
+        sessions.remove_account("a");
+        assert!(sessions.early_ends.is_empty());
+    }
+
+    #[test]
+    fn a_finish_clears_only_the_requests_that_came_before_it() {
+        // The finish is older than the request, so it leaves that alone, even when it arrives last.
+        let sessions = run_agents(&[
+            ("", E::Started, 0),
+            ("one", E::NeedsYou, 30),
+            ("", E::Finished, 20),
+        ]);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 30);
     }
 
     /// Events of several agents of one session: `(agent, event, at)`, arriving in this order.
