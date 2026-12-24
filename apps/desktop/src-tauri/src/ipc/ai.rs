@@ -1,5 +1,6 @@
 //! The AI accounts commands (contracts in `lib/ipc/types.ts`). Errors are fixed codes the webview
-//! translates; none carries a path or a file's contents.
+//! translates. None carries a file's contents, and only `settingsNotRestored` carries a path: the
+//! copy the person needs.
 
 use tauri::State;
 
@@ -34,7 +35,7 @@ pub fn remove_ai_account(
     id: String,
     keep_lines: bool,
 ) -> Result<Snapshot, String> {
-    ai.remove(&id, keep_lines).map_err(str::to_string)
+    ai.remove(&id, keep_lines)
 }
 
 #[tauri::command]
@@ -44,7 +45,7 @@ pub fn refresh_ai_usage(ai: State<'_, AiService>, id: String) -> Result<Snapshot
 
 #[tauri::command]
 pub fn preview_ai_hooks(ai: State<'_, AiService>, id: String) -> Result<HookPreviewDto, String> {
-    ai.preview_hooks(&id).map_err(str::to_string)
+    ai.preview_hooks(&id)
 }
 
 #[tauri::command]
@@ -53,10 +54,10 @@ pub fn install_ai_hooks(
     id: String,
     fingerprint: String,
 ) -> Result<Snapshot, String> {
-    ai.install_hooks(&id, &fingerprint).map_err(str::to_string)
+    ai.install_hooks(&id, &fingerprint)
 }
 
 #[tauri::command]
 pub fn remove_ai_hooks(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
-    ai.remove_hooks(&id).map_err(str::to_string)
+    ai.remove_hooks(&id)
 }

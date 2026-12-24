@@ -1,10 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { removeAiHooks } from '../../../lib/ipc';
 import { mockAiSnapshot, mockResetAi } from '../../../lib/ipc/mock-ai';
 import { AiPage } from '../AiPage';
+
+vi.mock('../../../lib/ipc', async (original) => {
+  const actual = await original<typeof import('../../../lib/ipc')>();
+  return { ...actual, removeAiHooks: vi.fn(actual.removeAiHooks) };
+});
 
 const open = (query = ''): ReturnType<typeof userEvent.setup> => {
   window.history.replaceState({}, '', `/${query}`);
@@ -105,6 +111,26 @@ describe('AI accounts', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(alerts).not.toBeChecked());
     expect(work).not.toHaveTextContent('Alert lines');
+  });
+
+  it('keeps the path of the copy on screen when the settings file could not be put back', async () => {
+    vi.mocked(removeAiHooks).mockRejectedValueOnce(
+      'settingsNotRestored:C:\\ai\\work\\settings.json.kivori-backup',
+    );
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const work = await card('Claude Code · Work');
+    await user.click(within(work).getByRole('switch', { name: 'Alerts: Claude Code · Work' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Turn off' }),
+    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Check your settings file' });
+    expect(dialog).toHaveTextContent(
+      'from before are in C:\\ai\\work\\settings.json.kivori-backup. Open ',
+    );
+    expect(dialog).toHaveTextContent('copy that file over it');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 
   it('turns usage reading off and on', async () => {

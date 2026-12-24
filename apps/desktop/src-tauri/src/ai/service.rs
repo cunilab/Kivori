@@ -236,6 +236,23 @@ fn read_with_tool(
     })
 }
 
+/// Whether an account may be forgotten after trying to take its lines out.
+fn may_forget(
+    removed: Result<(), HookError>,
+    alerts_enabled: bool,
+    keep_lines: bool,
+) -> Result<(), HookError> {
+    match removed {
+        Ok(()) => Ok(()),
+        // The person has something to do with the file; this must not pass unseen.
+        Err(error @ HookError::NotRestored(_)) => Err(error),
+        // With alerts never on there is nothing of Kivori's in a file it cannot read.
+        Err(_) if !alerts_enabled => Ok(()),
+        Err(HookError::SettingsUnreadable | HookError::SettingsLinkBroken) if keep_lines => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -611,23 +628,18 @@ impl AiService {
 
     /// Forgets an account and takes its own hook lines out. `keep_lines`: the person agreed to leave
     /// them in a settings file that cannot be read. Their events are then ignored.
-    pub fn remove(&self, id: &str, keep_lines: bool) -> Result<Snapshot, &'static str> {
+    pub fn remove(&self, id: &str, keep_lines: bool) -> Result<Snapshot, String> {
         {
             let mut state = lock(&self.shared.state);
             let account = state
                 .store
                 .get(id)
-                .ok_or(AccountError::Unknown.code())?
+                .ok_or_else(|| AccountError::Unknown.code().to_string())?
                 .clone();
-            match hooks::remove(&self.target(&state, &account)) {
-                Ok(()) => {}
-                // With alerts never on there is nothing of Kivori's in a file it cannot read.
-                Err(_) if !account.alerts_enabled => {}
-                Err(HookError::SettingsUnreadable | HookError::SettingsLinkBroken)
-                    if keep_lines => {}
-                Err(error) => return Err(error.code()),
-            }
-            state.store.remove(id).map_err(AccountError::code)?;
+            let removed = hooks::remove(&self.target(&state, &account));
+            may_forget(removed, account.alerts_enabled, keep_lines)
+                .map_err(|error| error.report())?;
+            state.store.remove(id).map_err(|error| error.code())?;
             state.sessions.remove_account(id);
             state.usage.remove(id);
             state.heard.remove(id);
@@ -644,18 +656,22 @@ impl AiService {
         Ok(self.publish())
     }
 
-    fn account_target(&self, state: &State, id: &str) -> Result<Target, &'static str> {
-        let account = state.store.get(id).ok_or(AccountError::Unknown.code())?;
+    fn account_target(&self, state: &State, id: &str) -> Result<Target, String> {
+        let account = state
+            .store
+            .get(id)
+            .ok_or_else(|| AccountError::Unknown.code().to_string())?;
         if self.shared.places.data.is_none() || self.shared.places.program.as_os_str().is_empty() {
             // The lines would have nothing to run, or the forwarder nowhere to look for Kivori.
-            return Err(HookError::Failed.code());
+            return Err(HookError::Failed.report());
         }
         Ok(self.target(state, account))
     }
 
-    pub fn preview_hooks(&self, id: &str) -> Result<HookPreviewDto, &'static str> {
+    pub fn preview_hooks(&self, id: &str) -> Result<HookPreviewDto, String> {
         let state = lock(&self.shared.state);
-        let preview = hooks::preview(&self.account_target(&state, id)?).map_err(HookError::code)?;
+        let preview =
+            hooks::preview(&self.account_target(&state, id)?).map_err(|error| error.report())?;
         Ok(HookPreviewDto {
             account_id: id.to_string(),
             file: text(&preview.file),
@@ -665,28 +681,28 @@ impl AiService {
         })
     }
 
-    pub fn install_hooks(&self, id: &str, fingerprint: &str) -> Result<Snapshot, &'static str> {
+    pub fn install_hooks(&self, id: &str, fingerprint: &str) -> Result<Snapshot, String> {
         {
             let mut state = lock(&self.shared.state);
             let target = self.account_target(&state, id)?;
-            hooks::install(&target, fingerprint).map_err(HookError::code)?;
+            hooks::install(&target, fingerprint).map_err(|error| error.report())?;
             state
                 .store
                 .set_alerts(id, true)
-                .map_err(AccountError::code)?;
+                .map_err(|error| error.code())?;
         }
         Ok(self.publish())
     }
 
-    pub fn remove_hooks(&self, id: &str) -> Result<Snapshot, &'static str> {
+    pub fn remove_hooks(&self, id: &str) -> Result<Snapshot, String> {
         {
             let mut state = lock(&self.shared.state);
             let target = self.account_target(&state, id)?;
-            hooks::remove(&target).map_err(HookError::code)?;
+            hooks::remove(&target).map_err(|error| error.report())?;
             state
                 .store
                 .set_alerts(id, false)
-                .map_err(AccountError::code)?;
+                .map_err(|error| error.code())?;
             state.sessions.remove_account(id);
         }
         Ok(self.publish())
@@ -701,6 +717,26 @@ mod tests {
 
     use super::*;
     use crate::ai::model::WindowKind;
+
+    #[test]
+    fn an_account_is_not_forgotten_while_its_old_settings_are_only_in_the_copy() {
+        let lost = HookError::NotRestored(PathBuf::from("copy"));
+        for (alerts, keep) in [(false, false), (false, true), (true, true)] {
+            assert_eq!(
+                may_forget(Err(lost.clone()), alerts, keep),
+                Err(lost.clone())
+            );
+        }
+        assert_eq!(may_forget(Ok(()), true, false), Ok(()));
+        assert_eq!(may_forget(Err(HookError::Failed), false, false), Ok(()));
+        let unreadable = || Err(HookError::SettingsUnreadable);
+        assert_eq!(may_forget(unreadable(), true, true), Ok(()));
+        assert_eq!(may_forget(unreadable(), true, false), unreadable());
+        assert_eq!(
+            may_forget(Err(HookError::SettingsChanged), true, true),
+            Err(HookError::SettingsChanged)
+        );
+    }
 
     fn window(used_percent: f64) -> Vec<UsageWindow> {
         vec![UsageWindow {

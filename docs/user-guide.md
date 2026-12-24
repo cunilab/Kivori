@@ -253,6 +253,10 @@ A reading that fails, for example without a connection, leaves the last numbers 
 and saves a copy of the file first. Your other hooks and your status line stay. The lines only report
 that work started, finished or needs you: they cannot approve, deny or block anything, and do nothing
 while Kivori is closed. Turning alerts off, or removing the account, takes out Kivori's lines only.
+If Kivori cannot read a settings file, you can still remove the account, but its lines then stay in
+that file. They still start Kivori's program, and Kivori ignores what they report. Take them out by
+hand once you have repaired the file. If Kivori cannot finish writing a settings file and cannot put
+the old one back, it shows where the copy is; copy that file over your settings file if they are gone.
 
 - In Codex, type `/hooks` and trust the Kivori entries, or they do not run. You must do this again
   whenever the lines change.

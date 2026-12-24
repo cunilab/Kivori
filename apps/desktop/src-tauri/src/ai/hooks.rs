@@ -55,23 +55,35 @@ pub struct Preview {
     pub fingerprint: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookError {
     SettingsChanged,
     SettingsUnreadable,
     /// The settings file is a link to a file that is not there.
     SettingsLinkBroken,
+    /// Writing failed and the old file could not be put back. This copy of it has its contents.
+    NotRestored(PathBuf),
     Failed,
 }
 
 impl HookError {
     #[must_use]
-    pub const fn code(self) -> &'static str {
+    pub const fn code(&self) -> &'static str {
         match self {
             Self::SettingsChanged => "settingsChanged",
             Self::SettingsUnreadable => "settingsUnreadable",
             Self::SettingsLinkBroken => "settingsLinkBroken",
+            Self::NotRestored(_) => "settingsNotRestored",
             Self::Failed => "failed",
+        }
+    }
+
+    /// What the webview is told: the code, followed by the copy's path when the person needs it.
+    #[must_use]
+    pub fn report(&self) -> String {
+        match self {
+            Self::NotRestored(backup) => format!("{}:{}", self.code(), backup.display()),
+            other => other.code().to_string(),
         }
     }
 }
@@ -456,13 +468,13 @@ fn unchanged(file: &Path, loaded: &Loaded) -> bool {
 /// Moves the staged file into place.
 fn put(loaded: &Loaded, tmp: &Path) -> Result<(), HookError> {
     match loaded.bytes.as_deref() {
-        Some(_) => replace_or_restore(
+        Some(old) => replace_or_restore(
             &loaded.path,
             tmp,
             &backup_path(&loaded.path),
+            old,
             replace_keeping_backup,
-        )
-        .map_err(|_| HookError::Failed),
+        ),
         None => place_new(tmp, &loaded.path).map_err(|error| match error.kind() {
             io::ErrorKind::AlreadyExists => HookError::SettingsChanged,
             _ => HookError::Failed,
@@ -498,17 +510,28 @@ fn copy_new(source: &Path, target: &Path) -> io::Result<()> {
 }
 
 /// Runs `replace`. It can fail when the old file is left only as its copy, for example on Windows
-/// with `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`. The old file is then put back.
+/// with `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`. The old file is then put back, without replacing
+/// anything that appeared meanwhile.
 fn replace_or_restore(
     target: &Path,
     new: &Path,
     backup: &Path,
+    old: &[u8],
     replace: impl Fn(&Path, &Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
-    replace(target, new, backup).inspect_err(|_| {
-        if matches!(target.try_exists(), Ok(false)) {
-            let _ = fs::rename(backup, target);
-        }
+) -> Result<(), HookError> {
+    let Err(error) = replace(target, new, backup) else {
+        return Ok(());
+    };
+    tracing::warn!(%error, "a settings file could not be replaced");
+    if matches!(target.try_exists(), Ok(false)) {
+        let _ = place_new(backup, target);
+    }
+    // Still, or again, where it was.
+    let back = fs::read(target).is_ok_and(|bytes| bytes == old);
+    Err(if !back && backup.is_file() {
+        HookError::NotRestored(backup.to_path_buf())
+    } else {
+        HookError::Failed
     })
 }
 
@@ -532,7 +555,7 @@ fn replace_keeping_backup(target: &Path, new: &Path, backup: &Path) -> io::Resul
             None,
         )
     }
-    .map_err(|_| io::Error::other("replace failed"))
+    .map_err(io::Error::other)
 }
 
 #[cfg(not(windows))]
@@ -805,15 +828,64 @@ mod tests {
             fs::rename(target, backup)?;
             Err(io::Error::other("injected"))
         };
-        assert!(replace_or_restore(&target, &new, &backup, halfway).is_err());
+        assert_eq!(
+            replace_or_restore(&target, &new, &backup, b"old", halfway),
+            Err(HookError::Failed)
+        );
         assert_eq!(fs::read_to_string(&target).unwrap(), "old");
 
         // A failure that left the file alone changes nothing.
         fs::write(&backup, "older").unwrap();
         let at_once = |_: &Path, _: &Path, _: &Path| Err(io::Error::other("injected"));
-        assert!(replace_or_restore(&target, &new, &backup, at_once).is_err());
+        assert_eq!(
+            replace_or_restore(&target, &new, &backup, b"old", at_once),
+            Err(HookError::Failed)
+        );
         assert_eq!(fs::read_to_string(&target).unwrap(), "old");
         assert_eq!(fs::read_to_string(&backup).unwrap(), "older");
+    }
+
+    #[test]
+    fn an_old_file_that_cannot_be_put_back_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        let (target, backup) = (folder.join("settings.json"), dir.path().join("backup"));
+        let failed = Err(HookError::NotRestored(backup.clone()));
+
+        // Another program saved its own file in the meantime: it is not replaced.
+        fs::write(&target, "old").unwrap();
+        let theirs = |target: &Path, _: &Path, backup: &Path| {
+            fs::rename(target, backup)?;
+            fs::write(target, "theirs")?;
+            Err(io::Error::other("injected"))
+        };
+        assert_eq!(
+            replace_or_restore(&target, &target, &backup, b"old", theirs),
+            failed
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "old");
+
+        // Putting it back fails too.
+        fs::remove_file(&backup).unwrap();
+        fs::write(&target, "old").unwrap();
+        let gone = |target: &Path, _: &Path, backup: &Path| {
+            fs::rename(target, backup)?;
+            let folder = target.parent().unwrap();
+            fs::remove_dir(folder)?;
+            fs::write(folder, "in the way")?;
+            Err(io::Error::other("injected"))
+        };
+        assert_eq!(
+            replace_or_restore(&target, &target, &backup, b"old", gone),
+            failed
+        );
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "old");
+        assert_eq!(
+            HookError::NotRestored(backup.clone()).report(),
+            format!("settingsNotRestored:{}", backup.display())
+        );
     }
 
     #[test]

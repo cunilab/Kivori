@@ -34,7 +34,7 @@ import {
 import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
 import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
-import { errorText } from './errors';
+import { errorText, needsRecovery } from './errors';
 
 const t = strings.ai;
 
@@ -182,13 +182,18 @@ export function AccountCard({
   const [preview, setPreview] = useState<AiHookPreviewDto | null>(null);
   const [turningOff, setTurningOff] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [recovery, setRecovery] = useState<string | null>(null);
   const [tested, setTested] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const run = (action: () => Promise<unknown>): void => {
     setBusy(true);
     action()
-      .catch((error: unknown) => toast.error(errorText(error)))
+      .catch((error: unknown) => {
+        // Stays until it is read: a passing message would take the copy's path with it.
+        if (needsRecovery(error)) setRecovery(errorText(error));
+        else toast.error(errorText(error));
+      })
       .finally(() => setBusy(false));
   };
   const change = (next: Partial<{ name: string; usageEnabled: boolean; alertsEnabled: boolean }>) =>
@@ -356,6 +361,20 @@ export function AccountCard({
             >
               {t.actions.turnOff}
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={recovery !== null} onOpenChange={(open) => !open && setRecovery(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t.recovery.title}</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">
+              {recovery}. {format(t.recovery.what, { file: account.hookFile })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t.recovery.close}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

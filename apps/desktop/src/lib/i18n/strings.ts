@@ -181,6 +181,11 @@ export const strings = {
       title: 'Turn alerts off?',
       body: 'Kivori removes its own lines from {file} and leaves everything else.',
     },
+    recovery: {
+      title: 'Check your settings file',
+      what: 'Open {file}. If your settings are missing from it, copy that file over it, then try again.',
+      close: 'Close',
+    },
     removal: {
       title: 'Remove {account}?',
       body: 'Kivori forgets this account and removes its own alert lines. The tool, its sign-in and its folder stay as they are.',
@@ -196,6 +201,8 @@ export const strings = {
       settingsUnreadable: 'The settings file could not be read, so Kivori left it alone.',
       settingsLinkBroken:
         'The settings file is a link to a file that does not exist, so Kivori left it alone. Restore that file or remove the link.',
+      settingsNotRestored:
+        'Kivori could not finish writing your settings file. Your settings from before are in {backup}',
       unknownAccount: 'That account no longer exists.',
       failed: 'That did not work. Try again.',
     },
