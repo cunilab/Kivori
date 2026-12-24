@@ -25,6 +25,8 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Time.** Ages, waits and event order use the computer's running clock, which includes sleep and which nobody can set. Hooks and the app read the same one. The time of day is used only for display and against the reset times the tools report. Setting the computer's time therefore stops no read and loses no event. Time asleep does not count towards a session's limit.
 
+**Event order.** Each hook is its own process, so reports arrive in any order. A session keeps its newest reports in the order their hooks started and is worked out from them again when one arrives. Older ones are folded into a checkpoint, and nothing from before it is taken. Limits still count from when Kivori heard a report. One case depends on arrival: a request heard after the end of its own subagent does not by itself show a session.
+
 **Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name, the session id and the subagent id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
 
 **Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. Just before replacing the file Kivori reads it again, and writes nothing if its bytes or the path behind its links have changed. A file that did not exist is created, and an old one put back, only where no file is. If putting the new file in place fails halfway, the old one is put back; if that cannot be done, the app keeps showing where its copy is.
@@ -60,6 +62,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 - The time of day for everything: rejected. When a computer's time was put back 8 hours, reads stopped, old numbers counted as current and new events were dropped.
 - Reading the tools' credential files and calling the vendors' services: rejected, it collects sign-ins.
+- A rule for each kind of late report: rejected, every pair needed its own and some orders still gave different states.
 - HTTP hooks: rejected, Codex runs command hooks and MCP tools only, and one command forwarder serves both.
 - Named pipes or Unix sockets: they would leave the offline guards unchanged, but need separate code for Windows. Loopback TCP with a token is one standard-library path for all systems.
 - Reading the tools' session transcripts for events: rejected, they hold prompts and replies.

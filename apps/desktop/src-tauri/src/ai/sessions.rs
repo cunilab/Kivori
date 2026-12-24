@@ -1,7 +1,9 @@
 //! What each agent session is doing, per account and session, from the events its hooks report.
 //!
-//! Hooks run as separate processes, so two events can arrive out of order. Each carries the time
-//! Kivori's own program started in it; an older one never overwrites a newer one of the same agent.
+//! Hooks run as separate processes, so reports can arrive in any order. Each carries the time
+//! Kivori's own program started in it, and a session is what its reports add up to in that order:
+//! it keeps its newest reports and is worked out from them again when one more arrives. Older ones
+//! are folded into a checkpoint, and nothing from before that is taken any more.
 //!
 //! All times here are on the clock of [`super::clock::up_ms`], which nobody can set.
 
@@ -15,40 +17,62 @@ const NEEDS_YOU_LIMIT: u64 = 12 * 60 * MINUTE;
 const ENDED_LIMIT: u64 = 5 * MINUTE;
 /// How long a request is still shown without news after the main agent failed or was interrupted.
 const ABANDONED_LIMIT: u64 = 30 * MINUTE;
-/// Ends of subagents remembered for sessions that show nothing yet.
-const MAX_EARLY_ENDS: usize = 64;
-/// How long a late event of a closed session is ignored.
+/// How long the reports of a session that shows nothing, closed or not yet seen, are kept.
 const CLOSED_MEMORY: u64 = MINUTE;
 const MAX_PER_ACCOUNT: usize = 32;
-/// Agents remembered per session. Only the newest matter.
-const MAX_AGENTS: usize = 64;
+/// Sessions that show nothing remembered per account. They never take the place of a shown one.
+const MAX_HIDDEN: usize = 64;
+/// Reports of one session kept as they are. Far more than can overtake one another.
+const MAX_REPORTS: usize = 32;
+/// Requests of one session that can wait side by side.
+const MAX_WAITS: usize = 64;
 
 /// What a hook reported, in words no tool owns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+///
+/// Declared in the order in which reports of the same moment apply: what ends a request before what
+/// raises one, so that a tie never hides a request, a prompt before the finish of its turn, and a
+/// close last.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentEvent {
-    /// The person gave the agent something to do.
-    Started,
-    NeedsYou,
-    /// The tool says again that someone is waiting, without saying who.
-    StillNeedsYou,
-    /// A form or page of an MCP server waits for the person.
-    FormShown,
-    /// Such a form or page was answered or closed.
-    FormAnswered,
-    /// A tool ran, so whatever this agent was waiting for has happened.
-    Resumed,
     /// A subagent ended.
     AgentEnded,
+    /// A tool ran, so whatever this agent was waiting for has happened.
+    Resumed,
     /// The model answered again after a failed request.
     Recovered,
+    /// A form or page of an MCP server was answered or closed.
+    FormAnswered,
+    Failed,
+    Interrupted,
     /// The turn ended but background agents are still at work.
     StillWorking,
+    /// The person gave the agent something to do.
+    Started,
     Finished,
-    Interrupted,
-    Failed,
+    NeedsYou,
+    /// A form or page of an MCP server waits for the person.
+    FormShown,
+    /// The tool says again that someone is waiting, without saying who.
+    StillNeedsYou,
     /// The session closed.
     Ended,
+}
+
+impl AgentEvent {
+    /// Whether this alone is enough to show a session nothing is known about.
+    fn shows(self) -> bool {
+        !matches!(
+            self,
+            Self::AgentEnded
+                | Self::Recovered
+                | Self::FormAnswered
+                | Self::Interrupted
+                | Self::Ended
+        )
+    }
 }
 
 /// What an agent waits with. Each kind is answered by its own signal only.
@@ -71,6 +95,26 @@ struct Wait {
     news: u64,
 }
 
+/// One report of one agent of a session.
+#[derive(Debug)]
+struct Report {
+    /// When the hook that saw it started.
+    at: u64,
+    event: AgentEvent,
+    agent: String,
+    /// When Kivori heard it, which the limits count from.
+    heard: u64,
+    /// Whether it can show a session that shows nothing yet.
+    shows: bool,
+}
+
+impl Report {
+    /// Its place among the others, whenever it arrived.
+    fn order(&self) -> (u64, AgentEvent, &str) {
+        (self.at, self.event, &self.agent)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub id: String,
@@ -80,8 +124,10 @@ pub struct Session {
     pub since: u64,
     /// When the current piece of work began, if Kivori saw it begin.
     pub started_at: Option<u64>,
-    /// Start time of the newest event applied.
+    /// Start time of the newest report taken.
     event_at: u64,
+    /// When Kivori heard the newest news.
+    heard_at: u64,
     expires_at: u64,
     /// What the main agent itself does, whoever else waits: `state` shows it when nothing does.
     main: SessionState,
@@ -90,61 +136,93 @@ pub struct Session {
     main_heard: u64,
     /// The requests that wait for the person. Not empty exactly when `state` is `NeedsYou`.
     waiting: Vec<Wait>,
-    /// The newest event of each agent. Agents work side by side, so order only means something
-    /// within one of them.
-    heard: Vec<(String, u64)>,
-    /// When everything was last known to have ended.
-    all_ended_at: u64,
-    /// When the person last gave the main agent something to do.
-    prompted_at: u64,
-    /// When the session was last closed, if it opened again. Nothing that old belongs to it.
-    closed_at: Option<u64>,
+    /// Whether anything reported shows it.
+    open: bool,
+    /// Whether it closed. Only a new prompt opens it again.
+    closed: bool,
 }
 
 impl Session {
-    /// Whether this event is older than what is already known. Remembers it if not.
-    fn is_late(&mut self, agent: &str, event: AgentEvent, at: u64) -> bool {
-        if at < self.all_ended_at || self.closed_at.is_some_and(|closed| at <= closed) {
-            return true;
+    fn new(account_id: &str, id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            account_id: account_id.to_string(),
+            state: SessionState::Working,
+            since: 0,
+            started_at: None,
+            event_at: 0,
+            heard_at: 0,
+            expires_at: 0,
+            main: SessionState::Working,
+            main_since: 0,
+            main_heard: 0,
+            waiting: Vec::new(),
+            open: false,
+            closed: false,
         }
-        // Forms are ordered among themselves and a reminder leaves no mark, so that neither makes
-        // the agent's other news look old. No agent id holds a control character.
-        let form = matches!(event, AgentEvent::FormShown | AgentEvent::FormAnswered);
-        let key = if form {
-            format!("\u{1}{agent}")
-        } else {
-            agent.to_string()
-        };
-        let known = self.heard.iter().position(|(id, _)| *id == key);
-        if known.is_some_and(|index| at < self.heard[index].1) {
-            return true;
-        }
-        if event == AgentEvent::StillNeedsYou {
-            return false;
-        }
-        if let Some(index) = known {
-            self.heard.remove(index);
-        } else if self.heard.len() >= MAX_AGENTS {
-            self.heard.remove(0);
-        }
-        self.heard.push((key, at));
-        false
     }
 
-    fn wait(&mut self, ask: Ask, agent: &str, at: u64, now: u64) {
+    fn is(&self, account_id: &str, id: &str) -> bool {
+        self.account_id == account_id && self.id == id
+    }
+
+    fn is_shown(&self) -> bool {
+        self.open && !self.closed
+    }
+
+    /// What a screen shows of it.
+    fn seen(&self) -> (SessionState, u64, Option<u64>) {
+        (self.state, self.since, self.started_at)
+    }
+
+    /// Takes one more report, which comes after every one taken before.
+    fn take(&mut self, report: &Report) {
+        use AgentEvent as E;
+
+        if self.closed {
+            // Only the person can open it again, by giving it something to do.
+            if report.event != E::Started {
+                return;
+            }
+            *self = Self::new(&self.account_id, &self.id);
+        }
+        self.event_at = self.event_at.max(report.at);
+        self.heard_at = self.heard_at.max(report.heard);
+        if report.event == E::Ended {
+            self.closed = true;
+            return;
+        }
+        if report.shows && !self.open {
+            self.open = true;
+            self.state = SessionState::Working;
+            self.since = report.at;
+            self.started_at = (report.event == E::Started).then_some(report.at);
+            if self.main == SessionState::Working {
+                self.main_since = report.at;
+                self.main_heard = report.heard;
+            }
+        }
+        self.note(&report.agent, report.event, report.at, report.heard);
+        self.show(report.at, report.heard);
+    }
+
+    fn wait(&mut self, ask: Ask, agent: &str, at: u64, heard: u64) {
+        let room = self.waiting.len() < MAX_WAITS;
         let known = self
             .waiting
             .iter_mut()
             .find(|wait| wait.ask == ask && wait.agent == agent);
         match known {
             // Asked again: still the same wait.
-            Some(wait) => wait.news = now,
-            None => self.waiting.push(Wait {
+            Some(wait) => wait.news = wait.news.max(heard),
+            // The ones that wait longest are the ones shown.
+            None if room => self.waiting.push(Wait {
                 ask,
                 agent: agent.to_string(),
                 since: at,
-                news: now,
+                news: heard,
             }),
+            None => {}
         }
     }
 
@@ -157,26 +235,21 @@ impl Session {
     }
 
     /// Takes one agent's news into the waits and into the main agent's own state.
-    fn note(&mut self, agent: &str, event: AgentEvent, at: u64, now: u64) {
+    fn note(&mut self, agent: &str, event: AgentEvent, at: u64, heard: u64) {
         use AgentEvent as E;
         use SessionState as S;
 
         let main = agent.is_empty();
         match event {
-            E::NeedsYou => {
-                // A reminder that overtook this request was about it.
-                self.waiting
-                    .retain(|wait| wait.ask != Ask::Reminder || wait.since < at);
-                self.wait(Ask::Permission, agent, at, now);
-            }
-            E::StillNeedsYou if !main => self.wait(Ask::Permission, agent, at, now),
+            E::NeedsYou => self.wait(Ask::Permission, agent, at, heard),
+            E::StillNeedsYou if !main => self.wait(Ask::Permission, agent, at, heard),
             // It repeats a request that is already known, or is the only sign of one.
             E::StillNeedsYou => {
                 if self.waiting.iter().all(|wait| wait.ask == Ask::Form) {
-                    self.wait(Ask::Reminder, "", at, now);
+                    self.wait(Ask::Reminder, "", at, heard);
                 }
             }
-            E::FormShown => self.wait(Ask::Form, agent, at, now),
+            E::FormShown => self.wait(Ask::Form, agent, at, heard),
             E::FormAnswered => {
                 self.answer(Ask::Form, agent);
             }
@@ -189,13 +262,9 @@ impl Session {
             }
             E::Recovered => {}
             // The main agent only ends its turn like this when no other agent is left.
-            E::Finished if main => {
-                self.all_ended_at = at;
-                self.waiting.retain(|wait| wait.since > at);
-            }
+            E::Finished if main => self.waiting.clear(),
             // The person typed, so no request of the main agent is on screen any more.
             E::Started if main => {
-                self.prompted_at = self.prompted_at.max(at);
                 if self.main != S::Working {
                     self.started_at = Some(at);
                 }
@@ -217,28 +286,24 @@ impl Session {
             return;
         }
         let next = match event {
-            E::Started | E::StillWorking => S::Working,
+            // A request shows that it is at work again.
+            E::Started | E::StillWorking | E::NeedsYou => S::Working,
             E::Finished => S::Finished,
             E::Interrupted => S::Idle,
             E::Failed => S::Failed,
-            // It asks for something, so it is at work again.
-            E::NeedsYou if at >= self.main_since => S::Working,
-            E::Resumed | E::Recovered if self.main == S::Failed && at >= self.main_since => {
-                S::Working
-            }
+            E::Resumed | E::Recovered if self.main == S::Failed => S::Working,
             // A tool that reports late, after the turn ended, must not restart it.
             _ => return,
         };
         if next != self.main {
             self.main = next;
             self.main_since = at;
-            self.main_heard = now;
+            self.main_heard = heard;
         }
     }
 
-    /// Shows the longest wait, or else what the main agent does. Returns whether that changed what
-    /// is shown.
-    fn show(&mut self, at: u64, now: u64) -> bool {
+    /// Shows the longest wait, or else what the main agent does.
+    fn show(&mut self, at: u64, heard: u64) {
         use SessionState as S;
 
         let (next, since) = match self.waiting.iter().map(|wait| wait.since).min() {
@@ -247,18 +312,18 @@ impl Session {
             None if self.main == S::Working => (S::Working, at),
             None => (self.main, self.main_since),
         };
-        let changed = next != self.state || since != self.since;
         // Any news keeps a working session; the others count from when they began.
-        if changed || next == S::Working {
-            self.expires_at = now + limit(next);
+        if next == S::Working {
+            self.expires_at = self.heard_at + limit(next);
+        } else if next != self.state || since != self.since {
+            self.expires_at = heard + limit(next);
         }
         self.state = next;
         self.since = since;
-        changed
     }
 
     /// After the main agent failed or was interrupted, a request may never be answered, and no hook
-    /// says so. It ends after a time without news. Returns whether that changed what is shown.
+    /// says so. It ends after a time without news. Returns whether one did.
     fn give_up(&mut self, now: u64) -> bool {
         if !matches!(self.main, SessionState::Failed | SessionState::Idle) {
             return false;
@@ -267,40 +332,79 @@ impl Session {
         let before = self.waiting.len();
         self.waiting
             .retain(|wait| now < wait.news.max(stopped) + ABANDONED_LIMIT);
-        before != self.waiting.len() && self.show(now, now)
+        let gone = before != self.waiting.len();
+        if gone {
+            self.show(now, now);
+        }
+        gone
     }
 
-    /// A close from before the newest prompt, which arrived after it. It ends what began before it
-    /// and nothing else.
-    fn end_before(&mut self, at: u64, now: u64) -> bool {
-        self.closed_at = self.closed_at.max(Some(at));
-        self.waiting.retain(|wait| wait.since > at);
-        self.show(now, now)
+    fn slept(&mut self, time: u64) {
+        self.heard_at += time;
+        self.expires_at += time;
+        self.main_heard += time;
+        for wait in &mut self.waiting {
+            wait.news += time;
+        }
     }
 }
 
-/// A subagent that ended in a session that shows nothing yet.
+/// What is known of one session, shown or not.
 #[derive(Debug)]
-struct EarlyEnd {
-    account_id: String,
-    session_id: String,
-    agent: String,
-    at: u64,
+struct Track {
+    /// What the reports no longer kept add up to.
+    checkpoint: Session,
+    /// The newest reports, in the order they apply.
+    reports: Vec<Report>,
+    /// Nothing from before this can be placed any more.
+    from: u64,
+    /// When it is forgotten, if it shows nothing.
+    forget_at: u64,
 }
 
-#[derive(Debug)]
-struct Closed {
-    account_id: String,
-    session_id: String,
-    at: u64,
-    ignored_until: u64,
+impl Track {
+    fn is(&self, session: &Session) -> bool {
+        self.checkpoint.is(&session.account_id, &session.id)
+    }
+
+    fn add(&mut self, report: Report) {
+        let place = self
+            .reports
+            .partition_point(|other| other.order() <= report.order());
+        self.reports.insert(place, report);
+        if self.reports.len() > MAX_REPORTS {
+            let oldest = self.reports.remove(0);
+            // A closed session takes nothing but a prompt. What else it was told is let go without
+            // moving on, so that the prompt which opens it again can still be placed.
+            if !self.checkpoint.closed || oldest.event == AgentEvent::Started {
+                self.checkpoint.take(&oldest);
+                self.from = oldest.at;
+            }
+        }
+    }
+
+    /// The session the checkpoint and the reports add up to.
+    fn session(&self) -> Session {
+        let mut session = self.checkpoint.clone();
+        for report in &self.reports {
+            session.take(report);
+        }
+        session
+    }
+
+    /// Makes this the checkpoint, so that no later report brings back what it no longer holds.
+    fn seal(&mut self, session: Session) {
+        self.from = session.event_at;
+        self.checkpoint = session;
+        self.reports.clear();
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct Sessions {
+    /// The sessions that are shown, each as its track gives it.
     list: Vec<Session>,
-    closed: Vec<Closed>,
-    early_ends: Vec<EarlyEnd>,
+    tracks: Vec<Track>,
 }
 
 const fn limit(state: SessionState) -> u64 {
@@ -328,135 +432,104 @@ impl Sessions {
         at: u64,
         now: u64,
     ) -> bool {
-        use AgentEvent as E;
-
         // A wrong time must not freeze a session by dating an event in the future.
         let at = at.min(now);
-        self.closed.retain(|closed| now < closed.ignored_until);
-        let mut closed_at = None;
-        if let Some(index) = self
-            .closed
-            .iter()
-            .position(|closed| closed.account_id == account_id && closed.session_id == session_id)
-        {
-            // Only the person can open it again, by giving it something to do.
-            if event != E::Started || at <= self.closed[index].at {
-                return false;
-            }
-            closed_at = Some(self.closed.remove(index).at);
+        self.forget(now);
+        let index = self.track(account_id, session_id, now);
+        let track = &mut self.tracks[index];
+        if at < track.from {
+            return false;
         }
-        let index = self
+        // Heard after the end of its own subagent although it is older: it shows nothing by itself.
+        let ended = !agent.is_empty()
+            && track.reports.iter().any(|report| {
+                report.event == AgentEvent::AgentEnded && report.agent == agent && report.at > at
+            });
+        track.add(Report {
+            at,
+            event,
+            agent: agent.to_string(),
+            heard: now,
+            shows: event.shows() && !ended,
+        });
+        if event == AgentEvent::Ended {
+            track.forget_at = now + CLOSED_MEMORY;
+        }
+        let session = track.session();
+        self.put(session)
+    }
+
+    /// Where the track of this session is. Makes one if there is none.
+    fn track(&mut self, account_id: &str, session_id: &str, now: u64) -> usize {
+        if let Some(index) = self
+            .tracks
+            .iter()
+            .position(|track| track.checkpoint.is(account_id, session_id))
+        {
+            return index;
+        }
+        let hidden: Vec<usize> = (0..self.tracks.len())
+            .filter(|&index| {
+                let session = &self.tracks[index].checkpoint;
+                session.account_id == account_id
+                    && !self
+                        .list
+                        .iter()
+                        .any(|shown| shown.is(account_id, &session.id))
+            })
+            .collect();
+        if hidden.len() >= MAX_HIDDEN {
+            // The one nearest to being forgotten anyway.
+            let nearest = hidden
+                .into_iter()
+                .min_by_key(|&index| self.tracks[index].forget_at);
+            if let Some(index) = nearest {
+                self.tracks.remove(index);
+            }
+        }
+        self.tracks.push(Track {
+            checkpoint: Session::new(account_id, session_id),
+            reports: Vec::new(),
+            from: 0,
+            forget_at: now + CLOSED_MEMORY,
+        });
+        self.tracks.len() - 1
+    }
+
+    /// Shows the session as its reports now give it, or no longer. Returns whether what a screen
+    /// shows changed.
+    fn put(&mut self, session: Session) -> bool {
+        let known = self
             .list
             .iter()
-            .position(|s| s.account_id == account_id && s.id == session_id);
-
-        if event == E::Ended {
-            if let Some(session) = index.map(|index| &mut self.list[index]) {
-                if at < session.prompted_at {
-                    return session.end_before(at, now);
-                }
+            .position(|shown| shown.is(&session.account_id, &session.id));
+        match known {
+            Some(index) if session.is_shown() => {
+                let changed = self.list[index].seen() != session.seen();
+                self.list[index] = session;
+                changed
             }
-            self.closed.push(Closed {
-                account_id: account_id.to_string(),
-                session_id: session_id.to_string(),
-                at,
-                ignored_until: now + CLOSED_MEMORY,
-            });
-            self.early_ends
-                .retain(|end| end.account_id != account_id || end.session_id != session_id);
-            return index.is_some_and(|index| {
+            Some(index) => {
                 self.list.remove(index);
                 true
-            });
-        }
-
-        let Some(index) = index else {
-            let key = (account_id, session_id);
-            return self.open(key, agent, event, (at, now), closed_at);
-        };
-
-        let session = &mut self.list[index];
-        if session.is_late(agent, event, at) {
-            return false;
-        }
-        session.event_at = session.event_at.max(at);
-        session.note(agent, event, at, now);
-        session.show(at, now)
-    }
-
-    /// Starts to follow a session, if this event shows anything of it.
-    fn open(
-        &mut self,
-        (account_id, session_id): (&str, &str),
-        agent: &str,
-        event: AgentEvent,
-        (at, now): (u64, u64),
-        closed_at: Option<u64>,
-    ) -> bool {
-        use AgentEvent as E;
-
-        let here = |end: &EarlyEnd| end.account_id == account_id && end.session_id == session_id;
-        match event {
-            E::Started
-            | E::Resumed
-            | E::StillWorking
-            | E::NeedsYou
-            | E::StillNeedsYou
-            | E::FormShown
-            | E::Finished
-            | E::Failed => {}
-            E::AgentEnded => {
-                if !agent.is_empty() {
-                    if self.early_ends.len() >= MAX_EARLY_ENDS {
-                        self.early_ends.remove(0);
-                    }
-                    self.early_ends.push(EarlyEnd {
-                        account_id: account_id.to_string(),
-                        session_id: session_id.to_string(),
-                        agent: agent.to_string(),
-                        at,
-                    });
-                }
-                return false;
             }
-            // Nothing is known about a session that only reports these.
-            E::Recovered | E::Interrupted | E::FormAnswered | E::Ended => return false,
+            None if session.is_shown() => {
+                self.make_room(&session.account_id);
+                self.list.push(session);
+                true
+            }
+            None => false,
         }
-        let mut session = Session {
-            id: session_id.to_string(),
-            account_id: account_id.to_string(),
-            state: SessionState::Working,
-            since: at,
-            started_at: (event == E::Started).then_some(at),
-            event_at: at,
-            expires_at: now + limit(SessionState::Working),
-            main: SessionState::Working,
-            main_since: at,
-            main_heard: now,
-            waiting: Vec::new(),
-            heard: self
-                .early_ends
-                .iter()
-                .filter(|end| here(end))
-                .map(|end| (end.agent.clone(), end.at))
-                .collect(),
-            all_ended_at: 0,
-            prompted_at: 0,
-            closed_at,
-        };
-        // Older than the end of its own agent.
-        if session.is_late(agent, event, at) {
-            return false;
-        }
-        session.note(agent, event, at, now);
-        session.show(at, now);
-        self.early_ends.retain(|end| !here(end));
-        self.make_room(account_id);
-        self.list.push(session);
-        true
     }
 
-    /// Drops the oldest session of an account that has too many.
+    /// Drops what shows nothing and is old.
+    fn forget(&mut self, now: u64) {
+        let list = &self.list;
+        self.tracks
+            .retain(|track| now < track.forget_at || list.iter().any(|shown| track.is(shown)));
+    }
+
+    /// Drops the oldest session of an account that shows too many.
     fn make_room(&mut self, account_id: &str) {
         let count = self
             .list
@@ -474,7 +547,8 @@ impl Sessions {
             .min_by_key(|(_, s)| s.event_at)
             .map(|(index, _)| index)
         {
-            self.list.remove(oldest);
+            let gone = self.list.remove(oldest);
+            self.tracks.retain(|track| !track.is(&gone));
         }
     }
 
@@ -482,10 +556,20 @@ impl Sessions {
     pub fn expire(&mut self, now: u64) -> bool {
         let mut changed = false;
         for session in &mut self.list {
-            changed |= session.give_up(now);
+            let before = session.seen();
+            if session.give_up(now) {
+                changed |= session.seen() != before;
+                if let Some(track) = self.tracks.iter_mut().find(|track| track.is(session)) {
+                    track.seal(session.clone());
+                }
+            }
         }
         let before = self.list.len();
+        for gone in self.list.iter().filter(|s| now >= s.expires_at) {
+            self.tracks.retain(|track| !track.is(gone));
+        }
         self.list.retain(|s| now < s.expires_at);
+        self.forget(now);
         changed || before != self.list.len()
     }
 
@@ -493,20 +577,21 @@ impl Sessions {
     /// it does not count towards a limit.
     pub fn slept(&mut self, time: u64) {
         for session in &mut self.list {
-            session.expires_at += time;
-            session.main_heard += time;
-            for wait in &mut session.waiting {
-                wait.news += time;
-            }
+            session.slept(time);
         }
-        for closed in &mut self.closed {
-            closed.ignored_until += time;
+        for track in &mut self.tracks {
+            track.checkpoint.slept(time);
+            for report in &mut track.reports {
+                report.heard += time;
+            }
+            track.forget_at += time;
         }
     }
 
     pub fn remove_account(&mut self, account_id: &str) {
         self.list.retain(|s| s.account_id != account_id);
-        self.early_ends.retain(|end| end.account_id != account_id);
+        self.tracks
+            .retain(|track| track.checkpoint.account_id != account_id);
     }
 }
 
@@ -789,12 +874,12 @@ mod tests {
         assert!(sessions.apply("a", "s", "two", E::NeedsYou, T + 20, T + 100));
 
         let mut sessions = Sessions::default();
-        for n in 0..MAX_EARLY_ENDS * 2 {
+        for n in 0..MAX_HIDDEN * 2 {
             sessions.apply("a", &n.to_string(), "one", E::AgentEnded, T, T);
         }
-        assert_eq!(sessions.early_ends.len(), MAX_EARLY_ENDS);
+        assert_eq!(sessions.tracks.len(), MAX_HIDDEN);
         sessions.remove_account("a");
-        assert!(sessions.early_ends.is_empty());
+        assert!(sessions.tracks.is_empty());
     }
 
     #[test]
@@ -959,5 +1044,191 @@ mod tests {
         assert!(sessions.apply("a", "s", "", E::Started, T + 2_000, T + 2_100));
         assert!(sessions.apply("a", "s", "", E::NeedsYou, T + 3_000, T + 3_100));
         assert_eq!(state(&sessions), Some(S::NeedsYou));
+    }
+
+    /// Every order in which the same reports can arrive.
+    fn orders<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
+        if items.is_empty() {
+            return vec![Vec::new()];
+        }
+        let mut all = Vec::new();
+        for first in 0..items.len() {
+            let mut rest = items.to_vec();
+            let item = rest.remove(first);
+            for mut order in orders(&rest) {
+                order.insert(0, item.clone());
+                all.push(order);
+            }
+        }
+        all
+    }
+
+    /// What a screen shows, and when each session's limit ends.
+    fn seen(sessions: &Sessions) -> Vec<(String, SessionState, u64, Option<u64>, u64)> {
+        sessions
+            .list()
+            .iter()
+            .map(|s| (s.id.clone(), s.state, s.since, s.started_at, s.expires_at))
+            .collect()
+    }
+
+    #[test]
+    fn every_order_of_the_same_reports_shows_the_same() {
+        let scenarios: [&[(&str, E, u64)]; 15] = [
+            // A form of a subagent that ended; a newer form than the end stays.
+            &[
+                ("", E::Started, 10),
+                ("one", E::FormShown, 20),
+                ("one", E::AgentEnded, 30),
+            ],
+            &[
+                ("", E::Started, 10),
+                ("one", E::AgentEnded, 20),
+                ("one", E::FormShown, 30),
+            ],
+            // A form answered, and an interrupt, before anything showed the session.
+            &[("", E::FormShown, 20), ("", E::FormAnswered, 30)],
+            &[("", E::Started, 20), ("", E::Interrupted, 30)],
+            &[
+                ("", E::Started, 10),
+                ("", E::FormShown, 20),
+                ("", E::Interrupted, 30),
+            ],
+            // A reminder from before an interrupt.
+            &[
+                ("", E::Started, 10),
+                ("", E::StillNeedsYou, 20),
+                ("", E::Interrupted, 30),
+            ],
+            &[("", E::StillNeedsYou, 20), ("", E::Interrupted, 30)],
+            // A prompt takes the main agent's request and form off the screen.
+            &[
+                ("", E::NeedsYou, 10),
+                ("", E::FormShown, 20),
+                ("", E::Started, 30),
+            ],
+            // A close, the prompt that opens the session again, and its request.
+            &[
+                ("", E::Ended, 20),
+                ("", E::Started, 30),
+                ("", E::NeedsYou, 40),
+            ],
+            &[
+                ("", E::Started, 10),
+                ("", E::Ended, 20),
+                ("", E::Started, 30),
+                ("", E::NeedsYou, 40),
+            ],
+            &[
+                ("", E::Started, 10),
+                ("one", E::NeedsYou, 15),
+                ("", E::Ended, 20),
+                ("", E::Started, 30),
+            ],
+            &[
+                ("", E::Started, 30),
+                ("", E::NeedsYou, 40),
+                ("", E::Ended, 50),
+            ],
+            // A request of a subagent, the reminder of it and the subagent's end.
+            &[
+                ("", E::Started, 5),
+                ("one", E::NeedsYou, 10),
+                ("", E::StillNeedsYou, 20),
+                ("one", E::AgentEnded, 30),
+            ],
+            // Reports of one moment: the request stays.
+            &[
+                ("", E::Started, 10),
+                ("one", E::NeedsYou, 10),
+                ("one", E::AgentEnded, 10),
+            ],
+            &[
+                ("", E::Finished, 10),
+                ("one", E::NeedsYou, 10),
+                ("", E::Started, 10),
+            ],
+        ];
+        for scenario in scenarios {
+            // All heard at the same moment.
+            let expected = seen(&run_agents(scenario));
+            for order in orders(scenario) {
+                assert_eq!(seen(&run_agents(&order)), expected, "{order:?}");
+            }
+        }
+        // One order cannot show the same. A request heard after the end of its own subagent is all
+        // that is known of the session, and nothing says there is something to show. Heard before the
+        // end, it showed the session, which then stays at work.
+        let request = ("one", E::NeedsYou, 20);
+        let end = ("one", E::AgentEnded, 30);
+        assert_eq!(state(&run_agents(&[request, end])), Some(S::Working));
+        assert_eq!(state(&run_agents(&[end, request])), None);
+    }
+
+    #[test]
+    fn a_late_report_neither_restarts_a_limit_nor_moves_a_state() {
+        let mut sessions = run(&[(E::Started, 0), (E::Finished, 20)]);
+        let before = seen(&sessions);
+        for (agent, event) in [("one", E::NeedsYou), ("", E::Started), ("one", E::Resumed)] {
+            let late = T + 4 * MINUTE;
+            assert!(!sessions.apply("a", "s", agent, event, T + 10, late));
+        }
+        assert_eq!(seen(&sessions), before);
+        assert!(sessions.expire(T + 20 + ENDED_LIMIT));
+    }
+
+    #[test]
+    fn folding_old_reports_loses_nothing_that_still_counts() {
+        let mut sessions = run_agents(&[("", E::Started, 10), ("one", E::NeedsYou, 20)]);
+        let many = MAX_REPORTS as u64 * 3;
+        for n in 0..many {
+            sessions.apply("a", "s", "two", E::Resumed, T + 30 + n, T + 1_000);
+        }
+        assert_eq!(sessions.tracks[0].reports.len(), MAX_REPORTS);
+        let shown = &sessions.list()[0];
+        assert_eq!(shown.seen(), (S::NeedsYou, T + 20, Some(T + 10)));
+        // From before what was folded: it has no place any more.
+        assert!(!sessions.apply("a", "s", "", E::Ended, T + 15, T + 1_000));
+        assert!(sessions.apply("a", "s", "one", E::Resumed, T + 500, T + 1_000));
+        assert_eq!(
+            sessions.list()[0].seen(),
+            (S::Working, T + 500, Some(T + 10))
+        );
+
+        // A closed session keeps its close, however much it is told before the next prompt.
+        let mut sessions = run(&[(E::Ended, 10)]);
+        for n in 0..many {
+            sessions.apply("a", "s", "two", E::Resumed, T + 100 + n, T + 1_000);
+        }
+        assert!(sessions.list().is_empty());
+        assert!(sessions.apply("a", "s", "", E::Started, T + 20, T + 1_000));
+        assert_eq!(state(&sessions), Some(S::Working));
+    }
+
+    #[test]
+    fn a_request_let_go_does_not_come_back_with_a_later_report() {
+        let mut sessions = run_agents(&[("", E::Failed, 20), ("one", E::NeedsYou, 30)]);
+        let end = T + 1_000 + ABANDONED_LIMIT;
+        assert!(sessions.expire(end));
+        assert!(!sessions.apply("a", "s", "two", E::Resumed, T + 25, end));
+        assert!(!sessions.apply("a", "s", "two", E::Resumed, T + 40, end));
+        assert_eq!(state(&sessions), Some(S::Failed));
+    }
+
+    #[test]
+    fn a_session_that_shows_nothing_takes_no_place_and_is_forgotten() {
+        let mut sessions = Sessions::default();
+        for n in 0..MAX_PER_ACCOUNT as u64 {
+            sessions.apply("a", &n.to_string(), "", E::Started, T + n, T + n);
+        }
+        let shown = seen(&sessions);
+        for n in 0..MAX_HIDDEN * 2 {
+            let id = format!("hidden-{n}");
+            sessions.apply("a", &id, "", E::Ended, T + 100, T + 100);
+        }
+        assert_eq!(seen(&sessions), shown);
+        assert_eq!(sessions.tracks.len(), MAX_PER_ACCOUNT + MAX_HIDDEN);
+        sessions.expire(T + 100 + CLOSED_MEMORY);
+        assert_eq!(sessions.tracks.len(), MAX_PER_ACCOUNT);
     }
 }
