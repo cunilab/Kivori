@@ -65,7 +65,7 @@ tokens! {
         NoAnswer => "noAnswer",
         BadFormat => "badFormat",
         NoLimits => "noLimits",
-        /// The read was billed, or did not say it was free. Kivori stops reading that account.
+        /// The read was billed, or could not be confirmed free. Kivori stops reading that account.
         CostReported => "costReported",
         Failed => "failed",
     }

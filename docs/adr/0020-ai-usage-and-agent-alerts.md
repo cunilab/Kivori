@@ -14,7 +14,12 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Usage** comes only from the official program, run with the account's folder. Kivori never opens a credential file.
 
-- Claude Code: `claude -p` with `/usage` on standard input. A skill or command named `usage`, the person's own or one in any folder above the working folder, would replace `/usage` and start a paid turn. So the read loads no user, project or local settings (`--setting-sources=`), turns hooks and any such skill off in its own `--settings` file, and allows no tools, one turn and 0.01 USD. Unless the run ends by stating a cost of zero, Kivori stops reading that account until the person turns reading off and on. Only a run that printed nothing at all is tried again, because Claude Code describes the session before any model turn.
+- Claude Code: `claude -p` with `/usage` on standard input. This normally costs nothing, but print mode also calls the model: a skill or command named `usage`, the person's own or one in any folder above the working folder, would replace `/usage` and start a paid turn. So the read loads no user, project or local settings (`--setting-sources=`), turns hooks and any such skill off in a `--settings` file of its own, and allows no tools, one turn and 0.01 USD. That cap is Claude Code's own estimate, checked after spending starts, so every run is also checked:
+  - It counts as free only when its result states a cost of exactly 0, and either states no model turn or the run says that the built-in command ran. Any other result stops reading that account until the person turns reading off and on.
+  - A run without a result is tried again later when it says that the built-in command ran, or when its first line lists `usage` as a command and no skill of that name. A slow or offline computer ends like this. Otherwise reading stops.
+  - A run that printed nothing is tried again after growing gaps, at most hourly, although nothing proves that no request was sent.
+  - The fields these rules use are not in the public documentation. A missing one counts as no proof.
+  - When Claude Code cannot get new numbers it may show saved ones, noted only as "Showing last-known usage". Such a run is a failed read, so the earlier numbers stay with their own time. This depends on the tool's wording.
 - Codex: `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`.
 - Variables that would swap in another credential or server are removed first. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one account, at most 30 s per read. A window whose reset time has passed is out of date.
 
@@ -39,9 +44,10 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds.
   - Sessions that use another folder are not seen.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
-  - The `Interrupt` hook needs Claude Code 2.1.335. Older versions warn about an unknown event at every start, so Kivori asks `claude --version` (free, hourly, only with a Claude account) and leaves this one out below that or when the version is unknown. The other events are always added; the newest, `StopFailure`, needs 2.1.78. After an upgrade the page offers to update the lines. The version is that of the program Kivori finds; a second, older installation can still warn.
+  - The `Interrupt` hook needs Claude Code 2.1.335. Older versions warn about an unknown event at every start, so Kivori asks `claude --version` (which reads no account; hourly, only with a Claude account) and leaves this one out below that or when the version is unknown. The other events are always added; the newest, `StopFailure`, needs 2.1.78. After an upgrade the page offers to update the lines. The version is that of the program Kivori finds; a second, older installation can still warn.
   - Codex runs new or changed lines only after the person trusts them with `/hooks`.
-  - Hooks an administrator manages still run during a usage read. A managed skill named `usage` may still replace the command; the limits above then apply.
+  - Hooks an administrator manages still run during a usage read, and a skill or command an administrator installs as `usage` may still replace the command. The cap and the checks above then apply. The first line of a run names a replacing skill but not a command file, so a run of such a command that never gives a result would be tried again instead of stopped.
+  - If stopping an account cannot be saved, Kivori keeps it and saves it when it can. Closing Kivori before that allows one more read.
   - Settings a person keeps for Claude Code, such as a proxy or a helper that supplies a key, are not used for a read.
   - A reading can outlast its window. The window then shows as out of date, and Use next does not offer that account until a current reading arrives, even if its other limits are current.
   - While the computer's time of day is wrong, a usage window can look ended too early or too late, because its reset time is a time of day.

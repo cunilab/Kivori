@@ -1,5 +1,7 @@
-//! Claude Code. Usage comes from `/usage` in print mode, which costs nothing; the structured report
-//! is documented as experimental, so anything unexpected is reported rather than guessed.
+//! Claude Code. Usage comes from `/usage` in print mode, which normally costs nothing. Print mode can
+//! also call the model, so every run is capped at 0.01 USD, by Claude Code's own estimate, and checked
+//! afterwards. The structured report is documented as experimental, so anything unexpected is reported
+//! rather than guessed.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

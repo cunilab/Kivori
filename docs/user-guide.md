@@ -241,9 +241,13 @@ steps, which the page shows; Kivori never sees or stores your password. **Test**
 **Usage.** With **Read usage** on, Kivori reads each account every few minutes and after an agent
 finishes. The screens show the percentage **left**: green above 20, amber at 20 or less, red at 5 or
 less. Numbers that are old are marked, and a limit whose reset time has passed shows as out of date
-until the next reading. **Use next** only suggests an account; Kivori never switches for you. A
-reading is free. If Kivori cannot confirm that, it stops reading the account and says so; turn **Read
-usage** off and on to try again.
+until the next reading. **Use next** only suggests an account; Kivori never switches for you.
+
+A reading normally costs nothing. Kivori checks that after every reading, and caps a Claude Code
+reading at 0.01 USD, which is Claude Code's own estimate. If Kivori cannot confirm that a reading
+was free, it stops reading the account and says so; turn **Read usage** off and on to try again. If
+that stop cannot be saved, for example on a full disk, closing Kivori first allows one more reading.
+A reading that fails, for example without a connection, leaves the last numbers with their time.
 
 **Alerts.** Turning on **Alerts** shows the exact lines Kivori will add to the tool's settings file
 and saves a copy of the file first. Your other hooks and your status line stay. The lines only report
