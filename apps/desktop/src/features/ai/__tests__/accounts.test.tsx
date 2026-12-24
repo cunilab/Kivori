@@ -150,7 +150,8 @@ describe('AI accounts', () => {
     });
     open();
     render(<AiPage />);
-    const note = 'Alerts need Claude Code 2.1.78 or newer. The installed one is older.';
+    const note =
+      'Alerts need Claude Code 2.1.78 or newer. The installed one is older, so a failed turn raises no alert.';
     for (const name of ['On', 'Off']) {
       expect(await card(`Claude Code · ${name}`)).toHaveTextContent(note);
     }
