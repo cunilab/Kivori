@@ -1,5 +1,6 @@
 // AI accounts for the browser preview — DEV builds only, reached through `./mock`.
-// `?ai=sample` starts with accounts at 56, 20, 5 and 0 percent left; without it there are none.
+// `?ai=sample` starts with accounts at 56, 20, 5 and 0 percent left, `?ai=ended` with the same
+// accounts where some windows have already ended; without either there are none.
 
 import type {
   AiAccountChange,
@@ -126,6 +127,25 @@ function sample(now: number): AiSnapshotDto {
   };
 }
 
+/** The sample, with windows a tool still reports after they ended: one on `a1`, all of `a3`'s. */
+function endedSample(now: number): AiSnapshotDto {
+  const snapshot = sample(now);
+  return {
+    ...snapshot,
+    accounts: snapshot.accounts.map((value) => ({
+      ...value,
+      usage: {
+        ...value.usage,
+        windows: value.usage.windows.map((window) =>
+          value.id === 'a3' || (value.id === 'a1' && window.kind === 'fiveHour')
+            ? { ...window, resetsAt: now - 4 * HOUR }
+            : window,
+        ),
+      },
+    })),
+  };
+}
+
 let state: AiSnapshotDto | null = null;
 let nextId = 1;
 const listeners = new Set<(snapshot: AiSnapshotDto) => void>();
@@ -134,7 +154,12 @@ function current(): AiSnapshotDto {
   if (!state) {
     const wanted =
       typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ai');
-    state = wanted === 'sample' ? sample(Date.now()) : { accounts: [], sessions: [] };
+    state =
+      wanted === 'sample'
+        ? sample(Date.now())
+        : wanted === 'ended'
+          ? endedSample(Date.now())
+          : { accounts: [], sessions: [] };
   }
   return state;
 }

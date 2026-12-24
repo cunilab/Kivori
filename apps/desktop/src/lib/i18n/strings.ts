@@ -107,6 +107,8 @@ export const strings = {
     usage: {
       line: '{window}: {percent}% left',
       resets: 'resets {when}',
+      ended: '{window}: out of date',
+      resetPassed: 'reset time {when} has passed',
       reading: 'Reading usage…',
       never: 'Not read yet.',
       off: 'Usage reading is off.',
@@ -219,6 +221,7 @@ export const strings = {
       usedUp: 'Used up',
       noReading: 'No reading yet',
       old: 'old reading',
+      outOfDate: 'Out of date',
       needsYou: 'needs you',
       needsYouFor: 'needs you · {time}',
       working: 'working {time}',

@@ -20,9 +20,16 @@ export function percentLeft(usedPercent: number): number {
   return left > 0 && left < 1 ? 1 : Math.floor(left);
 }
 
-/** A window whose reset time has passed describes a limit that no longer applies. */
+/**
+ * A window whose reset time has passed describes a limit that no longer applies: what is left of it
+ * is not known, so it is neither shown as current nor taken to be unused. Tools can report one.
+ */
 export function outdated(window: AiWindowDto, now: number): boolean {
   return window.resetsAt !== null && window.resetsAt <= now;
+}
+
+export function hasOutdated(usage: AiUsageDto, now: number): boolean {
+  return usage.windows.some((window) => outdated(window, now));
 }
 
 export interface Headline {
@@ -56,9 +63,7 @@ export function headline(usage: AiUsageDto, now: number): Headline | null {
 
 /** True when the numbers are not from a successful, current read. */
 export function isStale(usage: AiUsageDto, now: number): boolean {
-  return (
-    usage.stale || usage.problem !== null || usage.windows.some((window) => outdated(window, now))
-  );
+  return usage.stale || usage.problem !== null || hasOutdated(usage, now);
 }
 
 export function windowName(window: AiWindowDto): string {

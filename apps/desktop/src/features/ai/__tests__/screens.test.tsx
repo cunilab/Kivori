@@ -57,6 +57,56 @@ describe('Buddy level', () => {
   });
 });
 
+describe.each([
+  ['claude', 'Claude'],
+  ['codex', 'Codex'],
+] as const)('windows that have ended (%s)', (provider, tool) => {
+  const ended = NOW - 4 * HOUR;
+  const gone = account('gone', [window_('fiveHour', 44, ended), window_('weekly', 100, ended)], {
+    provider,
+    name: 'Gone',
+  });
+  const mixed = account('mixed', [window_('fiveHour', 100, ended), window_('weekly', 40)], {
+    provider,
+    name: 'Mixed',
+  });
+
+  it('says out of date instead of a number, and is not tired', () => {
+    const art = show('level', { accounts: [gone], sessions: [] });
+    expect(art).toHaveAccessibleName('Buddy level: Out of date');
+    expect(art).not.toHaveAttribute('data-face', 'tired');
+  });
+
+  it('leads with the window that is still current and says the reading is old', () => {
+    expect(show('level', { accounts: [mixed], sessions: [] })).toHaveAccessibleName(
+      `Buddy level: 60%, ${tool}, weekly, old reading`,
+    );
+  });
+
+  it('draws an ended window as unknown, not as an empty ring', () => {
+    const art = show('detail', { accounts: [mixed], sessions: [] }, 'mixed');
+    const dashes = (radius: number) =>
+      [...art.querySelectorAll(`circle[r="${radius}"]`)].map((circle) =>
+        circle.getAttribute('stroke-dasharray'),
+      );
+    // Weekly, current: a solid track under its arc. 5-hour, ended: only a broken track.
+    expect(dashes(104)).toEqual([null, expect.any(String)]);
+    expect(dashes(86)).toEqual(['4 12']);
+  });
+
+  it('marks the row on All accounts and suggests nothing', () => {
+    const label = show('all', { accounts: [gone], sessions: [] }).getAttribute('aria-label') ?? '';
+    expect(label).toContain('Out of date');
+    expect(label).not.toContain('%');
+  });
+
+  it('never offers one as the next to use', () => {
+    expect(show('next', { accounts: [gone, mixed], sessions: [] })).toHaveAccessibleName(
+      'Use next: Out of date',
+    );
+  });
+});
+
 describe('the other screens', () => {
   const snapshot: AiSnapshotDto = {
     accounts: [work, home, codex],

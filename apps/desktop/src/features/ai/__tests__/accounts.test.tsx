@@ -54,6 +54,21 @@ describe('AI accounts', () => {
     expect(within(await card('Codex · Side')).getByText('weekly: 0% left')).toBeVisible();
   });
 
+  it('shows an ended window as out of date, with no percentage', async () => {
+    open('?ai=ended');
+    render(<AiPage />);
+    const work = await card('Claude Code · Work');
+    expect(within(work).getByText('5-hour: out of date')).toBeVisible();
+    expect(work).toHaveTextContent(/reset time \S+ has passed/);
+    expect(within(work).getByText('weekly: 56% left')).toBeVisible();
+    expect(work).not.toHaveTextContent('5-hour: 71% left');
+
+    const personal = await card('Codex · Personal');
+    expect(within(personal).getByText('5-hour: out of date')).toBeVisible();
+    expect(within(personal).getByText('weekly: out of date')).toBeVisible();
+    expect(personal).not.toHaveTextContent('%');
+  });
+
   it('shows the exact lines and backup before adding alerts, and adds only when accepted', async () => {
     const user = open('?ai=sample');
     render(<AiPage />);

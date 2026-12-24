@@ -33,7 +33,7 @@ import {
 } from '@/lib/ipc';
 import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
 import { BuoyScreen } from './BuoyScreen';
-import { duration, percentLeft, when, windowName } from './buoy';
+import { duration, outdated, percentLeft, when, windowName } from './buoy';
 import { errorText } from './errors';
 
 const t = strings.ai;
@@ -50,22 +50,29 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
     <div className="space-y-1 text-sm">
       {usage.windows.length ? (
         <ul className="space-y-0.5 tabular-nums">
-          {usage.windows.map((window) => (
-            <li key={`${window.kind}:${window.label}:${window.windowMinutes}`}>
-              <span className="font-medium">
-                {format(t.usage.line, {
-                  window: windowName(window),
-                  percent: percentLeft(window.usedPercent),
-                })}
-              </span>
-              {window.resetsAt === null ? null : (
-                <span className="text-muted-foreground">
-                  {' · '}
-                  {format(t.usage.resets, { when: when(window.resetsAt, now) })}
+          {usage.windows.map((window) => {
+            const ended = outdated(window, now);
+            return (
+              <li key={`${window.kind}:${window.label}:${window.windowMinutes}`}>
+                <span className={ended ? 'text-muted-foreground' : 'font-medium'}>
+                  {ended
+                    ? format(t.usage.ended, { window: windowName(window) })
+                    : format(t.usage.line, {
+                        window: windowName(window),
+                        percent: percentLeft(window.usedPercent),
+                      })}
                 </span>
-              )}
-            </li>
-          ))}
+                {window.resetsAt === null ? null : (
+                  <span className="text-muted-foreground">
+                    {' · '}
+                    {format(ended ? t.usage.resetPassed : t.usage.resets, {
+                      when: when(window.resetsAt, now),
+                    })}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       <div role="status" className="space-y-1">

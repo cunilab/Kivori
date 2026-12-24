@@ -11,6 +11,7 @@ import {
   displayName,
   duration,
   face,
+  hasOutdated,
   headline,
   isStale,
   outdated,
@@ -161,12 +162,21 @@ function clip(text: string, max: number): string {
   return letters.length > max ? `${letters.slice(0, max - 1).join('')}…` : text;
 }
 
-function ring(radius: number, width: number, percent: number, color: string, track: string) {
+/** `percent: null` is a value nobody knows: a broken track, so it does not read as "nothing left". */
+function ring(radius: number, width: number, percent: number | null, color: string, track: string) {
   const length = 2 * Math.PI * radius;
   return (
     <>
-      <circle cx="120" cy="120" r={radius} fill="none" stroke={track} strokeWidth={width} />
-      {percent > 0 ? (
+      <circle
+        cx="120"
+        cy="120"
+        r={radius}
+        fill="none"
+        stroke={track}
+        strokeWidth={width}
+        strokeDasharray={percent === null ? '4 12' : undefined}
+      />
+      {percent !== null && percent > 0 ? (
         <circle
           cx="120"
           cy="120"
@@ -186,17 +196,24 @@ function empty(text: string, kind: Eyes = 'calm'): Drawing {
   return { art: eyes(kind), face: kind, lines: [{ text, y: 165, size: 19, color: GREY }] };
 }
 
+/** Why there is no number: nothing was read yet, or what was read has run out of date. */
+function missing(accounts: readonly AiAccountDto[], now: number): string {
+  const ended = accounts.some((account) => account.usageEnabled && hasOutdated(account.usage, now));
+  return ended ? t.outOfDate : t.noReading;
+}
+
 function backLine(resetsAt: number | null, now: number): string {
   return resetsAt === null ? t.usedUp : format(t.back, { when: when(resetsAt, now) });
 }
 
 function level(
   reading: Reading | null,
+  chosen: AiAccountDto | undefined,
   accounts: readonly AiAccountDto[],
   now: number,
   clipId: string,
 ): Drawing {
-  if (!reading) return empty(t.noReading);
+  if (!reading) return empty(missing(chosen ? [chosen] : accounts, now));
   const { account, headline: found, stale } = reading;
   const { left, window } = found;
   const [fill, line] = TONES[tone(left)];
@@ -245,12 +262,12 @@ function level(
 
 function detail(account: AiAccountDto | undefined, now: number): Drawing {
   const found = account ? headline(account.usage, now) : null;
-  if (!account || !found) return empty(t.noReading);
+  if (!account || !found) return empty(missing(account ? [account] : [], now));
   const stale = isStale(account.usage, now);
   const fresh = account.usage.windows.filter((window) => !outdated(window, now));
   const weekly = fresh.find((window) => window.kind === 'weekly');
   const short = fresh.find((window) => window.kind === 'fiveHour');
-  const weeklyLeft = weekly ? percentLeft(weekly.usedPercent) : 0;
+  const weeklyLeft = weekly ? percentLeft(weekly.usedPercent) : null;
   // Even pace: where the weekly ring would end if the limit were used evenly until it resets.
   const pace =
     weekly?.resetsAt && weekly.windowMinutes
@@ -283,8 +300,8 @@ function detail(account: AiAccountDto | undefined, now: number): Drawing {
     lines: lines.filter((line) => line.text),
     art: (
       <>
-        {ring(104, 18, weeklyLeft, TONES[tone(weeklyLeft)][1], TRACK)}
-        {ring(86, 7, short ? percentLeft(short.usedPercent) : 0, BLUE, INNER_TRACK)}
+        {ring(104, 18, weeklyLeft, TONES[tone(weeklyLeft ?? 100)][1], TRACK)}
+        {ring(86, 7, short ? percentLeft(short.usedPercent) : null, BLUE, INNER_TRACK)}
         {pace === null ? null : (
           <path
             data-testid="pace-mark"
@@ -330,7 +347,7 @@ function allAccounts(accounts: readonly AiAccountDto[], now: number): Drawing {
     });
     lines.push({
       text: !found
-        ? t.noReading
+        ? missing([account], now)
         : found.left === 0
           ? `${windowName(found.window)} · ${backLine(found.window.resetsAt, now)}`
           : windowName(found.window),
@@ -499,9 +516,9 @@ function next(snapshot: AiSnapshotDto, now: number): Drawing {
   const best = suggestNext(snapshot.accounts, now);
   if (!best) {
     const known = closestToEmpty(snapshot.accounts, now);
-    if (!known) return empty(t.noReading);
+    if (!known) return empty(missing(snapshot.accounts, now));
     // Every current reading is used up, or there is no current reading to suggest from.
-    return empty(known.stale ? t.noReading : t.nothingLeft, known.stale ? 'calm' : 'tired');
+    return empty(known.stale ? t.outOfDate : t.nothingLeft, known.stale ? 'calm' : 'tired');
   }
   const { account, headline: found } = best;
   return {
@@ -546,7 +563,7 @@ export function BuoyScreen({
         const reading = chosen
           ? found && { account: chosen, headline: found, stale: isStale(chosen.usage, now) }
           : automatic;
-        return level(reading, accounts, now, clipId);
+        return level(reading, chosen, accounts, now, clipId);
       }
       case 'detail':
         return detail(chosen ?? automatic?.account, now);

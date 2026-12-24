@@ -9,6 +9,7 @@ import {
   headline,
   isStale,
   percentLeft,
+  readings,
   suggestNext,
   tone,
   windowName,
@@ -110,6 +111,33 @@ describe('choosing an account', () => {
     expect(closestToEmpty([high, old], NOW)?.account.id).toBe('high');
     expect(closestToEmpty([old], NOW)?.stale).toBe(true);
     expect(closestToEmpty([off], NOW)).toBeNull();
+  });
+});
+
+describe.each(['claude', 'codex'] as const)('a window that has already ended (%s)', (provider) => {
+  const ended = NOW - 4 * HOUR;
+  // The report seen in practice: 44% used, reset four hours ago.
+  const mixed = account('mixed', [window_('fiveHour', 44, ended), window_('weekly', 90)], {
+    provider,
+  });
+  const gone = account('gone', [window_('fiveHour', 0, ended), window_('weekly', 0, NOW)], {
+    provider,
+  });
+  const current = account('current', [window_('weekly', 70)], { provider });
+
+  it('never sets the headline, and marks the reading old', () => {
+    expect(headline(mixed.usage, NOW)?.window.kind).toBe('weekly');
+    expect(headline(mixed.usage, NOW)?.left).toBe(10);
+    expect(isStale(mixed.usage, NOW)).toBe(true);
+    // Not 100% left, and not 0% either: there is no number.
+    expect(headline(gone.usage, NOW)).toBeNull();
+    expect(readings([gone], NOW)).toEqual([]);
+  });
+
+  it('never sets Use next', () => {
+    expect(suggestNext([mixed, gone], NOW)).toBeNull();
+    expect(suggestNext([mixed, gone, current], NOW)?.account.id).toBe('current');
+    expect(closestToEmpty([mixed, current], NOW)?.account.id).toBe('current');
   });
 });
 
