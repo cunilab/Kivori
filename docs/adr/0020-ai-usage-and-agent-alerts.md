@@ -50,9 +50,11 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Alerts.** Opt-in hook lines run `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`. It leaves before any window code, sends only the event name, the session id and the subagent id to the running app over TCP on 127.0.0.1, and prints nothing. The app writes the port and a new 256-bit token to `ai-endpoint.json` at each start. The receiver accepts at most 4 KiB within 1 s, needs the token and never answers. The lines run in the background where the tool allows it, and a check before the program makes them silent when Kivori has been moved or removed.
 
-**Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. Just before replacing the file Kivori reads it again, and writes nothing if its bytes or the path behind its links have changed. A file that did not exist is created, and an old one put back, only where no file is. If putting the new file in place fails halfway, the old one is put back; if that cannot be done, the app keeps showing where its copy is.
+**Hook lines** are added only after the person said yes to a window that offers to show them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. Just before replacing the file Kivori reads it again, and writes nothing if its bytes or the path behind its links have changed. A file that did not exist is created, and an old one put back, only where no file is. If putting the new file in place fails halfway, the old one is put back; if that cannot be done, the app keeps showing where its copy is.
 
-**One question for found accounts.** "Tell me when an agent needs me or finishes" is off until the person says yes. It comes only when the whole search is done, for all the accounts it found together. "See what this changes" shows the lines and files of all of them first. Each file is then written on its own, by the rules above: one that fails is named and the others stay. A later search that finds a new account asks again, for that one only.
+**One question for found accounts.** "Tell me when an agent needs me or finishes" is off until the person says yes. It comes only when the whole search is done, for all the accounts it found together. One button, **Turn on alerts**, opens a short window; the lines and files of all of them are behind **Show details**, closed at first. Each file is then written on its own, by the rules above: one that fails is named and the others stay. A later search that finds a new account asks again, for that one only.
+
+**Trust in Codex.** Codex runs a hook only once it is trusted. The same yes therefore covers that step, and the window says so. Over `codex app-server`, Kivori lists the hooks (`hooks/list`), picks its own by the exact command it wrote, the account's own hooks file and the event, writes their current hashes as trusted (`config/batchWrite`, `upsert` on `hooks.state`; what Codex's own "trust all" does) and lists again. Unless the list matches exactly the lines written, nothing is trusted. A line the person switched off is not written. When Codex cannot do it, the lines stay and the person is shown the `/hooks` step. Codex keys a hook by its file, event and place, so updated lines go back to their place and no other hook moves. A usage read asks for the same list; it starts no extra program and writes nothing.
 
 **Offline guards.** `src/ai/receiver.rs` and `src/ai/forwarder.rs` may name a TCP socket; nothing else outside `src/updater/` may, and `tests/offline_smoke.rs` checks that those two can only use 127.0.0.1.
 
@@ -77,7 +79,8 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - An account that is signed out later stays in the list and says so.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
   - The `Interrupt` hook needs Claude Code 2.1.335. Older versions warn about an unknown event at every start, so Kivori asks `claude --version` (which reads no account; hourly, only with a Claude account) and leaves this one out below that or when the version is unknown. `StopFailure` needs 2.1.78, the oldest version alerts are made for: it is left out only for a version known to be older, and the page then says so. The other events are always added. One check runs at a time, and a failed one leaves the version unknown. After an upgrade or a downgrade the page offers to update the lines; it never changes them by itself. The version is that of the program Kivori finds; a second, older installation can still warn.
-  - Codex runs new or changed lines only after the person trusts them with `/hooks`.
+  - Whether Codex trusts the lines is kept in memory only. With "Read usage" off it is checked only when alerts are turned on or lines updated, and after a restart the page says it has not checked.
+  - Codex keeps its note of the trust after the lines are removed. Removing lines that the person's own hooks follow moves those up, and Codex may ask to trust them again.
   - Hooks an administrator manages still run during a usage read, and a skill or command an administrator installs as `usage` may still replace the command. The cap and the checks above then apply. The first line of a run names a replacing skill but not a command file, so a run of such a command that never gives a result would be tried again instead of stopped.
   - If stopping an account cannot be saved, Kivori keeps it and saves it when it can. Closing Kivori before that allows one more read.
   - Settings a person keeps for Claude Code, such as a proxy or a helper that supplies a key, are not used for a read.
@@ -91,6 +94,8 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 ## Alternatives considered
 
+- Editing Codex's `config.toml` to record the trust: rejected, Codex writes its own settings.
+- Trusting every hook Codex lists: rejected, only Kivori's own lines are Kivori's to trust.
 - Searching the disk for settings folders: rejected, it looks at far more than needed.
 - Opening a credential file to learn whether a folder is signed in: rejected, Kivori never reads one.
 - Searching when the app starts: rejected, people without this device would see new activity.
