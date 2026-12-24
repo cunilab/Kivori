@@ -75,26 +75,17 @@ impl Tool for Codex {
         None
     }
 
-    fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
-        let mut command = context.command("CODEX_HOME", &CREDENTIALS);
-        command.arg("app-server");
-        let mut run = Run::start(command, context.home, context.timeout)?;
-        request(
-            &mut run,
-            1,
-            "initialize",
-            json!({"clientInfo": {
-                "name": "kivori",
-                "title": "Kivori",
-                "version": env!("CARGO_PKG_VERSION"),
-            }}),
-        )?
-        .map_err(|_| UsageProblem::Failed)?;
-        run.send(&json!({"method": "initialized"}).to_string())?;
+    fn signed_in(&self, context: &ReadContext<'_>) -> Option<bool> {
+        let (_run, account) = start(context).ok()?;
+        match account.get("account")? {
+            // No account, also where Codex says that it needs none.
+            Value::Null => Some(false),
+            found => found["type"].is_string().then_some(true),
+        }
+    }
 
-        // Only the kind of sign-in is read from the answer; it also names the person.
-        let account = request(&mut run, 2, "account/read", json!({"refreshToken": false}))?
-            .map_err(|_| UsageProblem::Failed)?;
+    fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
+        let (mut run, account) = start(context)?;
         sign_in(&account)?;
 
         match request(&mut run, 3, "account/rateLimits/read", Value::Null)? {
@@ -105,6 +96,29 @@ impl Tool for Codex {
             Err(_) => Err(UsageProblem::Failed),
         }
     }
+}
+
+/// Starts the app server and asks which sign-in the folder has. Only the kind of sign-in is read
+/// from the answer; it also names the person.
+fn start(context: &ReadContext<'_>) -> Result<(Run, Value), UsageProblem> {
+    let mut command = context.command("CODEX_HOME", &CREDENTIALS);
+    command.arg("app-server");
+    let mut run = Run::start(command, context.home, context.timeout)?;
+    request(
+        &mut run,
+        1,
+        "initialize",
+        json!({"clientInfo": {
+            "name": "kivori",
+            "title": "Kivori",
+            "version": env!("CARGO_PKG_VERSION"),
+        }}),
+    )?
+    .map_err(|_| UsageProblem::Failed)?;
+    run.send(&json!({"method": "initialized"}).to_string())?;
+    let account = request(&mut run, 2, "account/read", json!({"refreshToken": false}))?
+        .map_err(|_| UsageProblem::Failed)?;
+    Ok((run, account))
 }
 
 /// Sends one request and waits for its answer: `Err` holds the tool's error message.

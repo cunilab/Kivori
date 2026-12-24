@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Bot, CircleDot } from 'lucide-react';
 import { toast } from 'sonner';
@@ -41,23 +41,29 @@ const search = (again: boolean): void => {
 
 /** How the search for signed-in tools stands, and "Look again". */
 function Search({ snapshot }: { snapshot: AiSnapshotDto }): ReactElement {
-  const { state, unchecked, full } = snapshot.search;
+  const { state, unchecked, costly, full } = snapshot.search;
   const done = state === 'done';
+  const unclear = [
+    { folders: unchecked, why: t.search.unchecked },
+    { folders: costly, why: t.search.costly },
+  ].filter((group) => group.folders.length);
   return (
     <div className="space-y-2 text-sm text-muted-foreground">
       <div role="status" className="space-y-1">
         {done ? null : <p>{t.search.looking}</p>}
-        {done && !snapshot.accounts.length && !unchecked.length ? <p>{t.search.none}</p> : null}
-        {done && unchecked.length ? (
-          <>
-            <p className="text-warning">{t.search.unchecked}</p>
-            <ul className="list-disc pl-5 wrap-anywhere">
-              {unchecked.map((folder) => (
-                <li key={folder}>{folder}</li>
-              ))}
-            </ul>
-          </>
-        ) : null}
+        {done && !snapshot.accounts.length && !unclear.length ? <p>{t.search.none}</p> : null}
+        {done
+          ? unclear.map(({ folders, why }) => (
+              <Fragment key={why}>
+                <p className="text-warning">{why}</p>
+                <ul className="list-disc pl-5 wrap-anywhere">
+                  {folders.map((folder) => (
+                    <li key={folder}>{folder}</li>
+                  ))}
+                </ul>
+              </Fragment>
+            ))
+          : null}
         {done && full ? (
           <p className="text-warning">{format(t.search.full, { max: AI_ACCOUNTS_MAX })}</p>
         ) : null}

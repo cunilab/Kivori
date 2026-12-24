@@ -40,7 +40,7 @@ const violations = async (container: Element): Promise<unknown[]> =>
 
 const byHand = async (user: ReturnType<typeof userEvent.setup>): Promise<void> =>
   user.click(await screen.findByRole('button', { name: 'Add by hand' }));
-const DONE: AiSearchDto = { state: 'done', unchecked: [], full: false };
+const DONE: AiSearchDto = { state: 'done', unchecked: [], costly: [], full: false };
 
 beforeEach(() => {
   mockResetAi();
@@ -79,6 +79,19 @@ describe('AI accounts', () => {
       within(question).getByRole('switch', { name: /Tell me when an agent needs me/ }),
     ).not.toBeChecked();
     expect(installAiHooks).not.toHaveBeenCalled();
+  });
+
+  it('says which folders it will not try again because of a possible charge', async () => {
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [],
+      sessions: [],
+      search: { ...DONE, costly: ['C:\\ai\\claude-paid'] },
+    });
+    open();
+    render(<AiPage />);
+    expect(await screen.findByText('C:\\ai\\claude-paid')).toBeVisible();
+    expect(screen.getByText(/will not try again by itself/)).toBeVisible();
+    expect(screen.queryByText(/found no signed-in/)).not.toBeInTheDocument();
   });
 
   it('turns alerts on for every found account with one yes, after showing the lines', async () => {

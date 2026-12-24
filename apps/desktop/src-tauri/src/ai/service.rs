@@ -14,7 +14,7 @@ use super::discovery::{self, Around, Candidate};
 use super::hooks::{self, HookError, Target};
 use super::model::{Account, HookState, Provider, SessionState, UsageProblem, UsageWindow};
 use super::process::find_program;
-use super::providers::{self, tool, ReadContext, Version};
+use super::providers::{self, tool, ReadContext, Tool, Version};
 use super::receiver::Receiver;
 use super::sessions::{AgentEvent, Sessions};
 use super::store::{default_folder, identity, AccountError, AccountStore};
@@ -50,6 +50,9 @@ pub type Reader =
 /// Told about every new snapshot.
 pub type Notify = dyn Fn(&Snapshot) + Send + Sync;
 
+/// Asks a tool whether it confirms a sign-in in a folder; `None` = no clear answer. Replaced in tests.
+pub type SignIn = dyn Fn(Provider, Option<&Path>) -> Option<bool> + Send + Sync;
+
 /// Asks an installed tool for its version. Replaced in tests.
 pub type VersionReader = dyn Fn(Provider) -> Option<Version> + Send + Sync;
 /// Tells the time. Replaced in tests.
@@ -84,6 +87,9 @@ pub struct SearchDto {
     pub state: SearchState,
     /// Folders for which the last search got no clear answer about a sign-in.
     pub unchecked: Vec<String>,
+    /// Folders without a confirmed sign-in where asking may have cost something. No search asks
+    /// about them again.
+    pub costly: Vec<String>,
     /// The list was full, so the last search did not ask about every folder.
     pub full: bool,
 }
@@ -285,6 +291,7 @@ struct Shared {
     state: Mutex<State>,
     places: Places,
     reader: Box<Reader>,
+    sign_in: Box<SignIn>,
     version: Box<VersionReader>,
     notify: Box<Notify>,
     /// Held while a snapshot is taken and sent, so that an older one never arrives last.
@@ -304,12 +311,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Reads through the installed tool.
-fn read_with_tool(
+/// Asks the installed tool about one folder.
+fn with_tool<T>(
     places: &Places,
     provider: Provider,
     folder: Option<&Path>,
-) -> Result<Vec<UsageWindow>, UsageProblem> {
+    ask: impl FnOnce(&dyn Tool, &ReadContext<'_>) -> T,
+) -> Result<T, UsageProblem> {
     let tool = tool(provider);
     let program = find_program(tool.program(), &places.home).ok_or(UsageProblem::NotInstalled)?;
     let work_dir = places
@@ -318,13 +326,35 @@ fn read_with_tool(
         .ok_or(UsageProblem::Failed)?
         .join(WORK_DIR);
     std::fs::create_dir_all(&work_dir).map_err(|_| UsageProblem::Failed)?;
-    tool.read_usage(&ReadContext {
-        program: &program,
-        home: &places.home,
-        folder,
-        work_dir: &work_dir,
-        timeout: READ_TIMEOUT,
+    Ok(ask(
+        tool,
+        &ReadContext {
+            program: &program,
+            home: &places.home,
+            folder,
+            work_dir: &work_dir,
+            timeout: READ_TIMEOUT,
+        },
+    ))
+}
+
+/// Reads through the installed tool.
+fn read_with_tool(
+    places: &Places,
+    provider: Provider,
+    folder: Option<&Path>,
+) -> Result<Vec<UsageWindow>, UsageProblem> {
+    with_tool(places, provider, folder, |tool, context| {
+        tool.read_usage(context)
+    })?
+}
+
+fn sign_in_with_tool(places: &Places, provider: Provider, folder: Option<&Path>) -> Option<bool> {
+    with_tool(places, provider, folder, |tool, context| {
+        tool.signed_in(context)
     })
+    .ok()
+    .flatten()
 }
 
 /// Whether an account may be forgotten after trying to take its lines out.
@@ -354,6 +384,7 @@ impl AiService {
     pub fn new(
         places: Places,
         reader: Box<Reader>,
+        sign_in: Box<SignIn>,
         version: Box<VersionReader>,
         notify: Box<Notify>,
         clock: Box<Clock>,
@@ -377,6 +408,7 @@ impl AiService {
                 }),
                 places,
                 reader,
+                sign_in,
                 version,
                 notify,
                 publishing: Mutex::new(()),
@@ -397,7 +429,18 @@ impl AiService {
         let version = Box::new(move |provider| {
             providers::version(&find_program(tool(provider).program(), &home)?, &home)
         });
-        let service = Self::new(places, reader, version, notify, Box::new(Now::read));
+        let tools = places.clone();
+        let sign_in = Box::new(move |provider, folder: Option<&Path>| {
+            sign_in_with_tool(&tools, provider, folder)
+        });
+        let service = Self::new(
+            places,
+            reader,
+            sign_in,
+            version,
+            notify,
+            Box::new(Now::read),
+        );
         service.listen();
         let timer = service.clone();
         let spawned = std::thread::Builder::new()
@@ -509,6 +552,7 @@ impl AiService {
                 SearchState::Never
             },
             unchecked: state.search.unchecked.iter().map(|at| text(at)).collect(),
+            costly: state.store.costly().iter().map(|at| text(at)).collect(),
             full: state.search.full,
         };
         Snapshot {
@@ -608,7 +652,17 @@ impl AiService {
                     .filter_map(|candidate| {
                         let (key, started) = self.reserve(candidate)?;
                         let one = scope.spawn(move || {
-                            (self.shared.reader)(candidate.provider, candidate.folder.as_deref())
+                            let folder = candidate.folder.as_deref();
+                            let answer = (self.shared.reader)(candidate.provider, folder);
+                            // Neither of these says by itself that there is a sign-in.
+                            let unproven = matches!(
+                                answer,
+                                Err(UsageProblem::NoLimits | UsageProblem::CostReported)
+                            );
+                            let signed_in = unproven
+                                .then(|| (self.shared.sign_in)(candidate.provider, folder))
+                                .flatten();
+                            (answer, signed_in)
                         });
                         Some((candidate, key, started, one))
                     })
@@ -616,13 +670,13 @@ impl AiService {
                 asking
                     .into_iter()
                     .map(|(candidate, key, started, one)| {
-                        let answer = one.join().unwrap_or(Err(UsageProblem::Failed));
-                        (candidate, key, started, answer)
+                        let failed = (Err(UsageProblem::Failed), None);
+                        (candidate, key, started, one.join().unwrap_or(failed))
                     })
                     .collect()
             });
-            for (candidate, key, started, answer) in answers {
-                self.take(candidate, &key, started, answer);
+            for (candidate, key, started, (answer, signed_in)) in answers {
+                self.take(candidate, &key, started, answer, signed_in);
             }
             self.publish();
         }
@@ -657,50 +711,61 @@ impl AiService {
         key: &Key,
         started: u64,
         answer: Result<Vec<UsageWindow>, UsageProblem>,
+        signed_in: Option<bool>,
     ) {
         let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
-        {
-            let mut state = lock(&self.shared.state);
-            let waiting = state
-                .reading
-                .remove(key)
-                .map_or_else(Vec::new, |r| r.accounts);
-            // Added by hand while it was being asked about: this answer is that account's first read.
-            if !waiting.is_empty() {
-                for id in waiting {
-                    state.apply(&id, answer.clone());
-                }
-                return;
-            }
-        }
-        let (windows, problem) = match answer {
-            Ok(windows) => (windows, None),
-            // A sign-in without plan limits, or one that asking may have cost something.
-            Err(problem @ (UsageProblem::NoLimits | UsageProblem::CostReported)) => {
-                (Vec::new(), Some(problem))
-            }
-            // Not a sign-in, or no tool to ask.
-            Err(UsageProblem::SignedOut | UsageProblem::NotInstalled) => return,
-            Err(_) => {
-                let folder = self.folder_of(candidate);
-                lock(&self.shared.state).search.unchecked.push(folder);
-                return;
-            }
-        };
         let mut state = lock(&self.shared.state);
+        let waiting = state
+            .reading
+            .remove(key)
+            .map_or_else(Vec::new, |r| r.accounts);
+        // Added by hand while it was being asked about: this answer is that account's first read.
+        if !waiting.is_empty() {
+            for id in waiting {
+                state.apply(&id, answer.clone());
+            }
+            return;
+        }
         // The person may have removed it while it was being asked about.
         if !state.store.is_new(provider, folder) {
             return;
         }
+        let billed = answer == Err(UsageProblem::CostReported);
+        // Asked again only by the person's hand, whether or not this can be saved now.
+        let remember_cost = |state: &mut State| {
+            if billed && state.store.set_costly(provider, folder).is_err() {
+                tracing::warn!("a possible charge could not be saved yet");
+            }
+        };
+        let (windows, problem) = match answer {
+            Ok(windows) => (windows, None),
+            // A sign-in without plan limits, or one that asking may have cost something.
+            Err(problem @ (UsageProblem::NoLimits | UsageProblem::CostReported))
+                if signed_in == Some(true) =>
+            {
+                (Vec::new(), Some(problem))
+            }
+            // A cost warning proves no sign-in.
+            Err(UsageProblem::CostReported) => return remember_cost(&mut state),
+            // Not a sign-in, or no tool to ask.
+            Err(UsageProblem::SignedOut | UsageProblem::NotInstalled) => return,
+            Err(UsageProblem::NoLimits) if signed_in == Some(false) => return,
+            Err(_) => {
+                state.search.unchecked.push(self.folder_of(candidate));
+                return;
+            }
+        };
         if state.store.full() {
             state.search.full = true;
-            return;
+            return remember_cost(&mut state);
         }
-        let billed = problem == Some(UsageProblem::CostReported);
         let Ok(account) = state.store.add_found(provider, folder, billed) else {
             tracing::warn!("a found account could not be saved");
-            state.search.unchecked.push(self.folder_of(candidate));
-            return;
+            // With a possible charge it is listed as costly instead.
+            if !billed {
+                state.search.unchecked.push(self.folder_of(candidate));
+            }
+            return remember_cost(&mut state);
         };
         let usage = Usage {
             read_at: problem.is_none().then_some(started),
@@ -1131,6 +1196,7 @@ mod tests {
                 ..places(root.path())
             },
             reader,
+            Box::new(|_, _| Some(true)),
             Box::new(move |_| {
                 asks.fetch_add(1, Ordering::SeqCst);
                 let _held = lock(&gate);
@@ -2099,6 +2165,16 @@ mod tests {
         around: Around,
         answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
     ) -> Computer {
+        computer_told(root, around, answer, Some(true))
+    }
+
+    /// `signed_in`: what every tool says when asked whether a folder is signed in.
+    fn computer_told(
+        root: &Path,
+        around: Around,
+        answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
+        signed_in: Option<bool>,
+    ) -> Computer {
         let asked = Asked::default();
         let noted = Arc::clone(&asked);
         let time = Arc::new(Mutex::new(Now {
@@ -2115,6 +2191,7 @@ mod tests {
                 lock(&noted).push((provider, folder.map(Path::to_path_buf)));
                 answer(provider, folder)
             }),
+            Box::new(move |_, _| signed_in),
             Box::new(|_| None),
             Box::new(|_| {}),
             Box::new(move || *lock(&clock)),
@@ -2286,6 +2363,134 @@ mod tests {
         computer.service.tick();
         computer.search(true);
         assert!(computer.asked().iter().all(|(p, _)| *p == Provider::Codex));
+    }
+
+    #[test]
+    fn a_cost_warning_alone_adds_no_account_and_the_folder_is_never_asked_again() {
+        for said in [Some(false), None] {
+            let root = tempfile::tempdir().unwrap();
+            let normal = root.path().join("home/.claude");
+            make(&[&normal]);
+            let listed = [text(&default_folder(
+                Provider::Claude,
+                &root.path().join("home"),
+            ))];
+            let open = || {
+                computer_told(
+                    root.path(),
+                    Around::default(),
+                    |_, _| Err(UsageProblem::CostReported),
+                    said,
+                )
+            };
+            let first = open();
+            let snapshot = first.search(false);
+            assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+            assert_eq!(snapshot.search.costly, listed);
+            assert_eq!(first.asked().len(), 1);
+            first.search(true);
+            assert!(first.asked().is_empty(), "asked again");
+
+            let next = open();
+            assert_eq!(next.search(false).search.costly, listed);
+            next.search(true);
+            assert!(next.asked().is_empty(), "asked again after a restart");
+
+            // Adding it by hand is the person's choice to have it read.
+            let added = next
+                .service
+                .add(&NewAccount {
+                    provider: Provider::Claude,
+                    name: "Mine".into(),
+                    folder: None,
+                })
+                .unwrap();
+            assert_eq!(names(&added), ["Mine"]);
+            assert!(added.search.costly.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_cost_warning_is_remembered_when_the_found_account_cannot_be_saved() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        // A folder in the place of the file Kivori writes first: every save fails.
+        let blocked = root.path().join("data").join("ai-accounts.json.tmp");
+        make(&[&blocked]);
+        let open = || {
+            computer(root.path(), Around::default(), |_, _| {
+                Err(UsageProblem::CostReported)
+            })
+        };
+        let first = open();
+        let snapshot = first.search(false);
+        assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+        assert_eq!(snapshot.search.costly.len(), 1);
+        assert_eq!(first.asked().len(), 1);
+        first.search(true);
+        assert!(first.asked().is_empty(), "asked again");
+
+        std::fs::remove_dir(&blocked).unwrap();
+        first.service.tick();
+        let next = open();
+        next.search(false);
+        next.search(true);
+        assert!(next.asked().is_empty(), "asked again after a restart");
+    }
+
+    #[test]
+    fn no_plan_limits_without_a_confirmed_sign_in_adds_nothing_and_may_be_asked_again() {
+        let root = tempfile::tempdir().unwrap();
+        let a = profile(root.path(), "a");
+        make(&[&root.path().join("home/.claude"), &a]);
+        let computer = computer_told(
+            root.path(),
+            with_apps(root.path()),
+            |_, _| Err(UsageProblem::NoLimits),
+            None,
+        );
+        // A saved account is none of this rule's business.
+        let saved = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Mine"]);
+        assert_eq!(snapshot.accounts[0].id, saved.accounts[0].id);
+        assert_eq!(snapshot.search.unchecked, [text(&a)]);
+        assert!(snapshot.search.costly.is_empty());
+        computer.asked();
+        computer.search(true);
+        assert_eq!(computer.asked(), [(Provider::Claude, Some(a))]);
+    }
+
+    #[test]
+    fn a_folder_where_the_tool_says_there_is_no_sign_in_is_not_shown() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.codex")]);
+        // Codex with a local model: no account, and it says none is needed.
+        let computer = computer_told(
+            root.path(),
+            Around::default(),
+            |_, _| Err(UsageProblem::NoLimits),
+            Some(false),
+        );
+        let snapshot = computer.search(false);
+        assert!(snapshot.accounts.is_empty());
+        assert!(snapshot.search.unchecked.is_empty() && snapshot.search.costly.is_empty());
+        let by_hand = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Codex,
+                name: "Local".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert_eq!(names(&by_hand), ["Local"]);
     }
 
     #[test]

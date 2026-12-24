@@ -51,11 +51,16 @@ struct File {
     searched: bool,
     /// The folders of removed accounts. A search does not add them again.
     #[serde(default)]
-    removed: Vec<Removed>,
+    removed: Vec<Saved>,
+    /// Folders without an account where asking may have cost something. A search does not ask about
+    /// them again.
+    #[serde(default)]
+    costly: Vec<Saved>,
 }
 
+/// A folder of one tool, as saved.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Removed {
+struct Saved {
     provider: Provider,
     /// `None` = the tool's own default folder.
     folder: Option<PathBuf>,
@@ -69,7 +74,7 @@ pub struct AccountStore {
     home: PathBuf,
     /// What is saved.
     file: File,
-    /// A pause of usage reading that is kept here but could not be saved yet.
+    /// A pause or a possible charge that is kept here but could not be saved yet.
     unsaved: bool,
 }
 
@@ -147,6 +152,7 @@ impl AccountStore {
             Some(file) => {
                 store.file.searched = file.searched;
                 store.file.removed = file.removed;
+                store.file.costly = file.costly;
                 for account in file.accounts.into_iter().take(MAX_ACCOUNTS) {
                     let sound = valid_id(&account.id)
                         && clean_name(&account.name).is_ok()
@@ -194,9 +200,10 @@ impl AccountStore {
         }
     }
 
-    fn is_removed(&self, provider: Provider, removed: &Removed, wanted: &str) -> bool {
-        removed.provider == provider
-            && self.folder_identity(provider, removed.folder.as_deref()) == wanted
+    /// Whether `saved` is this tool's folder with the identity `wanted`.
+    fn is_same(&self, provider: Provider, saved: &Saved, wanted: &str) -> bool {
+        saved.provider == provider
+            && self.folder_identity(provider, saved.folder.as_deref()) == wanted
     }
 
     /// The account of this tool that uses this folder.
@@ -209,7 +216,8 @@ impl AccountStore {
         })
     }
 
-    /// Whether a search may add this folder: it is no account yet and was never removed.
+    /// Whether a search may ask about this folder: it is no account yet, was never removed, and
+    /// asking about it never may have cost something.
     #[must_use]
     pub fn is_new(&self, provider: Provider, folder: Option<&Path>) -> bool {
         let wanted = self.folder_identity(provider, folder);
@@ -218,7 +226,39 @@ impl AccountStore {
                 .file
                 .removed
                 .iter()
-                .any(|removed| self.is_removed(provider, removed, &wanted))
+                .chain(&self.file.costly)
+                .any(|saved| self.is_same(provider, saved, &wanted))
+    }
+
+    /// The folders without an account where asking may have cost something.
+    #[must_use]
+    pub fn costly(&self) -> Vec<PathBuf> {
+        self.file
+            .costly
+            .iter()
+            .map(|saved| {
+                let folder = saved.folder.clone();
+                folder.unwrap_or_else(|| default_folder(saved.provider, &self.home))
+            })
+            .collect()
+    }
+
+    /// Remembers that asking about a folder that is no account may have cost something. Kept at once,
+    /// saved or not, like a pause. See [`Self::retry_save`].
+    pub fn set_costly(
+        &mut self,
+        provider: Provider,
+        folder: Option<&Path>,
+    ) -> Result<(), AccountError> {
+        let mut next = self.file.clone();
+        next.costly.push(Saved {
+            provider,
+            folder: folder.map(Path::to_path_buf),
+        });
+        self.file.clone_from(&next);
+        let saved = self.save(next);
+        self.unsaved |= saved.is_err();
+        saved
     }
 
     /// Whether no other account fits.
@@ -290,7 +330,9 @@ impl AccountStore {
         let mut next = self.file.clone();
         // Added again: a later removal is what counts then.
         next.removed
-            .retain(|removed| !self.is_removed(account.provider, removed, &wanted));
+            .retain(|saved| !self.is_same(account.provider, saved, &wanted));
+        next.costly
+            .retain(|saved| !self.is_same(account.provider, saved, &wanted));
         next.accounts.push(account.clone());
         self.save(next)?;
         Ok(account)
@@ -374,8 +416,8 @@ impl AccountStore {
         saved
     }
 
-    /// Saves a pause that could not be saved before, if there is one. Until then, a restart forgets
-    /// it and allows one more read.
+    /// Saves a pause or a possible charge that could not be saved before, if there is one. Until
+    /// then, a restart forgets it and allows one more read.
     pub fn retry_save(&mut self) {
         if self.unsaved {
             // A failure is tried again at the next call.
@@ -386,7 +428,7 @@ impl AccountStore {
     /// Forgets an account and remembers its folder, so that no search brings it back.
     pub fn remove(&mut self, id: &str) -> Result<(), AccountError> {
         let account = self.get(id).ok_or(AccountError::Unknown)?;
-        let gone = Removed {
+        let gone = Saved {
             provider: account.provider,
             folder: account.folder.clone(),
         };

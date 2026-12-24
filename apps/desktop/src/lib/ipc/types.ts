@@ -975,6 +975,8 @@ export interface AiSearchDto {
   state: AiSearchState;
   /** Folders for which the last search got no clear answer. */
   unchecked: string[];
+  /** Folders a search does not ask about again, because asking may have cost something. */
+  costly: string[];
   /** The list was full, so the last search did not ask about every folder. */
   full: boolean;
 }

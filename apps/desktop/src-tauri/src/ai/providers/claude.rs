@@ -181,6 +181,10 @@ impl Tool for Claude {
         input.agent_id.as_deref()
     }
 
+    fn signed_in(&self, context: &ReadContext<'_>) -> Option<bool> {
+        signed_out(context, context.timeout).map(|signed_out| !signed_out)
+    }
+
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
         let settings = ReadSettings::write(context.work_dir).map_err(|_| UsageProblem::Failed)?;
         let mut command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);

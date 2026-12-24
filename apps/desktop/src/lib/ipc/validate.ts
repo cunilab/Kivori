@@ -845,6 +845,9 @@ function aiSearch(raw: unknown): AiSearchDto {
     unchecked: list('unchecked folders', r.unchecked).map((folder) =>
       text('unchecked folder', folder, MAX_AI_PATH),
     ),
+    costly: list('costly folders', r.costly).map((folder) =>
+      text('costly folder', folder, MAX_AI_PATH),
+    ),
     full: bool('full list', r.full),
   };
 }

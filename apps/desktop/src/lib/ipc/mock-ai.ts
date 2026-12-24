@@ -84,7 +84,7 @@ function account(
   };
 }
 
-const SEARCHED: AiSearchDto = { state: 'done', unchecked: [], full: false };
+const SEARCHED: AiSearchDto = { state: 'done', unchecked: [], costly: [], full: false };
 
 function sample(now: number): AiSnapshotDto {
   const alerts = (value: AiAccountDto): AiAccountDto => ({

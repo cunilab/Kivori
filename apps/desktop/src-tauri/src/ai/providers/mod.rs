@@ -116,6 +116,9 @@ pub trait Tool: Sync {
     /// The subagent the event is about, if the tool documents that it says so.
     fn agent<'a>(&self, input: &'a HookInput) -> Option<&'a str>;
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem>;
+    /// Whether the tool itself says the folder is signed in; `None` = no clear answer. For a read
+    /// that does not say so by itself.
+    fn signed_in(&self, context: &ReadContext<'_>) -> Option<bool>;
 }
 
 #[must_use]
@@ -514,6 +517,74 @@ mod tests {
             timeout: Duration::from_secs(10),
         });
         assert_eq!(result, Err(UsageProblem::NoLimits));
+    }
+
+    fn signed_in(provider: Provider, program: &Path, dir: &Path) -> Option<bool> {
+        tool(provider).signed_in(&ReadContext {
+            program,
+            home: dir,
+            folder: Some(dir),
+            work_dir: dir,
+            timeout: Duration::from_secs(20),
+        })
+    }
+
+    #[test]
+    fn claude_confirms_a_sign_in_only_with_its_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let program = fake_claude(root);
+        for (status, said) in [
+            ("{\"loggedIn\": true}\n", Some(true)),
+            ("{\"loggedIn\": false}\n", Some(false)),
+            ("Not logged in\n", None),
+        ] {
+            std::fs::write(root.join("auth.json"), status).unwrap();
+            assert_eq!(
+                signed_in(Provider::Claude, &program, root),
+                said,
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn codex_confirms_a_sign_in_only_with_an_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let program = fake(
+            root,
+            "@echo off\ncd /d \"%~dp0\"\ntype replies.jsonl\nfindstr \"^\" > stdin.txt\n",
+            "cat replies.jsonl\ncat > stdin.txt\n",
+        );
+        for (account, said) in [
+            (
+                r#""result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}"#,
+                Some(true),
+            ),
+            (
+                r#""result":{"account":{"type":"apiKey"},"requiresOpenaiAuth":true}"#,
+                Some(true),
+            ),
+            (
+                r#""result":{"account":null,"requiresOpenaiAuth":false}"#,
+                Some(false),
+            ),
+            (
+                r#""result":{"account":null,"requiresOpenaiAuth":true}"#,
+                Some(false),
+            ),
+            (r#""result":{"requiresOpenaiAuth":false}"#, None),
+            (r#""error":{"code":-32600,"message":"no"}"#, None),
+        ] {
+            let replies = format!("{}\n{{\"id\":2,{account}}}\n", r#"{"id":1,"result":{}}"#);
+            std::fs::write(root.join("replies.jsonl"), replies).unwrap();
+            assert_eq!(
+                signed_in(Provider::Codex, &program, root),
+                said,
+                "{account}"
+            );
+        }
     }
 
     #[test]

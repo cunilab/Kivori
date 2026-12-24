@@ -102,6 +102,8 @@ export const strings = {
       looking: 'Looking for Claude Code and Codex…',
       none: 'Kivori found no signed-in Claude Code or Codex on this computer.',
       unchecked: 'Kivori could not check these folders. Look again later.',
+      costly:
+        'Kivori could not check these folders and will not try again by itself, as it may cost money.',
       full: 'Kivori can hold {max} accounts. Remove one, then look again.',
       again: 'Look again',
       byHand: 'Add by hand',
