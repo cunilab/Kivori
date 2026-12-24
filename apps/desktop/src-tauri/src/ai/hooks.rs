@@ -8,6 +8,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{json, Map, Value};
 
@@ -435,23 +436,13 @@ fn write(file: &Path, loaded: &Loaded, document: &Value) -> Result<(), HookError
     if original.is_some_and(|old| old.starts_with(BOM)) {
         bytes.splice(0..0, BOM.iter().copied());
     }
-    let tmp = {
-        let name = loaded
-            .path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
-        loaded.path.with_file_name(format!("{name}.kivori-new"))
+    let tmp = stage(&loaded.path, &bytes).map_err(|_| HookError::Failed)?;
+    // Writing the new file took a while. Another program may have saved its own meanwhile.
+    let result = if unchanged(file, loaded) {
+        put(loaded, &tmp)
+    } else {
+        Err(HookError::SettingsChanged)
     };
-    let result = stage(&tmp, &bytes)
-        .map_err(|_| HookError::Failed)
-        .and_then(|()| {
-            // Writing the new file took a while. Another program may have saved its own meanwhile.
-            if !unchanged(file, loaded) {
-                return Err(HookError::SettingsChanged);
-            }
-            put(loaded, &tmp)
-        });
     // Already gone after a success.
     let _ = fs::remove_file(&tmp);
     result
@@ -469,14 +460,31 @@ fn create_private(path: &Path) -> io::Result<fs::File> {
     options.open(path)
 }
 
-fn stage(tmp: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = tmp.parent() {
+/// Writes `bytes` to a new file beside `path`, under a name nothing else has, and returns that
+/// name. The caller alone removes the file again.
+fn stage(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    static STAGED: AtomicU64 = AtomicU64::new(0);
+    if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let _ = fs::remove_file(tmp);
-    let mut file = create_private(tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let (tmp, mut file) = loop {
+        let n = STAGED.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_file_name(format!("{name}.kivori-new-{}-{n}", std::process::id()));
+        match create_private(&tmp) {
+            Ok(file) => break (tmp, file),
+            // Somebody else's, perhaps left by an earlier run.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    };
+    match file.write_all(bytes).and_then(|()| file.sync_all()) {
+        Ok(()) => Ok(tmp),
+        Err(error) => {
+            let _ = fs::remove_file(&tmp);
+            Err(error)
+        }
+    }
 }
 
 /// Whether the file is still the one that was read: the same path behind its links, the same bytes.
@@ -517,14 +525,25 @@ fn place_new(source: &Path, target: &Path) -> io::Result<()> {
 
 /// Copies `source` into a file that this call creates, with the same access rights.
 fn copy_new(source: &Path, target: &Path) -> io::Result<()> {
+    copy_new_by(source, target, |file, bytes| file.write_all(bytes))
+}
+
+fn copy_new_by(
+    source: &Path,
+    target: &Path,
+    write: impl FnOnce(&mut fs::File, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     let bytes = fs::read(source)?;
     let permissions = fs::metadata(source)?.permissions();
     let mut file = create_private(target)?;
-    file.write_all(&bytes)
+    write(&mut file, &bytes)
         .and_then(|()| file.set_permissions(permissions))
         .and_then(|()| file.sync_all())
         .inspect_err(|_| {
-            let _ = fs::remove_file(target);
+            // Another program may have saved its own file here meanwhile: that one stays.
+            if fs::read(target).is_ok_and(|found| bytes.starts_with(&found)) {
+                let _ = fs::remove_file(target);
+            }
         })
 }
 
@@ -1045,6 +1064,42 @@ mod tests {
         fs::write(&source, "ours").unwrap();
         assert_eq!(put(&loaded, &source), Err(HookError::SettingsChanged));
         assert_eq!(fs::read_to_string(&target.file).unwrap(), "theirs");
+    }
+
+    #[test]
+    fn a_staged_file_is_new_and_a_file_of_another_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        let theirs = dir.path().join("settings.json.kivori-new");
+        fs::write(&theirs, "theirs").unwrap();
+        add_lines(&target);
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "none is left");
+
+        let one = stage(&target.file, b"one").unwrap();
+        let two = stage(&target.file, b"two").unwrap();
+        assert_ne!(one, two);
+        assert_eq!(fs::read(one).unwrap(), b"one");
+    }
+
+    #[test]
+    fn a_copy_that_fails_removes_only_what_it_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, target) = (dir.path().join("source"), dir.path().join("target"));
+        fs::write(&source, "ours").unwrap();
+        let halfway = |file: &mut fs::File, bytes: &[u8]| {
+            file.write_all(&bytes[..2])?;
+            Err(io::Error::other("injected"))
+        };
+        assert!(copy_new_by(&source, &target, halfway).is_err());
+        assert!(!target.exists());
+        // Another program saved its own file there before the copy failed.
+        let replaced = |_: &mut fs::File, _: &[u8]| {
+            fs::write(&target, "theirs")?;
+            Err(io::Error::other("injected"))
+        };
+        assert!(copy_new_by(&source, &target, replaced).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "theirs");
     }
 
     #[test]
