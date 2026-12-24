@@ -12,6 +12,20 @@
     "switchView",
     "macro"
   ],
+  "aiHookStates": ["notInstalled", "installed", "outdated", "unreadable"],
+  "aiNameMax": 16,
+  "aiProviders": ["claude", "codex"],
+  "aiSessionStates": ["idle", "working", "needsYou", "finished", "failed"],
+  "aiUsageProblems": [
+    "notInstalled",
+    "signedOut",
+    "timeout",
+    "badFormat",
+    "noLimits",
+    "costReported",
+    "failed"
+  ],
+  "aiWindowKinds": ["fiveHour", "weekly", "scoped", "other"],
   "capabilityNames": [
     "mascotInteraction",
     "physicalInputV1",

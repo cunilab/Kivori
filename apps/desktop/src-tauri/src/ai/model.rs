@@ -117,4 +117,7 @@ pub struct Account {
     pub folder: Option<PathBuf>,
     pub usage_enabled: bool,
     pub alerts_enabled: bool,
+    /// A usage read was billed, so there is no other until the person turns reading on again.
+    #[serde(default)]
+    pub usage_billed: bool,
 }

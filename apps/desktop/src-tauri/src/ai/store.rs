@@ -180,6 +180,7 @@ impl AccountStore {
             folder,
             usage_enabled: true,
             alerts_enabled: false,
+            usage_billed: false,
         };
         let wanted = identity(&self.config_dir(&account));
         if self
@@ -220,6 +221,19 @@ impl AccountStore {
     pub fn set_alerts(&mut self, id: &str, enabled: bool) -> Result<(), AccountError> {
         let account = self.get(id).ok_or(AccountError::Unknown)?.clone();
         self.update(id, &account.name, account.usage_enabled, enabled)
+    }
+
+    pub fn set_billed(&mut self, id: &str, billed: bool) -> Result<(), AccountError> {
+        let mut next = self.accounts.clone();
+        let account = next
+            .iter_mut()
+            .find(|account| account.id == id)
+            .ok_or(AccountError::Unknown)?;
+        if account.usage_billed == billed {
+            return Ok(());
+        }
+        account.usage_billed = billed;
+        self.save(next)
     }
 
     pub fn remove(&mut self, id: &str) -> Result<(), AccountError> {

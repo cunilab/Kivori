@@ -9,9 +9,22 @@ pub mod model;
 pub mod process;
 pub mod providers;
 pub mod receiver;
+pub mod service;
 pub mod sessions;
 pub mod store;
 pub mod wire;
+
+/// The program hook lines run. Inside a Linux AppImage the running file moves on every start, so
+/// the AppImage itself is named.
+#[must_use]
+pub fn this_program() -> std::path::PathBuf {
+    if cfg!(target_os = "linux") {
+        if let Some(path) = std::env::var_os("APPIMAGE") {
+            return path.into();
+        }
+    }
+    std::env::current_exe().unwrap_or_default()
+}
 
 /// The time as Unix milliseconds.
 #[must_use]
