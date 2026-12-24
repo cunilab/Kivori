@@ -233,7 +233,8 @@ struct State {
 struct Search {
     running: bool,
     done: bool,
-    unchecked: Vec<PathBuf>,
+    /// Saved when the search is over.
+    unchecked: Vec<(Provider, Option<PathBuf>)>,
     full: bool,
 }
 
@@ -556,7 +557,7 @@ impl AiService {
             } else {
                 SearchState::Never
             },
-            unchecked: state.search.unchecked.iter().map(|at| text(at)).collect(),
+            unchecked: state.store.unchecked().iter().map(|at| text(at)).collect(),
             costly: state.store.costly().iter().map(|at| text(at)).collect(),
             full: state.search.full,
         };
@@ -608,8 +609,9 @@ impl AiService {
         self.ask(&copies);
         {
             let mut state = lock(&self.shared.state);
-            if state.store.set_searched().is_err() {
-                tracing::warn!("the first search could not be remembered");
+            let unchecked = std::mem::take(&mut state.search.unchecked);
+            if state.store.finish_search(unchecked).is_err() {
+                tracing::warn!("the search could not be remembered yet");
             }
             state.search.running = false;
             state.search.done = true;
@@ -756,7 +758,8 @@ impl AiService {
             Err(UsageProblem::SignedOut | UsageProblem::NotInstalled) => return,
             Err(UsageProblem::NoLimits) if signed_in == Some(false) => return,
             Err(_) => {
-                state.search.unchecked.push(self.folder_of(candidate));
+                let unclear = (provider, candidate.folder.clone());
+                state.search.unchecked.push(unclear);
                 return;
             }
         };
@@ -768,7 +771,8 @@ impl AiService {
             tracing::warn!("a found account could not be saved");
             // With a possible charge it is listed as costly instead.
             if !billed {
-                state.search.unchecked.push(self.folder_of(candidate));
+                let unclear = (provider, candidate.folder.clone());
+                state.search.unchecked.push(unclear);
             }
             return remember_cost(&mut state);
         };
@@ -2517,6 +2521,35 @@ mod tests {
             })
             .unwrap();
         assert_eq!(names(&by_hand), ["Local"]);
+    }
+
+    #[test]
+    fn folders_that_could_not_be_checked_are_still_listed_after_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let open = || {
+            computer(root.path(), Around::default(), |_, _| {
+                Err(UsageProblem::Timeout)
+            })
+        };
+        let listed = open().search(false).search.unchecked;
+        assert_eq!(listed.len(), 1);
+
+        let next = open();
+        let snapshot = next.search(false);
+        assert_eq!(snapshot.search.state, SearchState::Done);
+        assert_eq!(snapshot.search.unchecked, listed);
+        assert!(next.asked().is_empty(), "the search repeats by itself");
+        // Added by hand, it is no longer on the list.
+        let added = next
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert!(added.search.unchecked.is_empty());
     }
 
     #[test]

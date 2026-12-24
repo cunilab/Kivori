@@ -56,6 +56,9 @@ struct File {
     /// them again.
     #[serde(default)]
     costly: Vec<Saved>,
+    /// Folders for which the last search got no clear answer about a sign-in.
+    #[serde(default)]
+    unchecked: Vec<Saved>,
 }
 
 /// A folder of one tool, as saved.
@@ -153,6 +156,7 @@ impl AccountStore {
                 store.file.searched = file.searched;
                 store.file.removed = file.removed;
                 store.file.costly = file.costly;
+                store.file.unchecked = file.unchecked;
                 for account in file.accounts.into_iter().take(MAX_ACCOUNTS) {
                     let sound = valid_id(&account.id)
                         && clean_name(&account.name).is_ok()
@@ -233,8 +237,17 @@ impl AccountStore {
     /// The folders without an account where asking may have cost something.
     #[must_use]
     pub fn costly(&self) -> Vec<PathBuf> {
-        self.file
-            .costly
+        self.paths(&self.file.costly)
+    }
+
+    /// The folders for which the last search got no clear answer about a sign-in.
+    #[must_use]
+    pub fn unchecked(&self) -> Vec<PathBuf> {
+        self.paths(&self.file.unchecked)
+    }
+
+    fn paths(&self, saved: &[Saved]) -> Vec<PathBuf> {
+        saved
             .iter()
             .map(|saved| {
                 let folder = saved.folder.clone();
@@ -273,13 +286,24 @@ impl AccountStore {
         self.file.searched
     }
 
-    pub fn set_searched(&mut self) -> Result<(), AccountError> {
-        if self.file.searched {
-            return Ok(());
-        }
+    /// Remembers that a search has run, and which folders it got no clear answer about. Kept at
+    /// once, saved or not. See [`Self::retry_save`].
+    pub fn finish_search(
+        &mut self,
+        unchecked: Vec<(Provider, Option<PathBuf>)>,
+    ) -> Result<(), AccountError> {
         let mut next = self.file.clone();
         next.searched = true;
-        self.save(next)
+        next.unchecked = unchecked
+            .into_iter()
+            // The person may have added it since it was asked about.
+            .filter(|(provider, folder)| self.is_new(*provider, folder.as_deref()))
+            .map(|(provider, folder)| Saved { provider, folder })
+            .collect();
+        self.file.clone_from(&next);
+        let saved = self.save(next);
+        self.unsaved |= saved.is_err();
+        saved
     }
 
     /// Adds a sign-in a search found, under the next free name of its tool. `usage_billed`: asking
@@ -332,6 +356,8 @@ impl AccountStore {
         next.removed
             .retain(|saved| !self.is_same(account.provider, saved, &wanted));
         next.costly
+            .retain(|saved| !self.is_same(account.provider, saved, &wanted));
+        next.unchecked
             .retain(|saved| !self.is_same(account.provider, saved, &wanted));
         next.accounts.push(account.clone());
         self.save(next)?;
@@ -648,7 +674,7 @@ mod tests {
         let mut store = AccountStore::open(Some(&data), &home);
         let before = store.accounts().to_vec();
         assert!(!store.searched() && !store.is_new(Provider::Claude, None));
-        store.set_searched().unwrap();
+        store.finish_search(Vec::new()).unwrap();
 
         let again = AccountStore::open(Some(&data), &home);
         assert!(again.searched());
