@@ -268,6 +268,8 @@ while Kivori is closed. Turning alerts off, or removing the account, takes out K
   which can take minutes.
 - When one agent runs several tools at once, or Codex uses subagents, "needs you" can go away while
   another request still waits.
+- Claude Code reports some prompts only as a general reminder, so "needs you" can stay until the turn
+  ends. After an interrupted or failed turn, a request nobody answered goes after 30 minutes.
 - Alerts come only from sessions that use an account's folder.
 - A run without a window can end before "finished" arrives. It then just disappears.
 

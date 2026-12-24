@@ -136,8 +136,8 @@ impl Tool for Claude {
             "PermissionRequest" => AgentEvent::NeedsYou,
             "Notification" => match input.notification_type.as_deref()? {
                 "permission_prompt" => AgentEvent::StillNeedsYou,
-                "elicitation_dialog" | "elicitation_url_dialog" => AgentEvent::NeedsYou,
-                "elicitation_response" | "elicitation_complete" => AgentEvent::Resumed,
+                "elicitation_dialog" | "elicitation_url_dialog" => AgentEvent::FormShown,
+                "elicitation_response" | "elicitation_complete" => AgentEvent::FormAnswered,
                 _ => return None,
             },
             "SubagentStop" => AgentEvent::AgentEnded,
@@ -679,10 +679,10 @@ mod tests {
         assert_eq!(with("PermissionRequest", ""), Some(E::NeedsYou));
         for (kind, meaning) in [
             ("permission_prompt", Some(E::StillNeedsYou)),
-            ("elicitation_dialog", Some(E::NeedsYou)),
-            ("elicitation_url_dialog", Some(E::NeedsYou)),
-            ("elicitation_response", Some(E::Resumed)),
-            ("elicitation_complete", Some(E::Resumed)),
+            ("elicitation_dialog", Some(E::FormShown)),
+            ("elicitation_url_dialog", Some(E::FormShown)),
+            ("elicitation_response", Some(E::FormAnswered)),
+            ("elicitation_complete", Some(E::FormAnswered)),
             ("idle_prompt", None),
         ] {
             let extra = format!(r#","notification_type":"{kind}""#);

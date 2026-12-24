@@ -39,9 +39,9 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - A question written as ordinary text looks like finished work.
   - No hook reports an approval, so "needs you" stays until the approved tool has finished.
   - Claude Code names the subagent in each event, so every agent waits for itself. Requests of one agent that wait side by side cannot be told apart: the first tool that finishes clears them all. Codex names no agent, so there this holds for a whole session with its subagents.
-  - Claude Code reports a sandbox network prompt only as a general reminder after about 6 seconds. It is not counted separately while another agent already waits.
-  - Interrupting the main agent keeps the alert of a subagent that waited, because it may still be running. The alert goes when that subagent ends or the whole session finishes.
-  - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds.
+  - Claude Code reports some prompts, such as a sandbox network prompt, only as a general reminder after about 6 seconds, which names no agent. It is not counted separately while a permission request already waits. Otherwise its alert goes with the next tool the main agent finishes, a new prompt or the end of the turn. A subagent's tool does not clear it, so it can stay until the turn ends.
+  - Interrupting the main agent, or a failed turn, keeps the alert of a subagent that waited, because it may still be running. The alert goes when the subagent ends or the whole session finishes, and otherwise after 30 minutes without news. A form or a reminder is treated the same, because it is not known to be the main agent's.
+  - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds. An answer clears only the form, never a permission request.
   - Sessions that use another folder are not seen.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
   - The `Interrupt` hook needs Claude Code 2.1.335. Older versions warn about an unknown event at every start, so Kivori asks `claude --version` (which reads no account; hourly, only with a Claude account) and leaves this one out below that or when the version is unknown. The other events are always added; the newest, `StopFailure`, needs 2.1.78. After an upgrade the page offers to update the lines. The version is that of the program Kivori finds; a second, older installation can still warn.
