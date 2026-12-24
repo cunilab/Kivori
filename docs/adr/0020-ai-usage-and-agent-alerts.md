@@ -1,6 +1,6 @@
 # ADR-0020: AI usage and agent alerts from the official tools on this computer
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Related:** [ADR-0015](./0015-app-updates-through-github-releases.md), [architecture.md, AI accounts and agent alerts](../architecture.md#ai-accounts-and-agent-alerts-adr-0020), [architecture.md, offline-first rule](../architecture.md#offline-first-rule)
 

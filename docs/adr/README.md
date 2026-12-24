@@ -23,4 +23,4 @@ An architecture decision record (ADR) is one short file that captures one decisi
 | [ADR-0017](./0017-product-contract-and-capability-driven-desktop.md) | Product contract and capability-driven Desktop | Accepted | 2026-10-15 |
 | [ADR-0018](./0018-product-owned-virtual-device-processes.md) | Product-owned virtual device processes | Proposed | 2026-10-26 |
 | [ADR-0019](./0019-rp2040-zero-replaces-esp32-c3.md) | RP2040-Zero replaces the ESP32-C3 on real hardware | Accepted | 2026-11-05 |
-| [ADR-0020](./0020-ai-usage-and-agent-alerts.md) | AI usage and agent alerts from the official tools on this computer | Proposed | 2026-12-23 |
+| [ADR-0020](./0020-ai-usage-and-agent-alerts.md) | AI usage and agent alerts from the official tools on this computer | Accepted | 2026-12-23 |
