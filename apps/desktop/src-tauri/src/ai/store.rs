@@ -11,11 +11,11 @@ use super::now_ms;
 
 const FILE: &str = "ai-accounts.json";
 const TMP: &str = "ai-accounts.json.tmp";
-const MAX_BYTES: u64 = 64 * 1024;
+/// A longer file is set aside as unreadable, so none is written. It holds thousands of removed
+/// folders: every one is kept.
+const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_ACCOUNTS: usize = 12;
 const ID_BYTES: usize = 8;
-/// How many removed folders are remembered; the oldest goes first.
-const MAX_REMOVED: usize = 64;
 
 /// Why an account change was refused. [`AccountError::code`] is what the webview translates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,8 +435,6 @@ impl AccountStore {
         let mut next = self.file.clone();
         next.accounts.retain(|account| account.id != id);
         next.removed.push(gone);
-        let extra = next.removed.len().saturating_sub(MAX_REMOVED);
-        next.removed.drain(..extra);
         self.save(next)
     }
 
@@ -453,6 +451,9 @@ impl AccountStore {
 fn write_atomic(dir: &Path, file: &File) -> io::Result<()> {
     let mut bytes = serde_json::to_vec_pretty(file)?;
     bytes.push(b'\n');
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(io::Error::other("the account list is too long"));
+    }
     fs::create_dir_all(dir)?;
     let tmp = dir.join(TMP);
     let mut handle = fs::File::create(&tmp)?;
@@ -583,6 +584,55 @@ mod tests {
         assert!(!again.found);
         store.remove(&again.id).unwrap();
         assert!(!store.is_new(Provider::Claude, None));
+    }
+
+    #[test]
+    fn removed_folders_stay_removed_however_many_there_are() {
+        let (root, data, home) = folders();
+        let gone: Vec<PathBuf> = (0..70)
+            .map(|number| root.path().join(format!("gone-{number}")))
+            .collect();
+        let mut store = AccountStore::open(Some(&data), &home);
+        for folder in &gone {
+            let found = store
+                .add_found(Provider::Claude, Some(folder), false)
+                .unwrap();
+            store.remove(&found.id).unwrap();
+        }
+        let store = AccountStore::open(Some(&data), &home);
+        for folder in &gone {
+            assert!(!store.is_new(Provider::Claude, Some(folder)), "{folder:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_list_is_still_read_and_one_too_long_to_read_is_never_written() {
+        let (root, data, home) = folders();
+        fs::create_dir_all(&data).unwrap();
+        let gone = |number: usize| root.path().join(format!("{number}-{}", "x".repeat(150)));
+        let list = |removed: Vec<PathBuf>| {
+            let removed: Vec<_> = removed
+                .iter()
+                .map(|folder| serde_json::json!({"provider": "claude", "folder": folder}))
+                .collect();
+            let file = serde_json::json!({"version": 1, "accounts": [], "removed": removed});
+            fs::write(data.join(FILE), file.to_string()).unwrap();
+            AccountStore::open(Some(&data), &home)
+        };
+        // Over 64 KiB.
+        let store = list((0..600).map(gone).collect());
+        assert!(!store.is_new(Provider::Claude, Some(&gone(0))));
+
+        // Nearly as much as is read back: what would pass it is refused.
+        let filler = root.path().join("y".repeat(1024 * 1024 - 600));
+        let mut store = list(vec![filler.clone()]);
+        let more = root.path().join("z".repeat(1000));
+        assert_eq!(
+            store.add_found(Provider::Claude, Some(&more), false),
+            Err(AccountError::Failed)
+        );
+        let again = AccountStore::open(Some(&data), &home);
+        assert!(!again.is_new(Provider::Claude, Some(&filler)));
     }
 
     #[test]
