@@ -1074,84 +1074,134 @@ mod tests {
 
     #[test]
     fn every_order_of_the_same_reports_shows_the_same() {
-        let scenarios: [&[(&str, E, u64)]; 15] = [
+        // The reports, and the state and its start that they add up to.
+        type Scenario<'a> = (&'a [(&'a str, E, u64)], Option<(SessionState, u64)>);
+        let (working, needs_you, idle) = (S::Working, S::NeedsYou, S::Idle);
+        let scenarios: [Scenario; 15] = [
             // A form of a subagent that ended; a newer form than the end stays.
-            &[
-                ("", E::Started, 10),
-                ("one", E::FormShown, 20),
-                ("one", E::AgentEnded, 30),
-            ],
-            &[
-                ("", E::Started, 10),
-                ("one", E::AgentEnded, 20),
-                ("one", E::FormShown, 30),
-            ],
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::FormShown, 20),
+                    ("one", E::AgentEnded, 30),
+                ],
+                Some((working, 30)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::AgentEnded, 20),
+                    ("one", E::FormShown, 30),
+                ],
+                Some((needs_you, 30)),
+            ),
             // A form answered, and an interrupt, before anything showed the session.
-            &[("", E::FormShown, 20), ("", E::FormAnswered, 30)],
-            &[("", E::Started, 20), ("", E::Interrupted, 30)],
-            &[
-                ("", E::Started, 10),
-                ("", E::FormShown, 20),
-                ("", E::Interrupted, 30),
-            ],
+            (
+                &[("", E::FormShown, 20), ("", E::FormAnswered, 30)],
+                Some((working, 30)),
+            ),
+            (
+                &[("", E::Started, 20), ("", E::Interrupted, 30)],
+                Some((idle, 30)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("", E::FormShown, 20),
+                    ("", E::Interrupted, 30),
+                ],
+                Some((needs_you, 20)),
+            ),
             // A reminder from before an interrupt.
-            &[
-                ("", E::Started, 10),
-                ("", E::StillNeedsYou, 20),
-                ("", E::Interrupted, 30),
-            ],
-            &[("", E::StillNeedsYou, 20), ("", E::Interrupted, 30)],
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("", E::StillNeedsYou, 20),
+                    ("", E::Interrupted, 30),
+                ],
+                Some((needs_you, 20)),
+            ),
+            (
+                &[("", E::StillNeedsYou, 20), ("", E::Interrupted, 30)],
+                Some((needs_you, 20)),
+            ),
             // A prompt takes the main agent's request and form off the screen.
-            &[
-                ("", E::NeedsYou, 10),
-                ("", E::FormShown, 20),
-                ("", E::Started, 30),
-            ],
+            (
+                &[
+                    ("", E::NeedsYou, 10),
+                    ("", E::FormShown, 20),
+                    ("", E::Started, 30),
+                ],
+                Some((working, 30)),
+            ),
             // A close, the prompt that opens the session again, and its request.
-            &[
-                ("", E::Ended, 20),
-                ("", E::Started, 30),
-                ("", E::NeedsYou, 40),
-            ],
-            &[
-                ("", E::Started, 10),
-                ("", E::Ended, 20),
-                ("", E::Started, 30),
-                ("", E::NeedsYou, 40),
-            ],
-            &[
-                ("", E::Started, 10),
-                ("one", E::NeedsYou, 15),
-                ("", E::Ended, 20),
-                ("", E::Started, 30),
-            ],
-            &[
-                ("", E::Started, 30),
-                ("", E::NeedsYou, 40),
-                ("", E::Ended, 50),
-            ],
+            (
+                &[
+                    ("", E::Ended, 20),
+                    ("", E::Started, 30),
+                    ("", E::NeedsYou, 40),
+                ],
+                Some((needs_you, 40)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("", E::Ended, 20),
+                    ("", E::Started, 30),
+                    ("", E::NeedsYou, 40),
+                ],
+                Some((needs_you, 40)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::NeedsYou, 15),
+                    ("", E::Ended, 20),
+                    ("", E::Started, 30),
+                ],
+                Some((working, 30)),
+            ),
+            (
+                &[
+                    ("", E::Started, 30),
+                    ("", E::NeedsYou, 40),
+                    ("", E::Ended, 50),
+                ],
+                None,
+            ),
             // A request of a subagent, the reminder of it and the subagent's end.
-            &[
-                ("", E::Started, 5),
-                ("one", E::NeedsYou, 10),
-                ("", E::StillNeedsYou, 20),
-                ("one", E::AgentEnded, 30),
-            ],
+            (
+                &[
+                    ("", E::Started, 5),
+                    ("one", E::NeedsYou, 10),
+                    ("", E::StillNeedsYou, 20),
+                    ("one", E::AgentEnded, 30),
+                ],
+                Some((working, 30)),
+            ),
             // Reports of one moment: the request stays.
-            &[
-                ("", E::Started, 10),
-                ("one", E::NeedsYou, 10),
-                ("one", E::AgentEnded, 10),
-            ],
-            &[
-                ("", E::Finished, 10),
-                ("one", E::NeedsYou, 10),
-                ("", E::Started, 10),
-            ],
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::NeedsYou, 10),
+                    ("one", E::AgentEnded, 10),
+                ],
+                Some((needs_you, 10)),
+            ),
+            (
+                &[
+                    ("", E::Finished, 10),
+                    ("one", E::NeedsYou, 10),
+                    ("", E::Started, 10),
+                ],
+                Some((needs_you, 10)),
+            ),
         ];
-        for scenario in scenarios {
+        for (scenario, shown) in scenarios {
             // All heard at the same moment.
             let expected = seen(&run_agents(scenario));
+            let first = expected.first().map(|s| (s.1, s.2 - T));
+            assert_eq!(first, shown, "{scenario:?}");
             for order in orders(scenario) {
                 assert_eq!(seen(&run_agents(&order)), expected, "{order:?}");
             }
