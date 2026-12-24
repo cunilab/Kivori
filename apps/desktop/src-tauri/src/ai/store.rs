@@ -187,7 +187,7 @@ impl AccountStore {
     }
 
     /// One folder of one tool, however it is spelled.
-    fn folder_identity(&self, provider: Provider, folder: Option<&Path>) -> String {
+    pub(crate) fn folder_identity(&self, provider: Provider, folder: Option<&Path>) -> String {
         match folder {
             Some(folder) => identity(folder),
             None => identity(&default_folder(provider, &self.home)),

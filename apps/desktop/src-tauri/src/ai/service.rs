@@ -1,6 +1,7 @@
 //! The running whole: the account list, each account's latest usage, the agent sessions, when to read
 //! again, and the snapshot the webview shows.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -189,8 +190,22 @@ impl Usage {
     }
 }
 
+/// One folder of one tool, however it is spelled.
+type Key = (Provider, String);
+
+/// A folder that is being read now. The search and the account reads share these, so there are never
+/// two reads of one folder.
+#[derive(Debug)]
+struct Reading {
+    /// When the read began, on the running clock.
+    started: u64,
+    /// The accounts that take the answer. None while a search asks about a folder that is no account.
+    accounts: Vec<String>,
+}
+
 #[derive(Debug)]
 struct State {
+    reading: HashMap<Key, Reading>,
     store: AccountStore,
     sessions: Sessions,
     usage: HashMap<String, Usage>,
@@ -230,6 +245,39 @@ impl State {
 
     fn wall(&self, up: u64) -> u64 {
         up.saturating_add_signed(self.wall_offset)
+    }
+
+    /// Takes one read's answer into one account.
+    fn apply(&mut self, id: &str, result: Result<Vec<UsageWindow>, UsageProblem>) {
+        // Removed while it was being read.
+        let Some(usage) = self.usage.get_mut(id) else {
+            return;
+        };
+        usage.reading = false;
+        usage.unanswered = match result {
+            Err(UsageProblem::NoAnswer) => usage.unanswered.saturating_add(1),
+            _ => 0,
+        };
+        match result {
+            Ok(windows) => {
+                usage.windows = windows;
+                // Not the end: the computer can sleep between the answer and here.
+                usage.read_at = usage.started;
+                usage.problem = None;
+            }
+            Err(problem) => {
+                usage.problem = Some(problem);
+                // These say the old numbers belong to a sign-in that no longer has them.
+                if matches!(problem, UsageProblem::SignedOut | UsageProblem::NoLimits) {
+                    usage.windows.clear();
+                    usage.read_at = None;
+                }
+                if problem == UsageProblem::CostReported && self.store.set_billed(id, true).is_err()
+                {
+                    tracing::warn!("a paused usage read could not be saved yet");
+                }
+            }
+        }
     }
 }
 
@@ -315,6 +363,7 @@ impl AiService {
         Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(State {
+                    reading: HashMap::new(),
                     store,
                     sessions: Sessions::default(),
                     usage: HashMap::new(),
@@ -556,26 +605,48 @@ impl AiService {
             let answers: Vec<_> = std::thread::scope(|scope| {
                 let asking: Vec<_> = some
                     .iter()
-                    .map(|candidate| {
-                        scope.spawn(move || {
-                            let started = (self.shared.clock)().up;
-                            let reader = &self.shared.reader;
-                            (
-                                started,
-                                reader(candidate.provider, candidate.folder.as_deref()),
-                            )
-                        })
+                    .filter_map(|candidate| {
+                        let (key, started) = self.reserve(candidate)?;
+                        let one = scope.spawn(move || {
+                            (self.shared.reader)(candidate.provider, candidate.folder.as_deref())
+                        });
+                        Some((candidate, key, started, one))
                     })
                     .collect();
                 asking
                     .into_iter()
-                    .map(|one| one.join().unwrap_or((0, Err(UsageProblem::Failed))))
+                    .map(|(candidate, key, started, one)| {
+                        let answer = one.join().unwrap_or(Err(UsageProblem::Failed));
+                        (candidate, key, started, answer)
+                    })
                     .collect()
             });
-            for (candidate, (started, answer)) in some.iter().zip(answers) {
-                self.take(candidate, started, answer);
+            for (candidate, key, started, answer) in answers {
+                self.take(candidate, &key, started, answer);
             }
             self.publish();
+        }
+    }
+
+    /// Reserves a folder, just before the search asks about it. `None`: it became an account or was
+    /// removed since the search began, or it is being read.
+    fn reserve(&self, candidate: &Candidate) -> Option<(Key, u64)> {
+        let started = (self.shared.clock)().up;
+        let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
+        let mut state = lock(&self.shared.state);
+        if !state.store.is_new(provider, folder) {
+            return None;
+        }
+        let key = (provider, state.store.folder_identity(provider, folder));
+        match state.reading.entry(key.clone()) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(free) => {
+                free.insert(Reading {
+                    started,
+                    accounts: Vec::new(),
+                });
+                Some((key, started))
+            }
         }
     }
 
@@ -583,10 +654,25 @@ impl AiService {
     fn take(
         &self,
         candidate: &Candidate,
+        key: &Key,
         started: u64,
         answer: Result<Vec<UsageWindow>, UsageProblem>,
     ) {
         let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
+        {
+            let mut state = lock(&self.shared.state);
+            let waiting = state
+                .reading
+                .remove(key)
+                .map_or_else(Vec::new, |r| r.accounts);
+            // Added by hand while it was being asked about: this answer is that account's first read.
+            if !waiting.is_empty() {
+                for id in waiting {
+                    state.apply(&id, answer.clone());
+                }
+                return;
+            }
+        }
         let (windows, problem) = match answer {
             Ok(windows) => (windows, None),
             // A sign-in without plan limits, or one that asking may have cost something.
@@ -602,7 +688,7 @@ impl AiService {
             }
         };
         let mut state = lock(&self.shared.state);
-        // The person may have added or removed it while it was being asked about.
+        // The person may have removed it while it was being asked about.
         if !state.store.is_new(provider, folder) {
             return;
         }
@@ -706,65 +792,64 @@ impl AiService {
     /// Reads one account in the background, unless it is already being read.
     fn read(&self, id: &str) {
         let now = (self.shared.clock)().up;
-        let (provider, folder) = {
-            let mut state = lock(&self.shared.state);
+        let start = {
+            let mut guard = lock(&self.shared.state);
+            let state = &mut *guard;
             let Some(account) = state.store.get(id) else {
                 return;
             };
             if !account.usage_enabled || account.usage_billed {
                 return;
             }
-            let found = (account.provider, account.folder.clone());
+            let (provider, folder) = (account.provider, account.folder.clone());
             let usage = state.usage.entry(id.to_string()).or_default();
             if usage.reading {
                 return;
             }
             usage.reading = true;
             usage.wanted = false;
-            usage.started = Some(now);
-            found
+            let key = (
+                provider,
+                state.store.folder_identity(provider, folder.as_deref()),
+            );
+            match state.reading.entry(key.clone()) {
+                // The search asks about it, or an account removed since is being read: that
+                // answer is this account's.
+                Entry::Occupied(mut running) => {
+                    usage.started = Some(running.get().started);
+                    running.get_mut().accounts.push(id.to_string());
+                    None
+                }
+                Entry::Vacant(free) => {
+                    usage.started = Some(now);
+                    free.insert(Reading {
+                        started: now,
+                        accounts: vec![id.to_string()],
+                    });
+                    Some((key, provider, folder))
+                }
+            }
         };
         self.publish();
+        let Some((key, provider, folder)) = start else {
+            return;
+        };
         let service = self.clone();
-        let id = id.to_string();
         std::thread::spawn(move || {
             let result = (service.shared.reader)(provider, folder.as_deref());
-            service.finish_read(&id, result);
+            service.finish_read(&key, &result);
         });
     }
 
-    fn finish_read(&self, id: &str, result: Result<Vec<UsageWindow>, UsageProblem>) {
+    fn finish_read(&self, key: &Key, result: &Result<Vec<UsageWindow>, UsageProblem>) {
         {
             let mut state = lock(&self.shared.state);
-            // Removed while it was being read.
-            let Some(usage) = state.usage.get_mut(id) else {
-                return;
-            };
-            usage.reading = false;
-            usage.unanswered = match result {
-                Err(UsageProblem::NoAnswer) => usage.unanswered.saturating_add(1),
-                _ => 0,
-            };
-            match result {
-                Ok(windows) => {
-                    usage.windows = windows;
-                    // Not the end: the computer can sleep between the answer and here.
-                    usage.read_at = usage.started;
-                    usage.problem = None;
-                }
-                Err(problem) => {
-                    usage.problem = Some(problem);
-                    // These say the old numbers belong to a sign-in that no longer has them.
-                    if matches!(problem, UsageProblem::SignedOut | UsageProblem::NoLimits) {
-                        usage.windows.clear();
-                        usage.read_at = None;
-                    }
-                    if problem == UsageProblem::CostReported
-                        && state.store.set_billed(id, true).is_err()
-                    {
-                        tracing::warn!("a paused usage read could not be saved yet");
-                    }
-                }
+            let waiting = state
+                .reading
+                .remove(key)
+                .map_or_else(Vec::new, |r| r.accounts);
+            for id in waiting {
+                state.apply(&id, result.clone());
             }
         }
         self.publish();
@@ -1011,6 +1096,10 @@ mod tests {
     }
 
     fn service(root: tempfile::TempDir) -> Setup {
+        service_with(root, Around::default())
+    }
+
+    fn service_with(root: tempfile::TempDir, around: Around) -> Setup {
         let (ask, asked) = mpsc::channel::<(Option<PathBuf>, mpsc::Sender<Answer>)>();
         let ask = Mutex::new(ask);
         let reads = Arc::new(AtomicUsize::new(0));
@@ -1037,7 +1126,10 @@ mod tests {
         let slow = Arc::new(Mutex::new(Slow::None));
         let slowed = Arc::clone(&slow);
         let service = AiService::new(
-            places(root.path()),
+            Places {
+                around,
+                ..places(root.path())
+            },
             reader,
             Box::new(move |_| {
                 asks.fetch_add(1, Ordering::SeqCst);
@@ -1176,6 +1268,139 @@ mod tests {
             assert_eq!(sessions.len(), 1);
             sessions[0].state
         }
+    }
+
+    /// A read that was started and waits for its answer: its folder, and where the answer goes.
+    type Ask = (Option<PathBuf>, mpsc::Sender<Answer>);
+
+    impl Setup {
+        fn next_ask(&self) -> Ask {
+            self.asked.recv_timeout(WAIT).expect("a read")
+        }
+
+        /// Gives a read that should not start the time to show up.
+        fn no_ask(&self) {
+            let started = self.asked.recv_timeout(Duration::from_millis(200));
+            assert!(started.is_err(), "a second read");
+        }
+
+        /// Adds a Claude account by hand and leaves its first read alone.
+        fn by_hand(&self, folder: Option<&Path>) -> String {
+            let added = self
+                .service
+                .add(&NewAccount {
+                    provider: Provider::Claude,
+                    name: "Mine".into(),
+                    folder: folder.map(text),
+                })
+                .unwrap();
+            added.accounts.last().unwrap().id.clone()
+        }
+
+        fn search_ends(&self) -> Snapshot {
+            let started = Instant::now();
+            loop {
+                let snapshot = self.service.snapshot();
+                if snapshot.search.state != SearchState::Running {
+                    return snapshot;
+                }
+                assert!(started.elapsed() < WAIT, "the search did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    /// A computer to search with the default Claude folder and these profiles, whose reads wait for
+    /// their answers.
+    fn gated(ids: &[&str]) -> (Setup, Vec<PathBuf>) {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let profiles: Vec<PathBuf> = ids.iter().map(|id| profile(root.path(), id)).collect();
+        for folder in &profiles {
+            make(&[folder]);
+        }
+        let around = with_apps(root.path());
+        (service_with(root, around), profiles)
+    }
+
+    #[test]
+    fn a_folder_added_while_the_search_asks_about_it_is_read_once() {
+        let (setup, _) = gated(&[]);
+        setup.service.search(false);
+        let (folder, send) = setup.next_ask();
+        assert_eq!(folder, None);
+
+        let id = setup.by_hand(None);
+        setup.no_ask();
+        assert!(setup.dto(&id).usage.reading, "it waits for the answer");
+        send.send(Err(UsageProblem::CostReported)).unwrap();
+
+        // The search's answer is the account's first read, and a possible charge pauses it.
+        assert_eq!(names(&setup.search_ends()), ["Mine"]);
+        let usage = setup.dto(&id).usage;
+        assert!(!usage.reading);
+        assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
+        setup.no_ask();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_folder_removed_while_the_search_asks_about_it_stays_removed() {
+        let (setup, _) = gated(&[]);
+        setup.service.search(false);
+        let (_, send) = setup.next_ask();
+        let id = setup.by_hand(None);
+        setup.service.remove(&id, false).unwrap();
+        setup.no_ask();
+        send.send(Ok(window(10.0))).unwrap();
+        assert!(setup.search_ends().accounts.is_empty());
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_folder_added_or_removed_before_its_turn_is_not_asked_about_by_the_search() {
+        for remove in [false, true] {
+            // One more folder than is asked about at once: the last one waits its turn.
+            let (setup, profiles) = gated(&["a", "b", "c", "d"]);
+            let waiting = &profiles[3];
+            setup.service.search(false);
+            let first: Vec<Ask> = (0..ASKED_AT_ONCE).map(|_| setup.next_ask()).collect();
+            assert!(first.iter().all(|(f, _)| f.as_ref() != Some(waiting)));
+
+            let id = setup.by_hand(Some(waiting));
+            let (folder, by_hand) = setup.next_ask();
+            assert_eq!(folder.as_ref(), Some(waiting));
+            if remove {
+                setup.service.remove(&id, false).unwrap();
+            }
+            for (_, send) in first {
+                send.send(Err(UsageProblem::SignedOut)).unwrap();
+            }
+            setup.search_ends();
+            setup.no_ask();
+            assert_eq!(setup.reads.load(Ordering::SeqCst), ASKED_AT_ONCE + 1);
+            by_hand.send(Ok(window(1.0))).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_folder_added_again_while_its_old_account_is_read_takes_that_answer() {
+        let setup = setup();
+        let old = setup.account("work");
+        let (_, send) = setup.next_ask();
+        setup.service.remove(&old, false).unwrap();
+
+        let new = setup.account("work");
+        setup.no_ask();
+        send.send(Err(UsageProblem::CostReported)).unwrap();
+        setup.wait_until_read(&new);
+        assert_eq!(
+            setup.dto(&new).usage.problem,
+            Some(UsageProblem::CostReported)
+        );
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
     }
 
     #[test]
