@@ -13,13 +13,19 @@ export function needsRecovery(error: unknown): boolean {
 
 /** The native side answers with a short code; anything else reads as a plain failure. */
 export function errorText(error: unknown): string {
-  // Only `settingsNotRestored` has more after its code: the path of the copy.
+  // Only `settingsNotRestored` has more after its code: the path of the copy, and on the next line
+  // the settings file.
   const text = answer(error);
   const at = text.indexOf(':');
   const code = at < 0 ? text : text.slice(0, at);
   const known = Object.hasOwn(messages, code) ? messages[code] : undefined;
   return format(known ?? strings.ai.errors.failed, {
     max: AI_NAME_MAX,
-    backup: at < 0 ? '' : text.slice(at + 1),
+    backup: at < 0 ? '' : text.slice(at + 1).split('\n')[0],
   });
+}
+
+/** The settings file that could not be put back: the real one, behind any link. */
+export function lostFile(error: unknown): string {
+  return answer(error).split('\n')[1] ?? '';
 }

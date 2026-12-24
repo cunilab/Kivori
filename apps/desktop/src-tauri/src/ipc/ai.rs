@@ -1,6 +1,6 @@
 //! The AI accounts commands (contracts in `lib/ipc/types.ts`). Errors are fixed codes the webview
-//! translates. None carries a file's contents, and only `settingsNotRestored` carries a path: the
-//! copy the person needs.
+//! translates. None carries a file's contents, and only `settingsNotRestored` carries paths: the
+//! copy the person needs and the settings file it was made from.
 
 use tauri::State;
 

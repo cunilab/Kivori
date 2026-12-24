@@ -65,8 +65,12 @@ pub enum HookError {
     SettingsUnreadable,
     /// The settings file is a link to a file that is not there.
     SettingsLinkBroken,
-    /// Writing failed and the old file could not be put back. This copy of it has its contents.
-    NotRestored(PathBuf),
+    /// Writing failed and the old file could not be put back. `backup` has its contents and `file`
+    /// is the settings file itself, behind any link.
+    NotRestored {
+        file: PathBuf,
+        backup: PathBuf,
+    },
     Failed,
 }
 
@@ -77,16 +81,19 @@ impl HookError {
             Self::SettingsChanged => "settingsChanged",
             Self::SettingsUnreadable => "settingsUnreadable",
             Self::SettingsLinkBroken => "settingsLinkBroken",
-            Self::NotRestored(_) => "settingsNotRestored",
+            Self::NotRestored { .. } => "settingsNotRestored",
             Self::Failed => "failed",
         }
     }
 
-    /// What the webview is told: the code, followed by the copy's path when the person needs it.
+    /// What the webview is told: the code, followed when the person needs them by the paths of the
+    /// copy and of the settings file, each on a line of its own.
     #[must_use]
     pub fn report(&self) -> String {
         match self {
-            Self::NotRestored(backup) => format!("{}:{}", self.code(), backup.display()),
+            Self::NotRestored { file, backup } => {
+                format!("{}:{}\n{}", self.code(), backup.display(), file.display())
+            }
             other => other.code().to_string(),
         }
     }
@@ -567,7 +574,10 @@ fn replace_or_restore(
     // Still, or again, where it was.
     let back = fs::read(target).is_ok_and(|bytes| bytes == old);
     Err(if !back && backup.is_file() {
-        HookError::NotRestored(backup.to_path_buf())
+        HookError::NotRestored {
+            file: target.to_path_buf(),
+            backup: backup.to_path_buf(),
+        }
     } else {
         HookError::Failed
     })
@@ -889,7 +899,11 @@ mod tests {
         let folder = dir.path().join("folder");
         fs::create_dir(&folder).unwrap();
         let (target, backup) = (folder.join("settings.json"), dir.path().join("backup"));
-        let failed = Err(HookError::NotRestored(backup.clone()));
+        let lost = HookError::NotRestored {
+            file: target.clone(),
+            backup: backup.clone(),
+        };
+        let failed = Err(lost.clone());
 
         // Another program saved its own file in the meantime: it is not replaced.
         fs::write(&target, "old").unwrap();
@@ -921,8 +935,12 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&backup).unwrap(), "old");
         assert_eq!(
-            HookError::NotRestored(backup.clone()).report(),
-            format!("settingsNotRestored:{}", backup.display())
+            lost.report(),
+            format!(
+                "settingsNotRestored:{}\n{}",
+                backup.display(),
+                target.display()
+            )
         );
     }
 

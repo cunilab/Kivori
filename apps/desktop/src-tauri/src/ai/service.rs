@@ -250,7 +250,7 @@ fn may_forget(
     match removed {
         Ok(()) => Ok(()),
         // The person has something to do with the file; this must not pass unseen.
-        Err(error @ HookError::NotRestored(_)) => Err(error),
+        Err(error @ HookError::NotRestored { .. }) => Err(error),
         // With alerts never on there is nothing of Kivori's in a file it cannot read.
         Err(_) if !alerts_enabled => Ok(()),
         Err(HookError::SettingsUnreadable | HookError::SettingsLinkBroken) if keep_lines => Ok(()),
@@ -736,7 +736,10 @@ mod tests {
 
     #[test]
     fn an_account_is_not_forgotten_while_its_old_settings_are_only_in_the_copy() {
-        let lost = HookError::NotRestored(PathBuf::from("copy"));
+        let lost = HookError::NotRestored {
+            file: PathBuf::from("settings"),
+            backup: PathBuf::from("copy"),
+        };
         for (alerts, keep) in [(false, false), (false, true), (true, true)] {
             assert_eq!(
                 may_forget(Err(lost.clone()), alerts, keep),

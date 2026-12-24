@@ -34,7 +34,7 @@ import {
 import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
 import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
-import { errorText, needsRecovery } from './errors';
+import { errorText, lostFile, needsRecovery } from './errors';
 
 const t = strings.ai;
 
@@ -190,7 +190,7 @@ export function AccountCard({
   const [preview, setPreview] = useState<AiHookPreviewDto | null>(null);
   const [turningOff, setTurningOff] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [recovery, setRecovery] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<{ message: string; file: string } | null>(null);
   const [tested, setTested] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -199,7 +199,7 @@ export function AccountCard({
     action()
       .catch((error: unknown) => {
         // Stays until it is read: a passing message would take the copy's path with it.
-        if (needsRecovery(error)) setRecovery(errorText(error));
+        if (needsRecovery(error)) setRecovery({ message: errorText(error), file: lostFile(error) });
         else toast.error(errorText(error));
       })
       .finally(() => setBusy(false));
@@ -378,7 +378,7 @@ export function AccountCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{t.recovery.title}</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
-              {recovery}. {format(t.recovery.what, { file: account.hookFile })}
+              {recovery?.message}. {format(t.recovery.what, { file: recovery?.file ?? '' })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -185,7 +185,7 @@ export const strings = {
     },
     recovery: {
       title: 'Check your settings file',
-      what: 'Open {file}. If your settings are missing from it, copy that file over it, then try again.',
+      what: 'The settings file is {file}. If it is missing, put the copy there under that name. If it exists, do not copy over it: keep both files and combine them. Then try again.',
       close: 'Close',
     },
     removal: {

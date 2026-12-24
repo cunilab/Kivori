@@ -120,7 +120,7 @@ describe('AI accounts', () => {
 
   it('keeps the path of the copy on screen when the settings file could not be put back', async () => {
     vi.mocked(removeAiHooks).mockRejectedValueOnce(
-      'settingsNotRestored:C:\\ai\\work\\settings.json.kivori-backup',
+      'settingsNotRestored:C:\\ai\\work\\settings.json.kivori-backup\nD:\\dotfiles\\settings.json',
     );
     const user = open('?ai=sample');
     render(<AiPage />);
@@ -131,9 +131,10 @@ describe('AI accounts', () => {
     );
     const dialog = await screen.findByRole('alertdialog', { name: 'Check your settings file' });
     expect(dialog).toHaveTextContent(
-      'from before are in C:\\ai\\work\\settings.json.kivori-backup. Open ',
+      'from before are in C:\\ai\\work\\settings.json.kivori-backup. The settings file is D:\\dotfiles\\settings.json. ',
     );
-    expect(dialog).toHaveTextContent('copy that file over it');
+    expect(dialog).toHaveTextContent('If it is missing, put the copy there');
+    expect(dialog).toHaveTextContent('do not copy over it: keep both files and combine them');
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
