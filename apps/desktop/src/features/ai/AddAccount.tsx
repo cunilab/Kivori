@@ -120,6 +120,9 @@ export function AddAccount(): ReactElement {
               {problem}
             </p>
           ) : null}
+          <p className="text-sm text-muted-foreground">
+            {t.usageOn} {provider === 'claude' ? strings.ai.usage.cost : null}
+          </p>
           <Button type="submit" disabled={busy} className="self-start">
             {strings.ai.actions.add}
           </Button>

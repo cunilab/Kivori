@@ -244,10 +244,15 @@ less. Numbers that are old are marked, and a limit whose reset time has passed s
 until the next reading. **Use next** only suggests an account; Kivori never switches for you.
 
 A reading normally costs nothing. Kivori checks that after every reading, and caps a Claude Code
-reading at 0.01 USD, which is Claude Code's own estimate. If Kivori cannot confirm that a reading
-was free, it stops reading the account and says so; turn **Read usage** off and on to try again. If
-that stop cannot be saved, for example on a full disk, closing Kivori first allows one more reading.
-A reading that fails, for example without a connection, leaves the last numbers with their time.
+reading at 0.01 USD, which is Claude Code's own estimate. A new account starts with **Read usage**
+on.
+
+When Kivori cannot tell whether a reading was free, it normally stops reading the account and says
+so; turn **Read usage** off and on to try again. It does not stop, and tries again later, in two
+cases: the tool printed nothing, or the run began normally and never gave a result. The 0.01 USD cap
+is for each reading, not for all of them together. If a stop cannot be saved, for example on a full
+disk, closing Kivori first allows one more reading. A reading that fails, for example without a
+connection, leaves the last numbers with their time.
 
 **Alerts.** Turning on **Alerts** shows the exact lines Kivori will add to the tool's settings file
 and saves a copy of the file first. Your other hooks and your status line stay. The lines only report

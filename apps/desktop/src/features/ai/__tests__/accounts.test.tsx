@@ -167,6 +167,20 @@ describe('AI accounts', () => {
     expect(await within(work).findByText('Usage reading is off.')).toBeInTheDocument();
   });
 
+  it('says what a reading can cost beside Read usage and before an account is added', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const note =
+      /capped at 0\.01 USD.*normally stops\. It tries again later if the tool printed nothing, or the run began normally and never gave a result\./;
+    expect(await card('Claude Code · Work')).toHaveTextContent(note);
+    expect(await card('Codex · Side')).not.toHaveTextContent(note);
+    const form = screen.getByRole('button', { name: 'Add account' }).closest('form')!;
+    expect(form).toHaveTextContent('Read usage starts on.');
+    expect(form).toHaveTextContent(note);
+    await user.click(within(form).getByRole('radio', { name: 'Codex' }));
+    expect(form).not.toHaveTextContent(note);
+  });
+
   it('tests an account by showing its level and a sample alert', async () => {
     const user = open('?ai=sample');
     render(<AiPage />);

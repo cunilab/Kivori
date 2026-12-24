@@ -116,6 +116,7 @@ export const strings = {
       reading: 'Reading usage…',
       never: 'Not read yet.',
       off: 'Usage reading is off.',
+      cost: 'A reading is normally free, and each one is capped at 0.01 USD, by Claude Code’s own estimate. If Kivori cannot tell whether a reading was free, it normally stops. It tries again later if the tool printed nothing, or the run began normally and never gave a result.',
       stale: 'Last good reading: {when}.',
       problem: {
         notInstalled: '{tool} was not found on this computer.',
@@ -164,6 +165,7 @@ export const strings = {
       folderOther: 'Another folder',
       folderPath: 'Full path of the folder',
       sample: 'Sample alert',
+      usageOn: 'Read usage starts on.',
       signIn: 'Sign in with the tool’s own steps. Kivori never sees or stores your password.',
       signInDefault: { claude: 'Run claude, then type /login.', codex: 'Run codex login.' },
       signInOther: {

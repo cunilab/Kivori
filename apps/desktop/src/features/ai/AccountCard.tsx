@@ -257,6 +257,9 @@ export function AccountCard({
             <Label htmlFor={`${id}-alerts`}>{t.switches.alerts}</Label>
           </div>
         </div>
+        {provider === 'claude' ? (
+          <p className="text-sm text-muted-foreground">{t.usage.cost}</p>
+        ) : null}
 
         <Alerts account={account} now={now} onAdd={showLines} />
 
