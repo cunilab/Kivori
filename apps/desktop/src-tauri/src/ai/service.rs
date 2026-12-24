@@ -2379,6 +2379,57 @@ mod tests {
         assert_eq!(computer.asked(), [(Provider::Claude, None)]);
     }
 
+    /// Windows spellings of one folder: found by both, it is one account, and no second one can be
+    /// added by hand.
+    #[cfg(windows)]
+    fn one_account_by_both(spell: impl Fn(&Path, &Path) -> PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let normal = root.path().join("home").join(".claude");
+        make(&[&normal]);
+        let other = spell(root.path(), &normal);
+        let around = Around {
+            claude_env: Some(other.clone()),
+            ..Around::default()
+        };
+        let computer = computer(root.path(), around, |_, _| signed_in());
+        assert_eq!(names(&computer.search(false)), ["Claude"]);
+        assert_eq!(computer.asked(), [(Provider::Claude, None)]);
+        let again = computer.service.add(&NewAccount {
+            provider: Provider::Claude,
+            name: "Again".into(),
+            folder: Some(text(&other)),
+        });
+        assert_eq!(again.unwrap_err(), AccountError::FolderUsed);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_in_another_letter_case_is_one_account() {
+        one_account_by_both(|_, normal| PathBuf::from(text(normal).to_uppercase()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_to_a_folder_is_one_account() {
+        one_account_by_both(|root, normal| {
+            let link = root.join("link");
+            // A junction needs no rights, unlike a symbolic link, and std cannot make one.
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([&link, &normal.to_path_buf()])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+            link
+        });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_a_trailing_separator_is_one_account() {
+        one_account_by_both(|_, normal| PathBuf::from(format!("{}\\", text(normal))));
+    }
+
     #[test]
     fn an_unclear_answer_adds_nothing_and_a_billed_one_a_paused_account() {
         let root = tempfile::tempdir().unwrap();
