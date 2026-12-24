@@ -912,6 +912,8 @@ export type AiUsageProblem = (typeof AI_USAGE_PROBLEMS)[number];
 
 export const AI_HOOK_STATES = ['notInstalled', 'installed', 'outdated', 'unreadable'] as const;
 export type AiHookState = (typeof AI_HOOK_STATES)[number];
+export const AI_HOOK_TRUST = ['trusted', 'off', 'needed'] as const;
+export type AiHookTrust = (typeof AI_HOOK_TRUST)[number];
 
 export const AI_SESSION_STATES = ['idle', 'working', 'needsYou', 'finished', 'failed'] as const;
 export type AiSessionState = (typeof AI_SESSION_STATES)[number];
@@ -945,6 +947,8 @@ export interface AiAccountDto {
   alertsEnabled: boolean;
   usage: AiUsageDto;
   hooks: AiHookState;
+  /** Codex only: whether it will run the lines. `null` until it has been asked. */
+  hookTrust: AiHookTrust | null;
   /** The oldest version alerts are made for, when the installed one is known to be older. */
   alertsNeedVersion: string | null;
   /** The settings file the alert lines live in. */

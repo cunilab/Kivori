@@ -111,11 +111,16 @@ export const strings = {
     ask: {
       question: 'Tell me when an agent needs me or finishes',
       accounts: 'For {names}. Off until you say yes.',
-      see: 'See what this changes',
-      title: 'Turn on alerts?',
       installed: '{account}: the lines are already in {file}.',
-      yes: 'Yes, tell me',
       failed: '{file}: {error}',
+    },
+    turnOn: {
+      button: 'Turn on alerts',
+      title: 'Turn on alerts?',
+      what: 'Kivori adds a few lines to your settings, so it hears when work finishes or needs you.',
+      codex: 'In Codex it also marks its own lines, and no others, as trusted.',
+      safe: 'Everything already there stays.',
+      details: 'Show details',
     },
     window: {
       fiveHour: '5-hour',
@@ -170,8 +175,14 @@ export const strings = {
         'Alerts need {tool} {version} or newer. The installed one is older, so a failed turn raises no alert.',
       missing: 'The alert lines are no longer in the settings file.',
       unreadable: 'The settings file could not be read, so Kivori left it alone.',
-      codexTrust:
-        'Codex runs new lines only after you trust them: open Codex, type /hooks and trust the Kivori entries.',
+      on: 'Alerts are on.',
+      switchedOff:
+        'Some Kivori lines are switched off in Codex, so some alerts will not arrive. To get them, type /hooks in Codex and switch them on.',
+      untrusted: 'Alerts are not on yet: Codex has not trusted Kivori’s lines.',
+      unchecked:
+        'Alert lines are in place. Kivori has not checked them with Codex since it started.',
+      codexTrust: 'Open Codex, type /hooks and trust the Kivori entries.',
+      recheck: 'Kivori checks again with the next usage reading.',
     },
     add: {
       title: 'Add an account',
@@ -192,7 +203,7 @@ export const strings = {
       },
     },
     lines: {
-      title: 'Add alert lines?',
+      updateTitle: 'Update the alert lines?',
       body: 'Kivori will add these lines to {file}. Everything already there stays.',
       backup: 'A copy of the file is saved first as {backup}.',
       newFile: 'The file does not exist yet, so Kivori creates it.',
@@ -202,6 +213,7 @@ export const strings = {
     turnOff: {
       title: 'Turn alerts off?',
       body: 'Kivori removes its own lines from {file} and leaves everything else.',
+      codex: 'Codex keeps its note that it trusted them, which does nothing without the lines.',
     },
     recovery: {
       title: 'Check your settings file',

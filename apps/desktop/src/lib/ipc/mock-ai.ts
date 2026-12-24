@@ -77,6 +77,7 @@ function account(
     alertsEnabled: false,
     usage: read,
     hooks: 'notInstalled',
+    hookTrust: null,
     alertsNeedVersion: null,
     hookFile: hookFile(provider, folder),
     lastEventAt: null,
@@ -91,6 +92,7 @@ function sample(now: number): AiSnapshotDto {
     ...value,
     alertsEnabled: true,
     hooks: 'installed',
+    hookTrust: value.provider === 'codex' ? 'trusted' : null,
     lastEventAt: now - 2 * MINUTE,
   });
   return {
@@ -310,14 +312,22 @@ export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
 
 export function mockInstallAiHooks(id: string, fingerprint: string): AiSnapshotDto {
   if (fingerprint !== 'mock') throw new Error('settingsChanged');
+  // `?codex=untrusted` plays a Codex that would not trust the lines.
+  const refused = new URLSearchParams(window.location.search).get('codex') === 'untrusted';
   return replace(id, (value) => ({
     ...value,
     hooks: 'installed',
+    hookTrust: value.provider !== 'codex' ? null : refused ? 'needed' : 'trusted',
     alertsEnabled: true,
     asksAlerts: false,
   }));
 }
 
 export function mockRemoveAiHooks(id: string): AiSnapshotDto {
-  return replace(id, (value) => ({ ...value, hooks: 'notInstalled', alertsEnabled: false }));
+  return replace(id, (value) => ({
+    ...value,
+    hooks: 'notInstalled',
+    hookTrust: null,
+    alertsEnabled: false,
+  }));
 }

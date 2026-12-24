@@ -12,16 +12,18 @@ import {
 } from '@kivori/ui/components/alert-dialog';
 import { Button } from '@kivori/ui/components/button';
 import { Card, CardContent } from '@kivori/ui/components/card';
-import { Label } from '@kivori/ui/components/label';
-import { Switch } from '@kivori/ui/components/switch';
 import { format, strings } from '@/lib/i18n/strings';
 import { installAiHooks, previewAiHooks, updateAiAccount } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
+import { AlertDetails, AlertLines } from './AlertDetails';
 import { errorText, lostFile, needsRecovery } from './errors';
 
 const t = strings.ai;
 
-/** What the one yes does for one account: `lines` is `null` when its file already has them. */
+/**
+ * What the one yes does for one account: `lines` is `null` when its file already has them and there
+ * is nothing left to do but turn alerts on. Codex is asked to trust them even then.
+ */
 type Step =
   | { account: AiAccountDto; lines: AiHookPreviewDto | null }
   | { account: AiAccountDto; problem: string };
@@ -34,7 +36,9 @@ const problemOf = (account: AiAccountDto, error: unknown): string => {
 };
 
 async function look(account: AiAccountDto): Promise<Step> {
-  if (account.hooks === 'installed') return { account, lines: null };
+  if (account.hooks === 'installed' && account.provider !== 'codex') {
+    return { account, lines: null };
+  }
   try {
     return { account, lines: await previewAiHooks(account.id) };
   } catch (error) {
@@ -89,25 +93,18 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
   const names = accounts.map((account) => account.name).join(', ');
   const ready = steps?.some((step) => !('problem' in step)) ?? false;
   const codex = steps?.some((step) => 'lines' in step && step.account.provider === 'codex');
+  const titleOf = ({ provider, name }: AiAccountDto): string =>
+    format(t.accountTitle, { tool: t.tool[provider], name });
 
   return (
     <Card size="sm" data-testid="ai-alerts-question">
       <CardContent className="flex flex-col gap-2">
         {accounts.length ? (
           <>
-            <div className="flex items-center gap-2">
-              <Switch id="ai-ask-alerts" checked={false} disabled={busy} onCheckedChange={see} />
-              <Label htmlFor="ai-ask-alerts">{t.ask.question}</Label>
-            </div>
+            <p className="font-medium">{t.ask.question}</p>
             <p className="text-sm text-muted-foreground">{format(t.ask.accounts, { names })}</p>
-            <Button
-              size="sm"
-              variant="outline"
-              className="self-start"
-              disabled={busy}
-              onClick={see}
-            >
-              {t.ask.see}
+            <Button size="sm" className="self-start" disabled={busy} onClick={see}>
+              {t.turnOn.button}
             </Button>
           </>
         ) : null}
@@ -123,53 +120,52 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
       <AlertDialog open={steps !== null} onOpenChange={(open) => !open && setSteps(null)}>
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle>{t.ask.title}</AlertDialogTitle>
-            <AlertDialogDescription>{t.lines.what}</AlertDialogDescription>
+            <AlertDialogTitle>{t.turnOn.title}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t.turnOn.what} {codex ? t.turnOn.codex : t.turnOn.safe}
+            </AlertDialogDescription>
           </AlertDialogHeader>
-          {steps?.map((step) => {
-            const { account } = step;
-            const title = format(t.accountTitle, {
-              tool: t.tool[account.provider],
-              name: account.name,
-            });
-            return (
-              <section key={account.id} aria-label={title} className="space-y-2 text-sm">
-                <h3 className="font-medium">{title}</h3>
-                {'problem' in step ? (
-                  <p className="wrap-anywhere text-destructive">{step.problem}</p>
-                ) : step.lines === null ? (
-                  <p className="wrap-anywhere text-muted-foreground">
-                    {format(t.ask.installed, { account: account.name, file: account.hookFile })}
-                  </p>
-                ) : (
-                  <>
+          {/* What the person must know before the yes stays in sight. */}
+          {steps?.map((step) =>
+            'problem' in step ? (
+              <p key={step.account.id} className="text-sm wrap-anywhere text-destructive">
+                {step.problem}
+              </p>
+            ) : step.account.alertsNeedVersion === null ? null : (
+              <p key={step.account.id} className="text-sm text-muted-foreground">
+                {format(t.hooks.oldTool, {
+                  tool: t.tool[step.account.provider],
+                  version: step.account.alertsNeedVersion,
+                })}
+              </p>
+            ),
+          )}
+          <AlertDetails>
+            {steps?.map((step) =>
+              'problem' in step ? null : (
+                <section
+                  key={step.account.id}
+                  aria-label={titleOf(step.account)}
+                  className="space-y-2"
+                >
+                  <h3 className="font-medium">{titleOf(step.account)}</h3>
+                  {step.account.hooks === 'installed' ? (
                     <p className="wrap-anywhere text-muted-foreground">
-                      {format(t.lines.body, { file: step.lines.file })}{' '}
-                      {step.lines.backup
-                        ? format(t.lines.backup, { backup: step.lines.backup })
-                        : t.lines.newFile}
+                      {format(t.ask.installed, {
+                        account: step.account.name,
+                        file: step.account.hookFile,
+                      })}
                     </p>
-                    <pre
-                      tabIndex={0}
-                      aria-label={`${t.lines.label}: ${title}`}
-                      className="max-h-40 overflow-auto rounded-md bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap"
-                    >
-                      {step.lines.lines}
-                    </pre>
-                    {account.alertsNeedVersion === null ? null : (
-                      <p className="text-muted-foreground">
-                        {format(t.hooks.oldTool, {
-                          tool: t.tool[account.provider],
-                          version: account.alertsNeedVersion,
-                        })}
-                      </p>
-                    )}
-                  </>
-                )}
-              </section>
-            );
-          })}
-          {codex ? <p className="text-sm text-muted-foreground">{t.hooks.codexTrust}</p> : null}
+                  ) : step.lines ? (
+                    <AlertLines
+                      preview={step.lines}
+                      label={`${t.lines.label}: ${titleOf(step.account)}`}
+                    />
+                  ) : null}
+                </section>
+              ),
+            )}
+          </AlertDetails>
           <AlertDialogFooter>
             <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
             <AlertDialogAction
@@ -180,7 +176,7 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
                 if (shown) void yes(shown);
               }}
             >
-              {t.ask.yes}
+              {t.turnOn.button}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

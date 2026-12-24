@@ -32,6 +32,7 @@ import {
   updateAiAccount,
 } from '@/lib/ipc';
 import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
+import { AlertDetails, AlertLines } from './AlertDetails';
 import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
 import { errorText, lostFile, needsRecovery } from './errors';
@@ -105,7 +106,8 @@ function Alerts({
   now: number;
   onAdd: () => void;
 }): ReactElement | null {
-  const { hooks, alertsEnabled, lastEventAt, provider, alertsNeedVersion } = account;
+  const { hooks, hookTrust, alertsEnabled, usageEnabled, lastEventAt, provider } = account;
+  const { alertsNeedVersion } = account;
   // Said before alerts are turned on too.
   const oldTool =
     alertsNeedVersion === null ? null : (
@@ -114,14 +116,24 @@ function Alerts({
   if (!alertsEnabled && hooks === 'notInstalled') {
     return <div className="text-sm text-muted-foreground">{oldTool}</div>;
   }
+  /** What stands between these lines and an alert, or that nothing does. */
+  const working = (): string => {
+    if (!alertsEnabled) return t.hooks.installed;
+    if (provider !== 'codex') return t.hooks.on;
+    if (hookTrust === 'needed') return t.hooks.untrusted;
+    if (hookTrust === 'off') return t.hooks.switchedOff;
+    // An event that arrived is proof too.
+    return hookTrust === 'trusted' || lastEventAt !== null ? t.hooks.on : t.hooks.unchecked;
+  };
   const message =
     hooks === 'installed'
-      ? t.hooks.installed
+      ? working()
       : hooks === 'outdated'
         ? format(t.hooks.outdated, { tool: t.tool[provider] })
         : hooks === 'unreadable'
           ? t.hooks.unreadable
           : t.hooks.missing;
+  const untrusted = alertsEnabled && hooks === 'installed' && hookTrust === 'needed';
   const heard =
     lastEventAt === null
       ? t.hooks.noEvent
@@ -132,10 +144,12 @@ function Alerts({
     <div className="space-y-1 text-sm text-muted-foreground">
       {oldTool}
       <p>
-        {message} {hooks === 'installed' ? heard : null}
+        {message} {hooks === 'installed' && !untrusted ? heard : null}
       </p>
-      {provider === 'codex' && hooks === 'installed' && lastEventAt === null ? (
-        <p>{t.hooks.codexTrust}</p>
+      {untrusted ? (
+        <p>
+          {t.hooks.codexTrust} {usageEnabled ? t.hooks.recheck : null}
+        </p>
       ) : null}
       {hooks === 'outdated' || hooks === 'notInstalled' ? (
         <Button size="sm" variant="outline" onClick={onAdd}>
@@ -248,8 +262,10 @@ export function AccountCard({
               disabled={busy}
               onCheckedChange={(checked) => {
                 if (checked) {
-                  if (hooks === 'installed') run(() => change({ alertsEnabled: true }));
-                  else showLines();
+                  // Codex has to be asked to trust the lines, even ones that are already there.
+                  if (hooks === 'installed' && provider !== 'codex') {
+                    run(() => change({ alertsEnabled: true }));
+                  } else showLines();
                 } else if (hooks === 'notInstalled') run(() => change({ alertsEnabled: false }));
                 else setTurningOff(true);
               }}
@@ -320,25 +336,16 @@ export function AccountCard({
       <AlertDialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle>{t.lines.title}</AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere">
-              {format(t.lines.body, { file: preview?.file ?? '' })}{' '}
-              {preview?.backup
-                ? format(t.lines.backup, { backup: preview.backup })
-                : t.lines.newFile}
+            <AlertDialogTitle>
+              {hooks === 'outdated' ? t.lines.updateTitle : t.turnOn.title}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t.turnOn.what} {provider === 'codex' ? t.turnOn.codex : t.turnOn.safe}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <pre
-            tabIndex={0}
-            aria-label={t.lines.label}
-            className="max-h-56 overflow-auto rounded-md bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap"
-          >
-            {preview?.lines}
-          </pre>
-          <p className="text-sm text-muted-foreground">{t.lines.what}</p>
-          {provider === 'codex' ? (
-            <p className="text-sm text-muted-foreground">{t.hooks.codexTrust}</p>
-          ) : null}
+          <AlertDetails>
+            {preview ? <AlertLines preview={preview} label={t.lines.label} /> : null}
+          </AlertDetails>
           <AlertDialogFooter>
             <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
             <AlertDialogAction
@@ -348,7 +355,7 @@ export function AccountCard({
                 if (shown) run(() => installAiHooks(id, shown.fingerprint));
               }}
             >
-              {t.actions.addLines}
+              {hooks === 'outdated' ? t.actions.updateLines : t.turnOn.button}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -359,7 +366,8 @@ export function AccountCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{t.turnOff.title}</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
-              {format(t.turnOff.body, { file: account.hookFile })}
+              {format(t.turnOff.body, { file: account.hookFile })}{' '}
+              {provider === 'codex' ? t.turnOff.codex : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

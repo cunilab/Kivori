@@ -75,6 +75,7 @@ import vocabulary from './vocabulary.json';
 import {
   ACTION_SPEC_KINDS,
   AI_HOOK_STATES,
+  AI_HOOK_TRUST,
   AI_NAME_MAX,
   AI_PROVIDERS,
   AI_SESSION_STATES,
@@ -814,6 +815,7 @@ describe('Rust/TS token vocabulary', () => {
     expect([...AI_WINDOW_KINDS]).toEqual(vocabulary.aiWindowKinds);
     expect([...AI_USAGE_PROBLEMS]).toEqual(vocabulary.aiUsageProblems);
     expect([...AI_HOOK_STATES]).toEqual(vocabulary.aiHookStates);
+    expect([...AI_HOOK_TRUST]).toEqual(vocabulary.aiHookTrust);
     expect([...AI_SESSION_STATES]).toEqual(vocabulary.aiSessionStates);
     expect(AI_NAME_MAX).toBe(vocabulary.aiNameMax);
   });

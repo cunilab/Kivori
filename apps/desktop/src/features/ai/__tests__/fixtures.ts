@@ -33,6 +33,7 @@ export function account(
     alertsEnabled: false,
     usage: { windows, readAt: NOW, problem: null, stale: false, reading: false },
     hooks: 'notInstalled',
+    hookTrust: null,
     alertsNeedVersion: null,
     hookFile: 'settings.json',
     lastEventAt: null,

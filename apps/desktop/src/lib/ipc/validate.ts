@@ -4,6 +4,7 @@
 import {
   ACTION_SPEC_KINDS,
   AI_HOOK_STATES,
+  AI_HOOK_TRUST,
   AI_SEARCH_STATES,
   AI_PROVIDERS,
   AI_SESSION_STATES,
@@ -830,6 +831,7 @@ function aiAccount(raw: unknown): AiAccountDto {
     alertsEnabled: bool('alerts switch', r.alertsEnabled),
     usage: aiUsage(r.usage),
     hooks: oneOf('hook state', AI_HOOK_STATES, r.hooks),
+    hookTrust: r.hookTrust === null ? null : oneOf('hook trust', AI_HOOK_TRUST, r.hookTrust),
     alertsNeedVersion:
       r.alertsNeedVersion === null ? null : text('needed version', r.alertsNeedVersion, 32),
     hookFile: text('hook file', r.hookFile, MAX_AI_PATH),
