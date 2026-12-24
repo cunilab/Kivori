@@ -1771,6 +1771,20 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
+        // A pass skips a tool whose version is still being asked for, so that has to be over first.
+        let next_check = |version| {
+            let end = Instant::now() + WAIT;
+            while !lock(&setup.service.shared.state)
+                .versions_checking
+                .is_empty()
+            {
+                assert!(Instant::now() < end, "the version check did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            *lock(&setup.version) = Some(version);
+            setup.pass(VERSIONS_EVERY);
+            setup.service.tick();
+        };
         let preview = setup.service.preview_hooks(&work).unwrap();
         assert!(!preview.lines.contains("Interrupt"));
         setup
@@ -1779,9 +1793,7 @@ mod tests {
             .unwrap();
         until(HookState::Installed);
 
-        *lock(&setup.version) = Some((2, 1, 357));
-        setup.pass(VERSIONS_EVERY);
-        setup.service.tick();
+        next_check((2, 1, 357));
         until(HookState::Outdated);
         let preview = setup.service.preview_hooks(&work).unwrap();
         assert!(preview.lines.contains("Interrupt"));
@@ -1792,9 +1804,7 @@ mod tests {
         until(HookState::Installed);
 
         // An older tool again: the line it would warn about is offered for removal.
-        *lock(&setup.version) = Some((2, 1, 334));
-        setup.pass(VERSIONS_EVERY);
-        setup.service.tick();
+        next_check((2, 1, 334));
         until(HookState::Outdated);
         let preview = setup.service.preview_hooks(&work).unwrap();
         setup
