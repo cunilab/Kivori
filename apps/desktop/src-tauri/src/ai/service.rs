@@ -1423,9 +1423,13 @@ mod tests {
         let setup = setup();
         *lock(&setup.version) = Some((2, 1, 334));
         let work = setup.account("work");
+        // What the page was told: the service knows a new version a moment before the page does.
         let until = |wanted: HookState| {
             let end = Instant::now() + WAIT;
-            while setup.dto(&work).hooks != wanted {
+            while lock(&setup.told)
+                .last()
+                .is_none_or(|told| told.accounts[0].hooks != wanted)
+            {
                 assert!(Instant::now() < end, "never {wanted:?}");
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -1442,9 +1446,6 @@ mod tests {
         setup.pass(VERSIONS_EVERY);
         setup.service.tick();
         until(HookState::Outdated);
-        assert!(lock(&setup.told)
-            .iter()
-            .any(|s| s.accounts[0].hooks == HookState::Outdated));
         assert!(setup
             .service
             .preview_hooks(&work)
