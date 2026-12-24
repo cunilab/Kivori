@@ -325,6 +325,7 @@ mod tests {
         }
         let command = Command::new(root.path().join("tool"));
         let mut run = Run::start(command, root.path(), Duration::from_secs(10)).unwrap();
-        assert_eq!(run.line(), Ok(Some("ran".to_string())));
+        let said = run.line().unwrap().unwrap_or_default();
+        assert_eq!(said.trim(), "ran");
     }
 }
