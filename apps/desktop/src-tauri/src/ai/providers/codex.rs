@@ -168,7 +168,7 @@ fn sign_in(account: &Value) -> Result<(), UsageProblem> {
     let needs_sign_in = account["requiresOpenaiAuth"]
         .as_bool()
         .ok_or(UsageProblem::BadFormat)?;
-    match &account["account"] {
+    match account.get("account").ok_or(UsageProblem::BadFormat)? {
         Value::Null if needs_sign_in => Err(UsageProblem::SignedOut),
         Value::Null => Err(UsageProblem::NoLimits),
         found => match found["type"].as_str() {
@@ -314,6 +314,11 @@ mod tests {
         );
         assert_eq!(read(json!({"type": "chatgpt"}), true), Ok(()));
         assert_eq!(sign_in(&json!({})), Err(UsageProblem::BadFormat));
+        // Only an explicit null is "no sign-in"; a reply that leaves it out says nothing.
+        for needs in [true, false] {
+            let without = json!({"requiresOpenaiAuth": needs});
+            assert_eq!(sign_in(&without), Err(UsageProblem::BadFormat), "{needs}");
+        }
     }
 
     #[test]

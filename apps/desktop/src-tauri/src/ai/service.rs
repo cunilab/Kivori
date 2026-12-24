@@ -645,23 +645,23 @@ impl AiService {
         if state.store.was_removed(provider, None) {
             return false;
         }
-        if !default_folder(provider, &self.shared.places.home).is_dir()
-            || state.search.signed_out.contains(&provider)
-        {
+        // Not there only when the system says so: after any other error nobody knows.
+        let default = default_folder(provider, &self.shared.places.home);
+        if matches!(default.try_exists(), Ok(false)) {
             return true;
         }
-        // An account already, so this search did not ask: its latest read counts while it is fresh.
-        state
-            .store
-            .account_for(provider, None)
-            .and_then(|account| state.usage.get(&account.id))
-            .is_some_and(|usage| {
-                !usage.reading
-                    && usage.problem == Some(UsageProblem::SignedOut)
-                    && usage
-                        .started
-                        .is_some_and(|at| now.saturating_sub(at) <= STALE_AFTER)
-            })
+        // No account: what this search heard counts.
+        let Some(account) = state.store.account_for(provider, None) else {
+            return state.search.signed_out.contains(&provider);
+        };
+        // An account, also one added during this search: its latest read counts while it is fresh.
+        state.usage.get(&account.id).is_some_and(|usage| {
+            !usage.reading
+                && usage.problem == Some(UsageProblem::SignedOut)
+                && usage
+                    .started
+                    .is_some_and(|at| now.saturating_sub(at) <= STALE_AFTER)
+        })
     }
 
     /// Asks the tools about these folders, a few at a time, and adds what is signed in.
@@ -2299,6 +2299,18 @@ mod tests {
         answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
         signed_in: Option<bool>,
     ) -> Computer {
+        let places = Places {
+            around,
+            ..places(root)
+        };
+        computer_at(places, answer, move |_, _| signed_in)
+    }
+
+    fn computer_at(
+        places: Places,
+        answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
+        sign_in: impl Fn(Provider, Option<&Path>) -> Option<bool> + Send + Sync + 'static,
+    ) -> Computer {
         let asked = Asked::default();
         let noted = Arc::clone(&asked);
         let time = Arc::new(Mutex::new(Now {
@@ -2307,15 +2319,12 @@ mod tests {
         }));
         let clock = Arc::clone(&time);
         let service = AiService::new(
-            Places {
-                around,
-                ..places(root)
-            },
+            places,
             Box::new(move |provider, folder: Option<&Path>| {
                 lock(&noted).push((provider, folder.map(Path::to_path_buf)));
                 answer(provider, folder)
             }),
-            Box::new(move |_, _| signed_in),
+            Box::new(sign_in),
             Box::new(|_| None),
             Box::new(|_| {}),
             Box::new(move || *lock(&clock)),
@@ -2879,6 +2888,44 @@ mod tests {
         setup.search_ends();
         setup.no_ask();
         running.send(Ok(window(1.0))).unwrap();
+    }
+
+    #[test]
+    fn the_copy_is_left_alone_when_the_default_folder_cannot_be_looked_at() {
+        let (root, copy, around) = with_copy();
+        // The system refuses this name with an error that is not "not found".
+        let places = Places {
+            home: root.path().join("home\0"),
+            around,
+            ..places(root.path())
+        };
+        let computer = computer_at(places, |_, _| signed_in(), |_, _| Some(true));
+        assert!(computer.search(false).accounts.is_empty());
+        assert!(!computer.asked().contains(&(Provider::Codex, Some(copy))));
+    }
+
+    #[test]
+    fn a_default_folder_that_became_an_account_goes_by_its_own_state() {
+        let (root, _, around) = with_copy();
+        // With the default folder, one more than is asked about at once: the last waits its turn.
+        for id in ["a", "b", "c", "d"] {
+            let accounts = root.path().join("apps/orca/codex-accounts");
+            make(&[&accounts.join(id).join("home")]);
+        }
+        let setup = service_with(root, around);
+        setup.service.search(false);
+        let first: Vec<Ask> = (0..ASKED_AT_ONCE).map(|_| setup.next_ask()).collect();
+        for (_, send) in first {
+            send.send(Err(UsageProblem::SignedOut)).unwrap();
+        }
+        let (_, last) = setup.next_ask();
+        // The search has heard that the default folder is signed out. Then it is signed in and
+        // added by hand.
+        let id = by_hand_codex(&setup.service);
+        setup.answer(&id, Ok(window(1.0)));
+        last.send(Err(UsageProblem::SignedOut)).unwrap();
+        setup.no_ask();
+        assert_eq!(names(&setup.search_ends()), ["Mine"]);
     }
 
     #[test]
