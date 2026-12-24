@@ -51,6 +51,10 @@ const READ_ARGS: [&str; 13] = [
     "0.01",
     "--settings",
 ];
+/// Part of the note Claude Code prints when it cannot get new numbers and shows ones it saved up to
+/// an hour before. The report itself says nothing about their age, so this depends on the tool's
+/// wording.
+const SAVED_NUMBERS: &str = "last-known usage";
 /// Background tasks that are agents still working. A left-running shell or monitor is not.
 const WORKING_TASKS: [&str; 2] = ["subagent", "workflow"];
 
@@ -274,12 +278,15 @@ struct Shown {
     /// The first line lists `usage` as a command and no skill of that name. A command file in its
     /// place would look the same; the read's settings keep the person's and any folder's out.
     not_replaced: bool,
+    /// The run says that its numbers are saved ones.
+    saved: bool,
     report: Option<Value>,
 }
 
 fn look(lines: &[String]) -> Shown {
     let mut shown = Shown::default();
     for line in lines {
+        shown.saved |= line.contains(SAVED_NUMBERS);
         let Ok(mut value) = serde_json::from_str::<Value>(line.trim()) else {
             continue;
         };
@@ -326,6 +333,10 @@ fn parse(lines: &[String], cut: Option<UsageProblem>) -> Result<Vec<UsageWindow>
     }
     if shown.billed || (shown.turned && !shown.built_in) {
         return Err(UsageProblem::CostReported);
+    }
+    // Not a new reading: the one before stays, with its own time.
+    if shown.saved {
+        return Err(UsageProblem::Failed);
     }
     let Some(mut report) = shown.report else {
         return Err(UsageProblem::NoLimits);
@@ -545,6 +556,22 @@ mod tests {
             if !free {
                 assert_eq!(judged(&lines), Err(UsageProblem::CostReported));
             }
+        }
+    }
+
+    #[test]
+    fn saved_numbers_are_not_a_new_reading() {
+        let good = run(&report(&LIMITS.replace('\n', " ")), "0");
+        let note = "Showing last-known usage (12 minutes old)";
+        let in_answer = good[1].replace(
+            r#""message":{}"#,
+            &format!(r#""message":{{"content":[{{"type":"text","text":"{note}"}}]}}"#),
+        );
+        let in_result = good[2].replace(r#"{"type""#, &format!(r#"{{"result":"{note}","type""#));
+        for (at, line) in [(1, in_answer), (2, in_result)] {
+            let mut lines = good.clone();
+            lines[at] = line;
+            assert_eq!(judged(&lines), Err(UsageProblem::Failed), "{lines:?}");
         }
     }
 

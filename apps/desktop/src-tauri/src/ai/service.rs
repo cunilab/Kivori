@@ -1062,17 +1062,20 @@ mod tests {
         let setup = setup();
         let work = setup.account("work");
         setup.answer(&work, Ok(window(25.0)));
+        let read_at = setup.dto(&work).usage.read_at;
         for problem in [
             UsageProblem::Timeout,
             UsageProblem::BadFormat,
             UsageProblem::NotInstalled,
             UsageProblem::Failed,
         ] {
+            setup.pass(1_000);
             setup.service.refresh(&work).unwrap();
             setup.answer(&work, Err(problem));
             let usage = setup.dto(&work).usage;
             assert_eq!(usage.problem, Some(problem));
             assert_eq!(usage.windows, window(25.0));
+            assert_eq!(usage.read_at, read_at, "with its own time");
         }
         setup.service.refresh(&work).unwrap();
         setup.answer(&work, Err(UsageProblem::SignedOut));
