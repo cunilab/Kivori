@@ -294,7 +294,7 @@ fn look(lines: &[String]) -> Shown {
 /// turn or says that the built-in command ran.
 fn parse(lines: &[String], cut: Option<UsageProblem>) -> Result<Vec<UsageWindow>, UsageProblem> {
     if lines.iter().all(|line| line.trim().is_empty()) {
-        return Err(cut.unwrap_or(UsageProblem::BadFormat));
+        return Err(UsageProblem::NoAnswer);
     }
     let shown = look(lines);
     if !shown.ended {
@@ -583,7 +583,11 @@ mod tests {
                 "{changed}"
             );
         }
-        assert_eq!(judged(&[]), Err(UsageProblem::BadFormat));
+        assert_eq!(judged(&[]), Err(UsageProblem::NoAnswer));
+        assert_eq!(
+            parse(&["\r\n".to_string()], Some(UsageProblem::Timeout)),
+            Err(UsageProblem::NoAnswer)
+        );
     }
 
     #[test]

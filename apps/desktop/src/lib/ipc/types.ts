@@ -902,6 +902,7 @@ export const AI_USAGE_PROBLEMS = [
   'notInstalled',
   'signedOut',
   'timeout',
+  'noAnswer',
   'badFormat',
   'noLimits',
   'costReported',

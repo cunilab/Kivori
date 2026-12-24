@@ -22,6 +22,8 @@ const ENDPOINT_FILE: &str = "ai-endpoint.json";
 const WORK_DIR: &str = "ai-read";
 /// How often an account is read.
 const POLL_EVERY: u64 = 5 * 60_000;
+/// The longest wait for an account whose tool keeps printing nothing.
+const LONGEST_GAP: u64 = 60 * 60_000;
 /// The soonest an account is read again because an agent finished.
 const AFTER_FINISH_GAP: u64 = 30_000;
 /// Numbers older than this are marked as old.
@@ -139,14 +141,16 @@ struct Usage {
     started: Option<u64>,
     /// An agent finished since then.
     wanted: bool,
+    /// How many reads in a row printed nothing.
+    unanswered: u32,
 }
 
 impl Usage {
     fn due(&self, now: u64) -> bool {
-        let wait = if self.wanted {
-            AFTER_FINISH_GAP
-        } else {
-            POLL_EVERY
+        let wait = match self.unanswered {
+            0 if self.wanted => AFTER_FINISH_GAP,
+            0 => POLL_EVERY,
+            times => (POLL_EVERY << (times - 1).min(4)).min(LONGEST_GAP),
         };
         !self.reading
             && self
@@ -490,6 +494,10 @@ impl AiService {
                 return;
             };
             usage.reading = false;
+            usage.unanswered = match result {
+                Err(UsageProblem::NoAnswer) => usage.unanswered.saturating_add(1),
+                _ => 0,
+            };
             match result {
                 Ok(windows) => {
                     usage.windows = windows;
@@ -972,6 +980,33 @@ mod tests {
         setup.service.tick();
         setup.answer(&work, Ok(window(3.0)));
         assert_eq!(setup.reads.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn a_read_that_printed_nothing_is_tried_again_with_growing_gaps() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Err(UsageProblem::NoAnswer));
+        let gaps = [1, 2, 4, 8].map(|times| times * POLL_EVERY);
+        for gap in gaps.into_iter().chain([LONGEST_GAP, LONGEST_GAP]) {
+            // A finished agent does not bring it forward.
+            setup.hear(&work, "s", AgentEvent::Started);
+            setup.hear(&work, "s", AgentEvent::Finished);
+            setup.pass(gap - 1);
+            setup.service.tick();
+            assert!(!setup.dto(&work).usage.reading, "{gap}: too soon");
+            setup.pass(1);
+            setup.service.tick();
+            setup.answer(&work, Err(UsageProblem::NoAnswer));
+        }
+        // Any answer goes back to the usual pace.
+        for answer in [Err(UsageProblem::Timeout), Ok(window(1.0))] {
+            setup.service.refresh(&work).unwrap();
+            setup.answer(&work, answer);
+            setup.pass(POLL_EVERY);
+            setup.service.tick();
+            setup.answer(&work, Err(UsageProblem::NoAnswer));
+        }
     }
 
     #[test]

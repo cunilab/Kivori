@@ -61,6 +61,8 @@ tokens! {
         NotInstalled => "notInstalled",
         SignedOut => "signedOut",
         Timeout => "timeout",
+        /// The tool printed nothing at all. It is asked again, less often each time.
+        NoAnswer => "noAnswer",
         BadFormat => "badFormat",
         NoLimits => "noLimits",
         /// The read was billed, or did not say it was free. Kivori stops reading that account.

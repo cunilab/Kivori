@@ -284,7 +284,7 @@ mod tests {
             "\n"
         );
         for (said, problem) in [
-            (String::new(), Some(UsageProblem::Timeout)),
+            (String::new(), Some(UsageProblem::NoAnswer)),
             // Nothing took the place of `/usage`: a slow or offline computer.
             (init(""), Some(UsageProblem::Timeout)),
             (init(r#""usage""#), Some(UsageProblem::CostReported)),

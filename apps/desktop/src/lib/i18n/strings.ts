@@ -121,6 +121,7 @@ export const strings = {
         notInstalled: '{tool} was not found on this computer.',
         signedOut: 'Signed out. Sign in with {tool}, then test again.',
         timeout: '{tool} did not answer in time.',
+        noAnswer: '{tool} gave no answer. Kivori tries again later, waiting longer each time.',
         badFormat:
           '{tool} answered in a way Kivori does not understand. Check for updates to Kivori and {tool}.',
         noLimits: '{tool} reports no plan limits for this sign-in, for example with an API key.',
