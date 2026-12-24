@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -31,7 +32,6 @@ const CREDENTIALS: [&str; 13] = [
 ];
 /// The only settings a read uses: no hooks or status line, and no skill or command in place of
 /// `/usage`, which would be a paid turn.
-const SETTINGS_FILE: &str = "read-settings.json";
 const SETTINGS: &str = "{\"disableAllHooks\": true, \"skillOverrides\": {\"usage\": \"off\"}}\n";
 /// How `/usage` is run. The person's, a project's and any parent folder's settings, skills and
 /// commands are not loaded. Should a model turn start all the same, it has no tools and ends after
@@ -89,6 +89,26 @@ const HOOKS: [HookSpec; 10] = [
     hook("SessionEnd", false, 3),
 ];
 
+/// The settings file of one read. No other read writes it, so none sees it half-written, and it is
+/// removed when the read ends.
+struct ReadSettings(PathBuf);
+
+impl ReadSettings {
+    fn write(folder: &Path) -> std::io::Result<Self> {
+        static READS: AtomicU64 = AtomicU64::new(0);
+        let read = READS.fetch_add(1, Ordering::Relaxed);
+        let file = Self(folder.join(format!("read-settings-{}-{read}.json", std::process::id())));
+        std::fs::write(&file.0, SETTINGS)?;
+        Ok(file)
+    }
+}
+
+impl Drop for ReadSettings {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 pub struct Claude;
 
 impl Tool for Claude {
@@ -140,10 +160,9 @@ impl Tool for Claude {
     }
 
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
-        let settings = context.work_dir.join(SETTINGS_FILE);
-        std::fs::write(&settings, SETTINGS).map_err(|_| UsageProblem::Failed)?;
+        let settings = ReadSettings::write(context.work_dir).map_err(|_| UsageProblem::Failed)?;
         let mut command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
-        command.args(READ_ARGS).arg(&settings);
+        command.args(READ_ARGS).arg(&settings.0);
         let mut run = Run::start(command, context.timeout)?;
         // On standard input, never as an argument: a shell that rewrote `/usage` into a path would
         // turn the read into a paid turn.

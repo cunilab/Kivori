@@ -215,8 +215,14 @@ mod tests {
     fn fake_claude(dir: &Path) -> std::path::PathBuf {
         fake(
             dir,
-            "@echo off\ncd /d \"%~dp0\"\nif \"%1\"==\"auth\" goto auth\necho %*> args.txt\nfindstr \"^\" > stdin.txt\ntype run.jsonl\nexit /b 0\n:auth\ntype auth.json\nexit /b 1\n",
-            "if [ \"$1\" = auth ]; then cat auth.json; exit 1; fi\nprintf '%s\\n' \"$*\" > args.txt\ncat > stdin.txt\ncat run.jsonl\n",
+            "@echo off\ncd /d \"%~dp0\"\nif \"%1\"==\"auth\" goto auth\necho %*> args.txt\n\
+             :next\nif \"%~1\"==\"\" goto read\n\
+             if \"%~1\"==\"--settings\" copy /y \"%~2\" seen-settings.json >nul\nshift\ngoto next\n\
+             :read\nfindstr \"^\" > stdin.txt\ntype run.jsonl\nexit /b 0\n\
+             :auth\ntype auth.json\nexit /b 1\n",
+            "if [ \"$1\" = auth ]; then cat auth.json; exit 1; fi\nprintf '%s\\n' \"$*\" > args.txt\n\
+             for a in \"$@\"; do if [ \"$p\" = --settings ]; then cp \"$a\" seen-settings.json; fi; p=$a; done\n\
+             cat > stdin.txt\ncat run.jsonl\n",
         )
     }
 
@@ -257,10 +263,23 @@ mod tests {
         ] {
             assert!(args.contains(wanted), "{wanted} in {args}");
         }
-        let settings = std::fs::read_to_string(root.join("read-settings.json")).unwrap();
+        let settings = std::fs::read_to_string(root.join("seen-settings.json")).unwrap();
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
         assert_eq!(settings["disableAllHooks"], true);
         assert_eq!(settings["skillOverrides"]["usage"], "off");
+        // Each read has a settings file of its own, gone when the read is over.
+        let used = || {
+            let args = std::fs::read_to_string(root.join("args.txt")).unwrap();
+            let path = args.split("--settings").nth(1).unwrap().replace('"', "");
+            std::path::PathBuf::from(path.trim())
+        };
+        let first = used();
+        read(Provider::Claude, &program, root).unwrap();
+        assert_ne!(used(), first);
+        for path in [first, used()] {
+            assert_eq!(path.parent(), Some(root));
+            assert!(!path.exists(), "{}", path.display());
+        }
     }
 
     #[test]
