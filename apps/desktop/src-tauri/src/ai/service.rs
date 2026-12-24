@@ -210,6 +210,14 @@ struct Reading {
     accounts: Vec<String>,
 }
 
+/// What reserving an account's read left to do.
+enum Reserved {
+    /// Ask the tool about this folder.
+    Ask(Key, Option<PathBuf>),
+    /// A read of the folder is running, and its answer is this account's too.
+    Joined,
+}
+
 #[derive(Debug)]
 struct State {
     reading: HashMap<Key, Reading>,
@@ -881,52 +889,59 @@ impl AiService {
 
     /// Reads one account in the background, unless it is already being read.
     fn read(&self, id: &str) {
+        let reserved = self.reserve_read(&mut lock(&self.shared.state), id);
+        if let Some(reserved) = reserved {
+            self.start_read(reserved);
+        }
+    }
+
+    /// Marks an account as being read and reserves its folder. `None`: there is nothing to read.
+    fn reserve_read(&self, state: &mut State, id: &str) -> Option<Reserved> {
+        let account = state.store.get(id)?;
+        if !account.usage_enabled || account.usage_billed {
+            return None;
+        }
+        let (provider, folder) = (account.provider, account.folder.clone());
+        let usage = state.usage.entry(id.to_string()).or_default();
+        if usage.reading {
+            return None;
+        }
+        usage.reading = true;
+        usage.wanted = false;
         let now = (self.shared.clock)().up;
-        let start = {
-            let mut guard = lock(&self.shared.state);
-            let state = &mut *guard;
-            let Some(account) = state.store.get(id) else {
-                return;
-            };
-            if !account.usage_enabled || account.usage_billed {
-                return;
+        let key = (
+            provider,
+            state.store.folder_identity(provider, folder.as_deref()),
+        );
+        Some(match state.reading.entry(key.clone()) {
+            // The search asks about it, or an account removed since is being read: that answer is
+            // this account's.
+            Entry::Occupied(mut running) => {
+                usage.started = Some(running.get().started);
+                running.get_mut().accounts.push(id.to_string());
+                Reserved::Joined
             }
-            let (provider, folder) = (account.provider, account.folder.clone());
-            let usage = state.usage.entry(id.to_string()).or_default();
-            if usage.reading {
-                return;
+            Entry::Vacant(free) => {
+                usage.started = Some(now);
+                free.insert(Reading {
+                    started: now,
+                    accounts: vec![id.to_string()],
+                });
+                Reserved::Ask(key, folder)
             }
-            usage.reading = true;
-            usage.wanted = false;
-            let key = (
-                provider,
-                state.store.folder_identity(provider, folder.as_deref()),
-            );
-            match state.reading.entry(key.clone()) {
-                // The search asks about it, or an account removed since is being read: that
-                // answer is this account's.
-                Entry::Occupied(mut running) => {
-                    usage.started = Some(running.get().started);
-                    running.get_mut().accounts.push(id.to_string());
-                    None
-                }
-                Entry::Vacant(free) => {
-                    usage.started = Some(now);
-                    free.insert(Reading {
-                        started: now,
-                        accounts: vec![id.to_string()],
-                    });
-                    Some((key, provider, folder))
-                }
-            }
-        };
+        })
+    }
+
+    /// Tells about a reservation and asks the tool, unless a running read answers it. Never under
+    /// the lock: the tool takes its time.
+    fn start_read(&self, reserved: Reserved) {
         self.publish();
-        let Some((key, provider, folder)) = start else {
+        let Reserved::Ask(key, folder) = reserved else {
             return;
         };
         let service = self.clone();
         std::thread::spawn(move || {
-            let result = (service.shared.reader)(provider, folder.as_deref());
+            let result = (service.shared.reader)(key.0, folder.as_deref());
             service.finish_read(&key, &result);
         });
     }
@@ -982,11 +997,17 @@ impl AiService {
     }
 
     pub fn add(&self, new: &NewAccount) -> Result<Snapshot, AccountError> {
-        let account =
-            lock(&self.shared.state)
+        // Saved and reserved under one lock, so that no answer about the folder comes between.
+        let reserved = {
+            let mut state = lock(&self.shared.state);
+            let account = state
                 .store
                 .add(new.provider, &new.name, new.folder.as_deref())?;
-        self.read(&account.id);
+            self.reserve_read(&mut state, &account.id)
+        };
+        if let Some(reserved) = reserved {
+            self.start_read(reserved);
+        }
         self.check_versions();
         Ok(self.publish())
     }
@@ -1171,8 +1192,11 @@ mod tests {
         version_asks: Arc<AtomicUsize>,
         /// Makes the next snapshot take this long to send, and says here when it began.
         slow: Arc<Mutex<Slow>>,
+        /// Run at each reading of the clock until it says it is done.
+        on_clock: OnClock,
     }
 
+    type OnClock = Arc<Mutex<Option<Box<dyn FnMut() -> bool + Send>>>>;
     type Slow = Option<(Duration, mpsc::Sender<()>)>;
     type Answer = Result<Vec<UsageWindow>, UsageProblem>;
 
@@ -1215,6 +1239,8 @@ mod tests {
         let asks = Arc::clone(&version_asks);
         let slow = Arc::new(Mutex::new(Slow::None));
         let slowed = Arc::clone(&slow);
+        let on_clock = OnClock::default();
+        let hooked = Arc::clone(&on_clock);
         let service = AiService::new(
             Places {
                 around,
@@ -1235,7 +1261,16 @@ mod tests {
                 }
                 lock(&telling).push(snapshot.clone());
             }),
-            Box::new(move || *lock(&telling_time)),
+            Box::new(move || {
+                // Taken out while it runs: it may read the clock itself.
+                let hook = lock(&hooked).take();
+                if let Some(mut hook) = hook {
+                    if !hook() {
+                        *lock(&hooked) = Some(hook);
+                    }
+                }
+                *lock(&telling_time)
+            }),
         );
         Setup {
             root,
@@ -1248,6 +1283,7 @@ mod tests {
             version_gate,
             version_asks,
             slow,
+            on_clock,
         }
     }
 
@@ -1428,6 +1464,48 @@ mod tests {
 
         // The search's answer is the account's first read, and a possible charge pauses it.
         assert_eq!(names(&setup.search_ends()), ["Mine"]);
+        let usage = setup.dto(&id).usage;
+        assert!(!usage.reading);
+        assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
+        setup.no_ask();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn no_answer_comes_between_saving_a_folder_added_by_hand_and_reserving_it() {
+        let (setup, _) = gated(&[]);
+        setup.service.search(false);
+        let (_, send) = setup.next_ask();
+        // The search's answer arrives as soon as adding by hand has saved the account.
+        let shared = Arc::clone(&setup.service.shared);
+        let service = setup.service.clone();
+        let mut send = Some(send);
+        *lock(&setup.on_clock) = Some(Box::new(move || {
+            // Locked, the answer has to wait. Free, it gets in at once.
+            let free = shared.state.try_lock().ok();
+            if free
+                .as_ref()
+                .is_some_and(|state| state.store.accounts().is_empty())
+            {
+                return false;
+            }
+            let gets_in = free.is_some();
+            drop(free);
+            let answer = Err(UsageProblem::CostReported);
+            send.take().unwrap().send(answer).unwrap();
+            let end = Instant::now() + WAIT;
+            while gets_in && service.snapshot().search.state == SearchState::Running {
+                assert!(Instant::now() < end, "the search did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        }));
+
+        let id = setup.by_hand(None);
+        assert_eq!(names(&setup.search_ends()), ["Mine"]);
+        setup.no_ask();
         let usage = setup.dto(&id).usage;
         assert!(!usage.reading);
         assert_eq!(usage.problem, Some(UsageProblem::CostReported));
