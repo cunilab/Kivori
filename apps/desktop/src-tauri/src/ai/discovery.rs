@@ -76,7 +76,7 @@ pub struct Candidate {
     pub provider: Provider,
     /// `None` = the tool's own default folder.
     pub folder: Option<PathBuf>,
-    /// Asked about only when the default folder is not signed in.
+    /// Asked about only when the default folder is not there or is signed out.
     pub copy: bool,
 }
 

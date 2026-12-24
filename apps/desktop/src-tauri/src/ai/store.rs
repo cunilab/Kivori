@@ -234,6 +234,16 @@ impl AccountStore {
                 .any(|saved| self.is_same(provider, saved, &wanted))
     }
 
+    /// Whether the person removed the account of this folder.
+    #[must_use]
+    pub fn was_removed(&self, provider: Provider, folder: Option<&Path>) -> bool {
+        let wanted = self.folder_identity(provider, folder);
+        self.file
+            .removed
+            .iter()
+            .any(|saved| self.is_same(provider, saved, &wanted))
+    }
+
     /// The folders without an account where asking may have cost something.
     #[must_use]
     pub fn costly(&self) -> Vec<PathBuf> {

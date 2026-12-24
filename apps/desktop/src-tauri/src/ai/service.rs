@@ -235,6 +235,8 @@ struct Search {
     done: bool,
     /// Saved when the search is over.
     unchecked: Vec<(Provider, Option<PathBuf>)>,
+    /// The tools whose default folder this search heard is signed out.
+    signed_out: HashSet<Provider>,
     full: bool,
 }
 
@@ -604,7 +606,7 @@ impl AiService {
         self.ask(&own);
         let copies: Vec<_> = copies
             .into_iter()
-            .filter(|copy| !self.default_is_covered(copy.provider))
+            .filter(|copy| self.may_ask_copy(copy.provider))
             .collect();
         self.ask(&copies);
         {
@@ -627,20 +629,31 @@ impl AiService {
             .unwrap_or_else(|| default_folder(candidate.provider, &self.shared.places.home))
     }
 
-    /// Whether a copy of the default folder has nothing to add: that folder is an account that is
-    /// not known to be signed out, or the person removed it.
-    fn default_is_covered(&self, provider: Provider) -> bool {
+    /// Whether to ask about a copy of the default folder: only when that folder is not there, or its
+    /// tool said just now that it is signed out. Never when the person removed its account.
+    fn may_ask_copy(&self, provider: Provider) -> bool {
+        let now = (self.shared.clock)().up;
         let state = lock(&self.shared.state);
-        let signed_out = state
+        if state.store.was_removed(provider, None) {
+            return false;
+        }
+        if !default_folder(provider, &self.shared.places.home).is_dir()
+            || state.search.signed_out.contains(&provider)
+        {
+            return true;
+        }
+        // An account already, so this search did not ask: its latest read counts while it is fresh.
+        state
             .store
             .account_for(provider, None)
-            .is_some_and(|account| {
-                state
-                    .usage
-                    .get(&account.id)
-                    .is_some_and(|usage| usage.problem == Some(UsageProblem::SignedOut))
-            });
-        !state.store.is_new(provider, None) && !signed_out
+            .and_then(|account| state.usage.get(&account.id))
+            .is_some_and(|usage| {
+                !usage.reading
+                    && usage.problem == Some(UsageProblem::SignedOut)
+                    && usage
+                        .started
+                        .is_some_and(|at| now.saturating_sub(at) <= STALE_AFTER)
+            })
     }
 
     /// Asks the tools about these folders, a few at a time, and adds what is signed in.
@@ -722,6 +735,9 @@ impl AiService {
     ) {
         let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
         let mut state = lock(&self.shared.state);
+        if folder.is_none() && answer == Err(UsageProblem::SignedOut) {
+            state.search.signed_out.insert(provider);
+        }
         let waiting = state
             .reading
             .remove(key)
@@ -2646,6 +2662,94 @@ mod tests {
             assert_eq!(names(&computer.search(true)), ["Codex"]);
             assert!(!asked_copy(computer.asked()));
         }
+    }
+
+    /// A computer with the default Codex folder and Orca's shared copy of it, named by `CODEX_HOME`.
+    fn with_copy() -> (tempfile::TempDir, PathBuf, Around) {
+        let root = tempfile::tempdir().unwrap();
+        let copy = root.path().join("apps/orca/codex-runtime-home/home");
+        make(&[&root.path().join("home/.codex"), &copy]);
+        let around = Around {
+            codex_env: Some(copy.clone()),
+            ..with_apps(root.path())
+        };
+        (root, copy, around)
+    }
+
+    fn by_hand_codex(service: &AiService) -> String {
+        let added = service
+            .add(&NewAccount {
+                provider: Provider::Codex,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        added.accounts.last().unwrap().id.clone()
+    }
+
+    #[test]
+    fn the_copied_codex_folder_is_left_alone_when_the_default_one_gave_no_clear_answer() {
+        for problem in [
+            UsageProblem::Timeout,
+            UsageProblem::Failed,
+            UsageProblem::NoLimits,
+            UsageProblem::CostReported,
+        ] {
+            let (root, copy, around) = with_copy();
+            let computer = computer_told(
+                root.path(),
+                around,
+                move |_, folder| match folder {
+                    None => Err(problem),
+                    Some(_) => signed_in(),
+                },
+                None,
+            );
+            assert!(computer.search(false).accounts.is_empty(), "{problem:?}");
+            assert!(
+                computer
+                    .asked()
+                    .iter()
+                    .all(|(_, f)| f.as_ref() != Some(&copy)),
+                "{problem:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_signed_out_answer_of_a_saved_account_lets_the_copy_be_asked_about() {
+        for (later, asked) in [(0, true), (STALE_AFTER + 1, false)] {
+            let (root, copy, around) = with_copy();
+            let computer = computer(root.path(), around, |_, folder| match folder {
+                None => Err(UsageProblem::SignedOut),
+                Some(_) => signed_in(),
+            });
+            let id = by_hand_codex(&computer.service);
+            let started = Instant::now();
+            while computer.service.snapshot().accounts[0].usage.reading {
+                assert!(started.elapsed() < WAIT, "the read did not finish");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(computer.asked(), [(Provider::Codex, None)], "{id}");
+            lock(&computer.time).up += later;
+            computer.search(false);
+            let copies = computer.asked();
+            assert_eq!(copies.contains(&(Provider::Codex, Some(copy))), asked);
+        }
+    }
+
+    #[test]
+    fn the_copy_is_left_alone_while_the_default_account_is_being_read() {
+        let (root, _, around) = with_copy();
+        let setup = service_with(root, around);
+        let id = by_hand_codex(&setup.service);
+        setup.answer(&id, Err(UsageProblem::SignedOut));
+        setup.service.refresh(&id).unwrap();
+        let (_, running) = setup.next_ask();
+        setup.service.search(false);
+        setup.search_ends();
+        setup.no_ask();
+        running.send(Ok(window(1.0))).unwrap();
     }
 
     #[test]
