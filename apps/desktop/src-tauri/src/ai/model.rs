@@ -123,4 +123,10 @@ pub struct Account {
     /// reading on again.
     #[serde(default)]
     pub usage_billed: bool,
+    /// A search added it, not the person.
+    #[serde(default)]
+    pub found: bool,
+    /// Alerts were turned on at least once, so they are not asked about again.
+    #[serde(default)]
+    pub alerts_asked: bool,
 }

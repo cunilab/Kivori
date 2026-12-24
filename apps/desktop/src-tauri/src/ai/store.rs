@@ -14,6 +14,8 @@ const TMP: &str = "ai-accounts.json.tmp";
 const MAX_BYTES: u64 = 64 * 1024;
 const MAX_ACCOUNTS: usize = 12;
 const ID_BYTES: usize = 8;
+/// How many removed folders are remembered; the oldest goes first.
+const MAX_REMOVED: usize = 64;
 
 /// Why an account change was refused. [`AccountError::code`] is what the webview translates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,10 +42,23 @@ impl AccountError {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct File {
     version: u32,
     accounts: Vec<Account>,
+    /// The first search for sign-ins has run.
+    #[serde(default)]
+    searched: bool,
+    /// The folders of removed accounts. A search does not add them again.
+    #[serde(default)]
+    removed: Vec<Removed>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Removed {
+    provider: Provider,
+    /// `None` = the tool's own default folder.
+    folder: Option<PathBuf>,
 }
 
 /// The accounts and where they are saved.
@@ -52,7 +67,8 @@ pub struct AccountStore {
     /// `None` = nowhere to save; every change then fails.
     dir: Option<PathBuf>,
     home: PathBuf,
-    accounts: Vec<Account>,
+    /// What is saved.
+    file: File,
     /// A pause of usage reading that is kept here but could not be saved yet.
     unsaved: bool,
 }
@@ -66,8 +82,16 @@ pub fn default_folder(provider: Provider, home: &Path) -> PathBuf {
     })
 }
 
+/// The start of the name of a found account.
+const fn tool_name(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => "Claude",
+        Provider::Codex => "Codex",
+    }
+}
+
 /// A form of a folder path that is equal for two spellings of one folder.
-fn identity(path: &Path) -> String {
+pub(crate) fn identity(path: &Path) -> String {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.components().collect());
     let text = real.to_string_lossy().into_owned();
     if cfg!(windows) {
@@ -103,7 +127,10 @@ impl AccountStore {
         let mut store = Self {
             dir: dir.map(Path::to_path_buf),
             home: home.to_path_buf(),
-            accounts: Vec::new(),
+            file: File {
+                version: 1,
+                ..File::default()
+            },
             unsaved: false,
         };
         let Some(dir) = dir else { return store };
@@ -118,12 +145,14 @@ impl AccountStore {
             .filter(|file| file.version == 1);
         match parsed {
             Some(file) => {
+                store.file.searched = file.searched;
+                store.file.removed = file.removed;
                 for account in file.accounts.into_iter().take(MAX_ACCOUNTS) {
                     let sound = valid_id(&account.id)
                         && clean_name(&account.name).is_ok()
                         && store.get(&account.id).is_none();
                     if sound {
-                        store.accounts.push(account);
+                        store.file.accounts.push(account);
                     }
                 }
             }
@@ -140,12 +169,12 @@ impl AccountStore {
 
     #[must_use]
     pub fn accounts(&self) -> &[Account] {
-        &self.accounts
+        &self.file.accounts
     }
 
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Account> {
-        self.accounts.iter().find(|account| account.id == id)
+        self.file.accounts.iter().find(|account| account.id == id)
     }
 
     /// The folder this account's tool actually uses.
@@ -155,6 +184,110 @@ impl AccountStore {
             .folder
             .clone()
             .unwrap_or_else(|| default_folder(account.provider, &self.home))
+    }
+
+    /// One folder of one tool, however it is spelled.
+    fn folder_identity(&self, provider: Provider, folder: Option<&Path>) -> String {
+        match folder {
+            Some(folder) => identity(folder),
+            None => identity(&default_folder(provider, &self.home)),
+        }
+    }
+
+    fn has_account(&self, provider: Provider, wanted: &str) -> bool {
+        self.accounts().iter().any(|account| {
+            account.provider == provider
+                && self.folder_identity(provider, account.folder.as_deref()) == wanted
+        })
+    }
+
+    fn is_removed(&self, provider: Provider, removed: &Removed, wanted: &str) -> bool {
+        removed.provider == provider
+            && self.folder_identity(provider, removed.folder.as_deref()) == wanted
+    }
+
+    /// Whether a search may add this folder: it is no account yet and was never removed.
+    #[must_use]
+    pub fn is_new(&self, provider: Provider, folder: Option<&Path>) -> bool {
+        let wanted = self.folder_identity(provider, folder);
+        !self.has_account(provider, &wanted)
+            && !self
+                .file
+                .removed
+                .iter()
+                .any(|removed| self.is_removed(provider, removed, &wanted))
+    }
+
+    /// Whether no other account fits.
+    #[must_use]
+    pub fn full(&self) -> bool {
+        self.accounts().len() >= MAX_ACCOUNTS
+    }
+
+    /// Whether the first search has run.
+    #[must_use]
+    pub fn searched(&self) -> bool {
+        self.file.searched
+    }
+
+    pub fn set_searched(&mut self) -> Result<(), AccountError> {
+        if self.file.searched {
+            return Ok(());
+        }
+        let mut next = self.file.clone();
+        next.searched = true;
+        self.save(next)
+    }
+
+    /// Adds a sign-in a search found, under the next free name of its tool. `usage_billed`: asking
+    /// about it may have cost something, so it is not read again until the person says so.
+    pub fn add_found(
+        &mut self,
+        provider: Provider,
+        folder: Option<&Path>,
+        usage_billed: bool,
+    ) -> Result<Account, AccountError> {
+        let base = tool_name(provider);
+        let name = (1..=MAX_ACCOUNTS + 1)
+            .map(|number| match number {
+                1 => base.to_string(),
+                _ => format!("{base} {number}"),
+            })
+            .find(|name| {
+                !self
+                    .accounts()
+                    .iter()
+                    .any(|account| account.name.eq_ignore_ascii_case(name))
+            })
+            .ok_or(AccountError::Failed)?;
+        self.insert(Account {
+            id: new_id()?,
+            provider,
+            name,
+            folder: folder.map(Path::to_path_buf),
+            usage_enabled: true,
+            alerts_enabled: false,
+            usage_billed,
+            found: true,
+            alerts_asked: false,
+        })
+    }
+
+    fn insert(&mut self, account: Account) -> Result<Account, AccountError> {
+        let wanted = self.folder_identity(account.provider, account.folder.as_deref());
+        if self.has_account(account.provider, &wanted) {
+            return Err(AccountError::FolderUsed);
+        }
+        if self.full() {
+            return Err(AccountError::Failed);
+        }
+        let mut next = self.file.clone();
+        // Added again: a later removal is what counts then.
+        next.removed
+            .retain(|removed| !self.is_removed(account.provider, removed, &wanted));
+        next.accounts.push(account.clone());
+        self.save(next)?;
+        Ok(account)
     }
 
     /// Adds an account. One folder is one account.
@@ -176,7 +309,7 @@ impl AccountStore {
                 Some(path)
             }
         };
-        let account = Account {
+        self.insert(Account {
             id: new_id()?,
             provider,
             name,
@@ -184,22 +317,9 @@ impl AccountStore {
             usage_enabled: true,
             alerts_enabled: false,
             usage_billed: false,
-        };
-        let wanted = identity(&self.config_dir(&account));
-        if self
-            .accounts
-            .iter()
-            .any(|other| other.provider == provider && identity(&self.config_dir(other)) == wanted)
-        {
-            return Err(AccountError::FolderUsed);
-        }
-        if self.accounts.len() >= MAX_ACCOUNTS {
-            return Err(AccountError::Failed);
-        }
-        let mut next = self.accounts.clone();
-        next.push(account.clone());
-        self.save(next)?;
-        Ok(account)
+            found: false,
+            alerts_asked: false,
+        })
     }
 
     pub fn update(
@@ -210,14 +330,16 @@ impl AccountStore {
         alerts_enabled: bool,
     ) -> Result<(), AccountError> {
         let name = clean_name(name)?;
-        let mut next = self.accounts.clone();
+        let mut next = self.file.clone();
         let account = next
+            .accounts
             .iter_mut()
             .find(|account| account.id == id)
             .ok_or(AccountError::Unknown)?;
         account.name = name;
         account.usage_enabled = usage_enabled;
         account.alerts_enabled = alerts_enabled;
+        account.alerts_asked |= alerts_enabled;
         self.save(next)
     }
 
@@ -228,8 +350,9 @@ impl AccountStore {
 
     /// A billed read is remembered at once, saved or not. See [`Self::retry_save`].
     pub fn set_billed(&mut self, id: &str, billed: bool) -> Result<(), AccountError> {
-        let mut next = self.accounts.clone();
+        let mut next = self.file.clone();
         let account = next
+            .accounts
             .iter_mut()
             .find(|account| account.id == id)
             .ok_or(AccountError::Unknown)?;
@@ -238,7 +361,7 @@ impl AccountStore {
         }
         account.usage_billed = billed;
         if billed {
-            self.accounts.clone_from(&next);
+            self.file.clone_from(&next);
         }
         let saved = self.save(next);
         self.unsaved |= billed && saved.is_err();
@@ -250,32 +373,30 @@ impl AccountStore {
     pub fn retry_save(&mut self) {
         if self.unsaved {
             // A failure is tried again at the next call.
-            let _ = self.save(self.accounts.clone());
+            let _ = self.save(self.file.clone());
         }
     }
 
+    /// Forgets an account and remembers its folder, so that no search brings it back.
     pub fn remove(&mut self, id: &str) -> Result<(), AccountError> {
-        if self.get(id).is_none() {
-            return Err(AccountError::Unknown);
-        }
-        let next = self
-            .accounts
-            .iter()
-            .filter(|account| account.id != id)
-            .cloned()
-            .collect();
+        let account = self.get(id).ok_or(AccountError::Unknown)?;
+        let gone = Removed {
+            provider: account.provider,
+            folder: account.folder.clone(),
+        };
+        let mut next = self.file.clone();
+        next.accounts.retain(|account| account.id != id);
+        next.removed.push(gone);
+        let extra = next.removed.len().saturating_sub(MAX_REMOVED);
+        next.removed.drain(..extra);
         self.save(next)
     }
 
-    /// Writes `accounts` and adopts them only if the write succeeded.
-    fn save(&mut self, accounts: Vec<Account>) -> Result<(), AccountError> {
+    /// Writes `next` and adopts it only if the write succeeded.
+    fn save(&mut self, next: File) -> Result<(), AccountError> {
         let dir = self.dir.as_deref().ok_or(AccountError::Failed)?;
-        let file = File {
-            version: 1,
-            accounts,
-        };
-        write_atomic(dir, &file).map_err(|_| AccountError::Failed)?;
-        self.accounts = file.accounts;
+        write_atomic(dir, &next).map_err(|_| AccountError::Failed)?;
+        self.file = next;
         self.unsaved = false;
         Ok(())
     }
@@ -366,6 +487,86 @@ mod tests {
             );
         }
         assert!(store.accounts().is_empty());
+    }
+
+    #[test]
+    fn found_accounts_are_named_by_their_tool_and_one_folder_is_one_account() {
+        let (root, data, home) = folders();
+        let claude = home.join(".claude");
+        let second = root.path().join("second");
+        for folder in [&claude, &second] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let mut store = AccountStore::open(Some(&data), &home);
+        let first = store.add_found(Provider::Claude, None, false).unwrap();
+        assert!(!store.is_new(Provider::Claude, Some(&claude.join("."))));
+        let next = store
+            .add_found(Provider::Claude, Some(&second), true)
+            .unwrap();
+        let codex = store.add_found(Provider::Codex, None, false).unwrap();
+        assert_eq!(
+            [&first.name, &next.name, &codex.name],
+            ["Claude", "Claude 2", "Codex"]
+        );
+        assert!(first.found && first.usage_enabled && !first.alerts_enabled);
+        assert!(next.usage_billed && !first.usage_billed);
+        assert_eq!(
+            store.add_found(Provider::Claude, Some(&claude), false),
+            Err(AccountError::FolderUsed)
+        );
+    }
+
+    #[test]
+    fn a_removed_folder_is_not_found_again_but_can_be_added_by_hand() {
+        let (_root, data, home) = folders();
+        let claude = home.join(".claude");
+        fs::create_dir_all(&claude).unwrap();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let found = store.add_found(Provider::Claude, None, false).unwrap();
+        store.remove(&found.id).unwrap();
+
+        let mut store = AccountStore::open(Some(&data), &home);
+        for spelling in [None, Some(claude.clone())] {
+            assert!(!store.is_new(Provider::Claude, spelling.as_deref()));
+        }
+        // The same folder of the other tool was not removed.
+        assert!(store.is_new(Provider::Codex, Some(&claude)));
+        let again = store.add(Provider::Claude, "Mine", None).unwrap();
+        assert!(!again.found);
+        store.remove(&again.id).unwrap();
+        assert!(!store.is_new(Provider::Claude, None));
+    }
+
+    #[test]
+    fn a_search_leaves_hand_added_accounts_and_is_remembered() {
+        let (_root, data, home) = folders();
+        fs::create_dir_all(&data).unwrap();
+        // As saved before accounts could be found.
+        let old = serde_json::json!({"version": 1, "accounts": [{
+            "id": "0123456789abcdef", "provider": "claude", "name": "Work", "folder": null,
+            "usageEnabled": false, "alertsEnabled": true,
+        }]});
+        fs::write(data.join(FILE), old.to_string()).unwrap();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let before = store.accounts().to_vec();
+        assert!(!store.searched() && !store.is_new(Provider::Claude, None));
+        store.set_searched().unwrap();
+
+        let again = AccountStore::open(Some(&data), &home);
+        assert!(again.searched());
+        assert_eq!(again.accounts(), before);
+        assert!(!before[0].found);
+    }
+
+    #[test]
+    fn alerts_are_asked_about_until_they_were_turned_on_once() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let found = store.add_found(Provider::Claude, None, false).unwrap();
+        assert!(!found.alerts_asked);
+        store.set_alerts(&found.id, true).unwrap();
+        store.set_alerts(&found.id, false).unwrap();
+        assert!(store.get(&found.id).unwrap().alerts_asked);
     }
 
     #[test]
