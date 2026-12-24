@@ -150,16 +150,14 @@ impl Tool for Claude {
         run.send("/usage")?;
         run.close_input();
         let mut lines = Vec::new();
-        loop {
+        let cut = loop {
             match run.line() {
                 Ok(Some(line)) => lines.push(line),
-                Ok(None) => break,
-                // The tool describes the session before any model turn, so silence means none began.
-                Err(problem) if lines.is_empty() => return Err(problem),
-                Err(_) => return Err(UsageProblem::CostReported),
+                Ok(None) => break None,
+                Err(problem) => break Some(problem),
             }
-        }
-        match parse(&lines) {
+        };
+        match parse(&lines, cut) {
             // Signing out and a sign-in without plan limits print the same thing.
             Err(UsageProblem::NoLimits) => Err(if signed_out(context) == Some(true) {
                 UsageProblem::SignedOut
@@ -242,33 +240,75 @@ fn window(limit: Limit) -> Option<UsageWindow> {
     })
 }
 
-/// Reads the stream of JSON lines. `NoLimits` means the run worked but gave no plan limits. A run
-/// that printed anything has to end by saying that it cost nothing.
-fn parse(lines: &[String]) -> Result<Vec<UsageWindow>, UsageProblem> {
-    let mut report = None;
-    let mut free = false;
-    let mut cost = 0.0_f64;
+/// What the lines of one run show. The fields that tell one `/usage` from another are not in the
+/// public docs, so a missing one proves nothing.
+#[derive(Default)]
+struct Shown {
+    /// The result line came.
+    ended: bool,
+    /// Something says money was spent, or a result does not say that none was.
+    billed: bool,
+    /// A result does not say that no model turn ran.
+    turned: bool,
+    /// The run says that the built-in `/usage` ran.
+    built_in: bool,
+    /// The first line lists `usage` as a command and no skill of that name. A command file in its
+    /// place would look the same; the read's settings keep the person's and any folder's out.
+    not_replaced: bool,
+    report: Option<Value>,
+}
+
+fn look(lines: &[String]) -> Shown {
+    let mut shown = Shown::default();
     for line in lines {
         let Ok(mut value) = serde_json::from_str::<Value>(line.trim()) else {
             continue;
         };
         if value["type"] == "result" {
-            let total = value["total_cost_usd"].as_f64();
-            free = total.is_some();
-            cost = cost.max(total.unwrap_or(0.0));
+            shown.ended = true;
+            shown.billed |= value["total_cost_usd"].as_f64() != Some(0.0);
+            shown.turned |= value["num_turns"].as_u64() != Some(0);
         }
+        if value["type"] == "system" && value["subtype"] == "init" {
+            let lists = |key: &str| {
+                let names = value[key].as_array()?;
+                Some(names.iter().any(|name| name == "usage"))
+            };
+            shown.not_replaced =
+                lists("slash_commands") == Some(true) && lists("skills") == Some(false);
+        }
+        shown.built_in |= value["local_command_run"]["command"] == "usage";
         if let Some(found) = value.get_mut("usage_report") {
-            cost = cost.max(found["session"]["total_cost_usd"].as_f64().unwrap_or(0.0));
-            report = Some(found.take());
+            let cost = found["session"]["total_cost_usd"].as_f64();
+            shown.billed |= cost.is_some_and(|cost| cost != 0.0);
+            shown.report = Some(found.take());
         }
     }
-    if lines.is_empty() {
-        return Err(UsageProblem::BadFormat);
+    shown
+}
+
+/// Judges a run by what it printed. `cut` says why reading stopped before the tool closed its
+/// output. `NoLimits` means the run worked but gave no plan limits.
+///
+/// A run counts as free only when its result states a cost of exactly zero and either states no model
+/// turn or says that the built-in command ran.
+fn parse(lines: &[String], cut: Option<UsageProblem>) -> Result<Vec<UsageWindow>, UsageProblem> {
+    if lines.iter().all(|line| line.trim().is_empty()) {
+        return Err(cut.unwrap_or(UsageProblem::BadFormat));
     }
-    if !free || cost > 0.0 {
+    let shown = look(lines);
+    if !shown.ended {
+        // A slow or offline computer gets this far. Anything else may be a turn under way.
+        return Err(if !shown.billed && (shown.built_in || shown.not_replaced) {
+            cut.unwrap_or(UsageProblem::Failed)
+        } else {
+            UsageProblem::CostReported
+        });
+    }
+    if shown.billed || (shown.turned && !shown.built_in) {
         return Err(UsageProblem::CostReported);
     }
-    let Some(mut report) = report else {
+    let Some(mut report) = shown.report else {
         return Err(UsageProblem::NoLimits);
     };
     let limits = match report.get_mut("rate_limits") {
@@ -359,13 +399,33 @@ fn unix_ms(text: &str) -> Option<u64> {
 mod tests {
     use super::*;
 
+    /// The first line of a run, naming its commands and skills.
+    fn init(commands: &str, skills: &str) -> String {
+        format!(
+            r#"{{"type":"system","subtype":"init","slash_commands":[{commands}],"skills":[{skills}]}}"#
+        )
+    }
+
+    /// The line the built-in command prints, with or without its report.
+    fn answer(report: &str) -> String {
+        format!(
+            r#"{{"type":"assistant","message":{{}},"local_command_run":{{"command":"usage","args":""}}{report}}}"#
+        )
+    }
+
+    fn result(cost: &str, turns: &str) -> String {
+        format!(
+            r#"{{"type":"result","subtype":"success","total_cost_usd":{cost},"num_turns":{turns}}}"#
+        )
+    }
+
     /// The shape of a real run, with made-up numbers.
     fn run(report: &str, cost: &str) -> Vec<String> {
-        vec![
-            r#"{"type":"system","subtype":"init"}"#.to_string(),
-            format!(r#"{{"type":"assistant","message":{{}}{report}}}"#),
-            format!(r#"{{"type":"result","subtype":"success","total_cost_usd":{cost}}}"#),
-        ]
+        vec![init(r#""usage""#, ""), answer(report), result(cost, "0")]
+    }
+
+    fn judged(lines: &[String]) -> Result<Vec<UsageWindow>, UsageProblem> {
+        parse(lines, None)
     }
 
     fn report(limits: &str) -> String {
@@ -382,7 +442,7 @@ mod tests {
 
     #[test]
     fn reads_percent_used_and_reset_time_per_window() {
-        let windows = parse(&run(&report(&LIMITS.replace('\n', " ")), "0")).unwrap();
+        let windows = judged(&run(&report(&LIMITS.replace('\n', " ")), "0")).unwrap();
         assert_eq!(
             windows,
             [
@@ -414,30 +474,86 @@ mod tests {
     #[test]
     fn anything_billed_is_reported_whatever_else_it_says() {
         let good = report(&LIMITS.replace('\n', " "));
-        assert_eq!(parse(&run(&good, "0.02")), Err(UsageProblem::CostReported));
+        for cost in ["0.02", "-0.02"] {
+            assert_eq!(
+                judged(&run(&good, cost)),
+                Err(UsageProblem::CostReported),
+                "{cost}"
+            );
+        }
         let billed = good.replace(r#""total_cost_usd":0"#, r#""total_cost_usd":0.5"#);
-        assert_eq!(parse(&run(&billed, "0")), Err(UsageProblem::CostReported));
-        assert_eq!(parse(&run("", "0.02")), Err(UsageProblem::CostReported));
+        assert_eq!(judged(&run(&billed, "0")), Err(UsageProblem::CostReported));
+        // Before any result, too.
+        assert_eq!(
+            judged(&run(&billed, "0")[..2]),
+            Err(UsageProblem::CostReported)
+        );
+        assert_eq!(judged(&run("", "0.02")), Err(UsageProblem::CostReported));
     }
 
     #[test]
-    fn a_run_that_does_not_say_it_was_free_counts_as_billed() {
+    fn a_result_that_does_not_say_it_was_free_counts_as_billed() {
         let good = run(&report(&LIMITS.replace('\n', " ")), "0");
-        assert!(parse(&good).is_ok());
+        assert!(judged(&good).is_ok());
         let renamed = good[2].replace("total_cost_usd", "cost");
         let text = good[2].replace(r#""total_cost_usd":0"#, r#""total_cost_usd":"0""#);
-        for unsure in [
-            vec![good[0].clone(), good[1].clone(), renamed],
-            vec![good[0].clone(), good[1].clone(), text],
-            // Ended before the result.
-            good[..2].to_vec(),
-            good[..1].to_vec(),
-            vec!["Usage: 44%".to_string()],
-        ] {
+        for result in [renamed, text] {
+            let unsure = vec![good[0].clone(), good[1].clone(), result];
             assert_eq!(
-                parse(&unsure),
+                judged(&unsure),
                 Err(UsageProblem::CostReported),
                 "{unsure:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_result_is_free_only_for_the_built_in_command() {
+        let good = run(&report(&LIMITS.replace('\n', " ")), "0");
+        // The same line without the run saying so itself, or saying it of another command.
+        let unmarked = good[1].replace("local_command_run", "other");
+        let another = good[1].replace(r#":"usage","#, r#":"other","#);
+        for (answer, turns, free) in [
+            (&good[1], "0", true),
+            (&good[1], "1", true),
+            (&unmarked, "0", true),
+            (&unmarked, "1", false),
+            (&unmarked, "null", false),
+            (&another, "1", false),
+        ] {
+            let lines = vec![good[0].clone(), answer.clone(), result("0", turns)];
+            assert_eq!(judged(&lines).is_ok(), free, "{lines:?}");
+            if !free {
+                assert_eq!(judged(&lines), Err(UsageProblem::CostReported));
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_result_only_the_built_in_command_is_tried_again() {
+        let cut = Some(UsageProblem::Timeout);
+        // It ran, or nothing took its place: a slow or offline computer.
+        for lines in [
+            vec![init(r#""usage""#, "")],
+            vec![init(r#""usage""#, r#""other""#)],
+            vec![answer("")],
+            vec![init("", ""), answer("")],
+        ] {
+            assert_eq!(parse(&lines, cut), Err(UsageProblem::Timeout), "{lines:?}");
+            assert_eq!(parse(&lines, None), Err(UsageProblem::Failed), "{lines:?}");
+        }
+        // Something took its place, or there is no telling.
+        for line in [
+            init(r#""usage""#, r#""usage""#),
+            init("", ""),
+            r#"{"type":"system","subtype":"init"}"#.to_string(),
+            r#"{"type":"system","subtype":"init","slash_commands":["usage"]}"#.to_string(),
+            "Usage: 44%".to_string(),
+        ] {
+            assert_eq!(
+                parse(std::slice::from_ref(&line), cut),
+                Err(UsageProblem::CostReported),
+                "{line}"
             );
         }
     }
@@ -451,7 +567,7 @@ mod tests {
             r#","usage_report":{"session":{},"rate_limits":null}"#.to_string(),
         ] {
             assert_eq!(
-                parse(&run(&no_limits, "0")),
+                judged(&run(&no_limits, "0")),
                 Err(UsageProblem::NoLimits),
                 "{no_limits}"
             );
@@ -462,12 +578,12 @@ mod tests {
             r#","usage_report":{"session":{}}"#.to_string(),
         ] {
             assert_eq!(
-                parse(&run(&changed, "0")),
+                judged(&run(&changed, "0")),
                 Err(UsageProblem::BadFormat),
                 "{changed}"
             );
         }
-        assert_eq!(parse(&[]), Err(UsageProblem::BadFormat));
+        assert_eq!(judged(&[]), Err(UsageProblem::BadFormat));
     }
 
     #[test]

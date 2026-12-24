@@ -229,7 +229,7 @@ mod tests {
             concat!(
                 r#"{"type":"assistant","usage_report":{"session":{"total_cost_usd":0},"rate_limits":{"limits":[{"kind":"session","percent":7,"resets_at":null}]}}}"#,
                 "\n",
-                r#"{"type":"result","total_cost_usd":0}"#,
+                r#"{"type":"result","total_cost_usd":0,"num_turns":0}"#,
                 "\n"
             ),
         )
@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn a_claude_read_that_runs_out_of_time_counts_as_billed_once_it_has_begun() {
+    fn a_claude_read_that_runs_out_of_time_is_judged_by_what_it_printed() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let program = fake(
@@ -272,21 +272,33 @@ mod tests {
             "@echo off\ncd /d \"%~dp0\"\ntype run.jsonl\nping -n 30 127.0.0.1 >nul\n",
             "cat run.jsonl\nsleep 30\n",
         );
+        let init = |skills: &str| {
+            format!(
+                r#"{{"type":"system","subtype":"init","slash_commands":["usage"],"skills":[{skills}]}}"#
+            ) + "\n"
+        };
+        let finished = concat!(
+            r#"{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"session","percent":7,"resets_at":null}]}}}"#,
+            "\n",
+            r#"{"type":"result","total_cost_usd":0,"num_turns":0}"#,
+            "\n"
+        );
         for (said, problem) in [
-            ("", UsageProblem::Timeout),
-            (
-                "{\"type\":\"system\",\"subtype\":\"init\"}\n",
-                UsageProblem::CostReported,
-            ),
+            (String::new(), Some(UsageProblem::Timeout)),
+            // Nothing took the place of `/usage`: a slow or offline computer.
+            (init(""), Some(UsageProblem::Timeout)),
+            (init(r#""usage""#), Some(UsageProblem::CostReported)),
+            // A good read although the tool never closes its output.
+            (finished.to_string(), None),
         ] {
-            std::fs::write(root.join("run.jsonl"), said).unwrap();
+            std::fs::write(root.join("run.jsonl"), &said).unwrap();
             let result = tool(Provider::Claude).read_usage(&ReadContext {
                 program: &program,
                 folder: Some(root),
                 work_dir: root,
                 timeout: Duration::from_secs(3),
             });
-            assert_eq!(result, Err(problem));
+            assert_eq!(result.err(), problem, "{said}");
         }
     }
 
@@ -296,7 +308,7 @@ mod tests {
         let root = dir.path();
         std::fs::write(
             root.join("run.jsonl"),
-            "{\"type\":\"assistant\"}\n{\"type\":\"result\",\"total_cost_usd\":0}\n",
+            "{\"type\":\"assistant\"}\n{\"type\":\"result\",\"total_cost_usd\":0,\"num_turns\":0}\n",
         )
         .unwrap();
         let program = fake_claude(root);
