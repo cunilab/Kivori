@@ -273,6 +273,43 @@ mod tests {
         assert_eq!(bare, extra_folders(&home));
     }
 
+    /// A tool in one folder that starts a runtime by its name, installed in another folder that is
+    /// searched for programs and is not on the `PATH`.
+    #[test]
+    fn a_tool_finds_a_runtime_installed_apart_from_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, apart) = (root.path().join("home"), root.path().join("tools"));
+        let searched = home.join(".bun").join("bin");
+        for folder in [&searched, &apart] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let (runtime, tool) = if cfg!(windows) {
+            (
+                (searched.join("kivori-test-runtime.cmd"), "@echo ran\r\n"),
+                (apart.join("tool.cmd"), "@call kivori-test-runtime\r\n"),
+            )
+        } else {
+            (
+                (
+                    searched.join("kivori-test-runtime"),
+                    "#!/bin/sh\necho ran\n",
+                ),
+                (apart.join("tool"), "#!/usr/bin/env kivori-test-runtime\n"),
+            )
+        };
+        for (path, text) in [&runtime, &tool] {
+            std::fs::write(path, text).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        let mut run = Run::start(Command::new(&tool.0), &home, Duration::from_secs(10)).unwrap();
+        let said = run.line().unwrap().unwrap_or_default();
+        assert_eq!(said.trim(), "ran");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_script_runs_with_the_interpreter_beside_it() {
