@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -184,6 +185,7 @@ impl Tool for Claude {
         let settings = ReadSettings::write(context.work_dir).map_err(|_| UsageProblem::Failed)?;
         let mut command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
         command.args(READ_ARGS).arg(&settings.0);
+        let started = Instant::now();
         let mut run = Run::start(command, context.home, context.timeout)?;
         // On standard input, never as an argument: a shell that rewrote `/usage` into a path would
         // turn the read into a paid turn.
@@ -198,22 +200,28 @@ impl Tool for Claude {
             }
         };
         match parse(&lines, cut) {
-            // Signing out and a sign-in without plan limits print the same thing.
-            Err(UsageProblem::NoLimits) => Err(if signed_out(context) == Some(true) {
-                UsageProblem::SignedOut
-            } else {
-                UsageProblem::NoLimits
-            }),
+            // Signing out and a sign-in without plan limits print the same thing. Asking which it
+            // is shares the read's time.
+            Err(UsageProblem::NoLimits) => {
+                let left = context.timeout.saturating_sub(started.elapsed());
+                Err(
+                    if !left.is_zero() && signed_out(context, left) == Some(true) {
+                        UsageProblem::SignedOut
+                    } else {
+                        UsageProblem::NoLimits
+                    },
+                )
+            }
             other => other,
         }
     }
 }
 
 /// Asks `claude auth status`. Only the yes or no is read; the rest is dropped.
-fn signed_out(context: &ReadContext<'_>) -> Option<bool> {
+fn signed_out(context: &ReadContext<'_>, timeout: Duration) -> Option<bool> {
     let mut command: Command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
     command.args(["auth", "status", "--json"]);
-    let mut run = Run::start(command, context.home, context.timeout).ok()?;
+    let mut run = Run::start(command, context.home, timeout).ok()?;
     run.close_input();
     let mut text = String::new();
     while let Ok(Some(line)) = run.line() {

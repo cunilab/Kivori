@@ -488,6 +488,35 @@ mod tests {
     }
 
     #[test]
+    fn the_sign_in_check_has_only_the_time_the_read_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // The read takes half of the time. The check then needs more than what is left, although
+        // less than the whole.
+        let program = fake(
+            root,
+            "@echo off\ncd /d \"%~dp0\"\nif \"%1\"==\"auth\" goto auth\n\
+             ping -n 6 127.0.0.1 >nul\ntype run.jsonl\nexit /b 0\n\
+             :auth\nping -n 8 127.0.0.1 >nul\ntype auth.json\n",
+            "if [ \"$1\" = auth ]; then sleep 7; cat auth.json; exit; fi\nsleep 5\ncat run.jsonl\n",
+        );
+        std::fs::write(
+            root.join("run.jsonl"),
+            "{\"type\":\"result\",\"total_cost_usd\":0,\"num_turns\":0}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("auth.json"), "{\"loggedIn\": false}\n").unwrap();
+        let result = tool(Provider::Claude).read_usage(&ReadContext {
+            program: &program,
+            home: root,
+            folder: Some(root),
+            work_dir: root,
+            timeout: Duration::from_secs(10),
+        });
+        assert_eq!(result, Err(UsageProblem::NoLimits));
+    }
+
+    #[test]
     fn codex_is_asked_over_its_app_server() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
