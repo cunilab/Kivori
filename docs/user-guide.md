@@ -242,9 +242,10 @@ Orca app. It never opens a sign-in file: it asks the official program. The quest
 comes when the search is done. An account you remove stays removed.
 
 A folder Kivori could not check is named on the page, also after you restart it, and **Look again**
-tries it again. If a check may have cost money and no sign-in was confirmed, or the account could not
-be saved, the page names the folder separately and Kivori does not check it again by itself. The
-search only repeats when you ask.
+tries it again. It also tries an account again that only could not be saved. A possible charge is
+different: if a check may have cost money, and no sign-in was confirmed or the account could not be
+saved, the page names the folder separately and **Look again** leaves it out. The search only repeats
+when you ask.
 
 **Add by hand.** For any other folder, or one the page says it could not check, choose **Add by
 hand**, pick the tool, give it a short name and choose the folder. Two accounts of one tool need two
