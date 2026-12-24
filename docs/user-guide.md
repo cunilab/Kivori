@@ -235,11 +235,16 @@ a separate round desk device, will show. Buoy itself is not available yet. Kivor
 AI tool until you open this page.
 
 **Your accounts.** The first time you open the page, Kivori looks for Claude Code and Codex on this
-computer and adds each account that is signed in, as Claude, Codex, Claude 2 and so on. You can
-rename them. It looks in each tool's own folder, in the folder named by `CLAUDE_CONFIG_DIR` or
-`CODEX_HOME` if Kivori was started with one, and in the account folders of the Orca app. It never
-opens a sign-in file: it asks the official program. **Look again** repeats the search. An account you
-remove stays removed.
+computer and adds each account whose sign-in the official program confirms, as Claude, Codex, Claude
+2 and so on. You can rename them. It looks in each tool's own folder, in the folder named by
+`CLAUDE_CONFIG_DIR` or `CODEX_HOME` if Kivori was started with one, and in the account folders of the
+Orca app. It never opens a sign-in file: it asks the official program. The question about alerts
+comes when the search is done. An account you remove stays removed.
+
+A folder Kivori could not check is named on the page, also after you restart it, and **Look again**
+tries it again. If a check may have cost money and no sign-in was confirmed, or the account could not
+be saved, the page names the folder separately and Kivori does not check it again by itself. The
+search only repeats when you ask.
 
 **Add by hand.** For any other folder, or one the page says it could not check, choose **Add by
 hand**, pick the tool, give it a short name and choose the folder. Two accounts of one tool need two

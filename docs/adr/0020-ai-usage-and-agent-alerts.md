@@ -10,7 +10,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 ## Decision
 
-**Accounts.** An account is one sign-in of one tool, told apart by its configuration folder: provider, a name of up to 16 characters, the folder, usage on or off, alerts on or off. `ai-accounts.json` in the app's data folder holds up to 12, the folders of removed accounts and no secret. A new tool is one file under `src/ai/providers/`, one `Provider` variant and its webview names.
+**Accounts.** An account is one sign-in of one tool, told apart by its configuration folder: provider, a name of up to 16 characters, the folder, usage on or off, alerts on or off. `ai-accounts.json` in the app's data folder holds up to 12 of them, the folders of removed accounts, the folders a search could not check or will not ask about again, and no secret. A new tool is one file under `src/ai/providers/`, one `Provider` variant and its webview names.
 
 **Finding accounts.** Kivori finds sign-ins itself. The first search runs when the person first opens the AI accounts page, not at app start, so a computer whose owner never opens it sees no new activity; "Look again" repeats it. Only the folders of this list that exist are looked at, the disk is never searched, and no file in a folder is opened:
 
@@ -25,12 +25,13 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 `<app data>` is `%APPDATA%` on Windows, `~/Library/Application Support` on macOS and `$XDG_CONFIG_HOME` or `~/.config` on Linux. [Orca](https://github.com/stablyai/orca) paths are from its source at commit `9fa1205a` (`codex-home-paths.ts` for the three systems). Another app is one row in `src/ai/discovery.rs`, and Kivori works the same without any.
 
-- A folder is asked about with the usage read below, four at a time. A folder that is already an account, or was one the person removed, is not asked about.
-- Signed in, with or without plan limits: added with reading on, as "Claude", "Codex", then "Claude 2" and so on. Signed out, or the tool is not installed: not shown.
-- A read that was billed, or could not be confirmed free: added with reading stopped, so it is never read again without consent.
-- Any other answer: not added, and the page names the folder.
-- Two paths to one folder are one account. Accounts added by hand are not changed. Only adding by hand brings a removed folder back.
-- Orca also keeps `<app data>/orca/codex-runtime-home/home` and names it in `CODEX_HOME` inside its terminals. Every write to its sign-in found in that source copies the sign-in of `~/.codex` or clears it, but its records can also name an Orca account as the owner, so it is not certain to be a copy. Kivori asks about it, when `CODEX_HOME` names it, only if `~/.codex` is not signed in.
+- A folder is asked about with the usage read below, four at a time. A folder that is already an account, or was one the person removed, is not asked about; this is checked again just before each start. The search and the account reads share one reservation by tool and real folder, so no folder is read twice at once: one added by hand while the search asks about it takes that answer as its first read.
+- An account needs a sign-in that the tool itself confirmed. Plan limits show one. Without them, or with a possible charge, Kivori also asks the tool (`claude auth status --json`, or Codex's `account/read`) and only a plain yes counts.
+- Confirmed: added with reading on, as "Claude", "Codex", then "Claude 2" and so on. Signed out, no account (also where Codex says that it needs none) or tool not installed: not shown.
+- A read that was billed, or could not be confirmed free: with a confirmed sign-in, added with reading stopped, so it is never read again without consent. Without one, or when the account cannot be saved, not added: the folder is remembered, the page names it, and no later search asks about it, also after a restart. Adding it by hand still reads it.
+- Any other answer, and no plan limits without an answer about the sign-in: not added, and the page names the folder. The names are saved, so a restart does not turn an unfinished search into "nothing found". The search does not repeat by itself; "Look again" asks these folders again.
+- Two paths to one folder are one account. Accounts added by hand are not changed. Only adding by hand brings a removed folder back, however many were removed.
+- Orca also keeps `<app data>/orca/codex-runtime-home/home` and names it in `CODEX_HOME` inside its terminals. Every write to its sign-in found in that source copies the sign-in of `~/.codex` or clears it, but its records can also name an Orca account as the owner, so it is not certain to be a copy. Kivori asks about it, when `CODEX_HOME` names it, only if `~/.codex` is not there, or Codex has just said that it is signed out: in this search, or in a saved account's read that began no more than 15 minutes ago. No answer, an old one or any unclear one leaves it alone, and so does a removed `~/.codex` account.
 
 **Usage** comes only from the official program, run with the account's folder. Kivori never opens a credential file.
 
@@ -41,7 +42,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - The fields these rules use are not in the public documentation. A missing one counts as no proof.
   - When Claude Code cannot get new numbers it may show saved ones, noted only as "Showing last-known usage". Such a run is a failed read, so the earlier numbers stay with their own time. This depends on the tool's wording.
 - Codex: `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`.
-- Variables that would swap in another credential or server are removed first. The tool runs with the app's `PATH` and, after it, the folders Kivori searches for programs. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one account, at most 30 s per read. A window whose reset time has passed is out of date.
+- Variables that would swap in another credential or server are removed first. The tool runs with the app's `PATH` and, after it, the folders Kivori searches for programs. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one folder, at most 30 s per read. A window whose reset time has passed is out of date.
 
 **Time.** Ages, waits and event order use the computer's running clock, which includes sleep and which nobody can set. Hooks and the app read the same one. The time of day is used only for display and against the reset times the tools report. Setting the computer's time therefore stops no read and loses no event. Time asleep does not count towards a session's limit.
 
@@ -51,7 +52,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. Just before replacing the file Kivori reads it again, and writes nothing if its bytes or the path behind its links have changed. A file that did not exist is created, and an old one put back, only where no file is. If putting the new file in place fails halfway, the old one is put back; if that cannot be done, the app keeps showing where its copy is.
 
-**One question for found accounts.** "Tell me when an agent needs me or finishes" is off until the person says yes. "See what this changes" shows the lines and files of all of them first. Each file is then written on its own, by the rules above: one that fails is named and the others stay. A later search that finds a new account asks again, for that one only.
+**One question for found accounts.** "Tell me when an agent needs me or finishes" is off until the person says yes. It comes only when the whole search is done, for all the accounts it found together. "See what this changes" shows the lines and files of all of them first. Each file is then written on its own, by the rules above: one that fails is named and the others stay. A later search that finds a new account asks again, for that one only.
 
 **Offline guards.** `src/ai/receiver.rs` and `src/ai/forwarder.rs` may name a TCP socket; nothing else outside `src/updater/` may, and `tests/offline_smoke.rs` checks that those two can only use 127.0.0.1.
 
@@ -70,7 +71,8 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Sessions that use another folder are not seen.
   - A search knows only the folders in the table. Another app's folders, folders inside WSL and Orca with its data folder moved have to be added by hand.
   - Kivori cannot tell that two folders hold the same sign-in, so they are two accounts.
-  - If `claude auth status` gives no answer, a Claude folder without plan limits counts as signed in.
+  - A signed-in Claude folder without plan limits whose `claude auth status` gives no answer is not added until a later "Look again" hears one.
+  - The cost of a read is checked after it, so a search cannot promise to be free. If the note of a possible charge cannot be saved before Kivori closes, a restart allows the folder to be asked once more.
   - A removed `~/.codex` account also keeps Orca's shared folder out.
   - An account that is signed out later stays in the list and says so.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
