@@ -323,6 +323,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What a tool check said, or `failed` when it panicked: a check must never leave its folder
+/// reserved, or lose what an earlier check said.
+fn or_if_panicked<T>(failed: T, check: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).unwrap_or(failed)
+}
+
 /// Asks the installed tool about one folder.
 fn with_tool<T>(
     places: &Places,
@@ -681,14 +687,20 @@ impl AiService {
                         let (key, started) = self.reserve(candidate)?;
                         let one = scope.spawn(move || {
                             let folder = candidate.folder.as_deref();
-                            let answer = (self.shared.reader)(candidate.provider, folder);
+                            let answer = or_if_panicked(Err(UsageProblem::Failed), || {
+                                (self.shared.reader)(candidate.provider, folder)
+                            });
                             // Neither of these says by itself that there is a sign-in.
                             let unproven = matches!(
                                 answer,
                                 Err(UsageProblem::NoLimits | UsageProblem::CostReported)
                             );
                             let signed_in = unproven
-                                .then(|| (self.shared.sign_in)(candidate.provider, folder))
+                                .then(|| {
+                                    or_if_panicked(None, || {
+                                        (self.shared.sign_in)(candidate.provider, folder)
+                                    })
+                                })
                                 .flatten();
                             (answer, signed_in)
                         });
@@ -941,7 +953,9 @@ impl AiService {
         };
         let service = self.clone();
         std::thread::spawn(move || {
-            let result = (service.shared.reader)(key.0, folder.as_deref());
+            let result = or_if_panicked(Err(UsageProblem::Failed), || {
+                (service.shared.reader)(key.0, folder.as_deref())
+            });
             service.finish_read(&key, &result);
         });
     }
@@ -2926,6 +2940,55 @@ mod tests {
         last.send(Err(UsageProblem::SignedOut)).unwrap();
         setup.no_ask();
         assert_eq!(names(&setup.search_ends()), ["Mine"]);
+    }
+
+    #[test]
+    fn a_read_that_panics_answers_the_account_and_frees_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let computer = computer(root.path(), Around::default(), |_, _| {
+            panic!("a broken tool check")
+        });
+        let read_ends = || {
+            let started = Instant::now();
+            loop {
+                let usage = computer.service.snapshot().accounts[0].usage.clone();
+                if !usage.reading {
+                    return usage.problem;
+                }
+                assert!(started.elapsed() < WAIT, "the read did not finish");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let added = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert_eq!(read_ends(), Some(UsageProblem::Failed));
+        computer.service.refresh(&added.accounts[0].id).unwrap();
+        assert_eq!(read_ends(), Some(UsageProblem::Failed));
+        assert_eq!(computer.asked().len(), 2);
+    }
+
+    #[test]
+    fn a_sign_in_check_that_panics_keeps_the_possible_charge() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let computer = computer_at(
+            places(root.path()),
+            |_, _| Err(UsageProblem::CostReported),
+            |_, _| panic!("a broken tool check"),
+        );
+        let snapshot = computer.search(false);
+        assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+        assert_eq!(snapshot.search.costly.len(), 1);
+        computer.asked();
+        computer.search(true);
+        assert!(computer.asked().is_empty(), "asked again");
     }
 
     #[test]
