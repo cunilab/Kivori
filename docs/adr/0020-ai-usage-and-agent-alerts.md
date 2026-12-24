@@ -43,6 +43,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Claude Code names the subagent in each event, so every agent waits for itself. Requests of one agent that wait side by side cannot be told apart: the first tool that finishes clears them all. Codex names no agent, so there this holds for a whole session with its subagents.
   - Claude Code reports some prompts, such as a sandbox network prompt, only as a general reminder after about 6 seconds, which names no agent. It is not counted separately while a permission request already waits. Otherwise its alert goes with the next tool the main agent finishes, a new prompt or the end of the turn. A subagent's tool does not clear it, so it can stay until the turn ends.
   - Interrupting the main agent, or a failed turn, keeps the alert of a subagent that waited, because it may still be running. The alert goes when the subagent ends or the whole session finishes, and otherwise after 30 minutes without news. A form or a reminder is treated the same, because it is not known to be the main agent's.
+  - Two very rare orders can still mislead. When Kivori first hears of a session through an interrupt, and almost a minute later a form's answer arrives ahead of the form itself, the answer can be forgotten and the alert stays until the next prompt or the 12-hour limit. And a request can be cleared by a report of the same millisecond when more than 32 newer reports came between them.
   - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds. An answer clears only the form, never a permission request.
   - Sessions that use another folder are not seen.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
@@ -54,6 +55,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - A reading can outlast its window. The window then shows as out of date, and Use next does not offer that account until a current reading arrives, even if its other limits are current.
   - While the computer's time of day is wrong, a usage window can look ended too early or too late, because its reset time is a time of day.
   - A tiny gap remains between that last look and the replacement. A change another program makes in it is lost from the file. On Windows the copy beside it then has the change; on macOS and Linux only if it came before the copy was made. On a disk without hard links a new file is written where it belongs, so another program can see it half-written.
+  - On a disk without hard links, when copying the new file fails too, Kivori removes what it wrote. If another program is saving the same file at that moment and has just emptied it, that save can be lost.
   - Closing a session that is working removes it without a "finished" alert.
 - Each hook event starts Kivori's program once. The times measured on Windows are in [architecture.md](../architecture.md#ai-accounts-and-agent-alerts-adr-0020).
 - Lines name the program's full path. After Kivori moves, the accounts page says they are out of date and offers to update them.
