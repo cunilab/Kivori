@@ -23,10 +23,10 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Asks a program for its version, which reads no account and contacts nobody.
 #[must_use]
-pub fn version(program: &Path) -> Option<Version> {
+pub fn version(program: &Path, home: &Path) -> Option<Version> {
     let mut command = Command::new(program);
     command.arg("--version").env(READ_MARKER, "1");
-    let mut run = Run::start(command, VERSION_TIMEOUT).ok()?;
+    let mut run = Run::start(command, home, VERSION_TIMEOUT).ok()?;
     run.close_input();
     parse_version(&run.line().ok()??)
 }
@@ -76,6 +76,8 @@ pub struct BackgroundTask {
 /// Everything a usage read needs.
 pub struct ReadContext<'a> {
     pub program: &'a Path,
+    /// The person's home folder, under which programs are also searched for.
+    pub home: &'a Path,
     /// `None` = the tool's own default folder.
     pub folder: Option<&'a Path>,
     /// An empty folder of Kivori's own, so no project's settings take part.
@@ -148,14 +150,15 @@ mod tests {
             "@echo off\necho 2.1.334 (%1)\n",
             "echo \"2.1.334 ($1)\"\n",
         );
-        assert_eq!(version(&program), Some((2, 1, 334)));
-        assert_eq!(version(&dir.path().join("none")), None);
+        assert_eq!(version(&program, dir.path()), Some((2, 1, 334)));
+        assert_eq!(version(&dir.path().join("none"), dir.path()), None);
     }
 
     #[test]
     fn a_read_never_inherits_another_sign_in() {
         let context = ReadContext {
             program: Path::new("tool"),
+            home: Path::new("home"),
             folder: None,
             work_dir: Path::new("work"),
             timeout: Duration::from_secs(1),
@@ -212,6 +215,7 @@ mod tests {
     ) -> Result<Vec<UsageWindow>, UsageProblem> {
         tool(provider).read_usage(&ReadContext {
             program,
+            home: dir,
             folder: Some(dir),
             work_dir: dir,
             timeout: Duration::from_secs(20),
@@ -319,6 +323,7 @@ mod tests {
             std::fs::write(root.join("run.jsonl"), &said).unwrap();
             let result = tool(Provider::Claude).read_usage(&ReadContext {
                 program: &program,
+                home: root,
                 folder: Some(root),
                 work_dir: root,
                 timeout: Duration::from_secs(3),

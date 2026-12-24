@@ -184,7 +184,7 @@ impl Tool for Claude {
         let settings = ReadSettings::write(context.work_dir).map_err(|_| UsageProblem::Failed)?;
         let mut command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
         command.args(READ_ARGS).arg(&settings.0);
-        let mut run = Run::start(command, context.timeout)?;
+        let mut run = Run::start(command, context.home, context.timeout)?;
         // On standard input, never as an argument: a shell that rewrote `/usage` into a path would
         // turn the read into a paid turn.
         run.send("/usage")?;
@@ -213,7 +213,7 @@ impl Tool for Claude {
 fn signed_out(context: &ReadContext<'_>) -> Option<bool> {
     let mut command: Command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
     command.args(["auth", "status", "--json"]);
-    let mut run = Run::start(command, context.timeout).ok()?;
+    let mut run = Run::start(command, context.home, context.timeout).ok()?;
     run.close_input();
     let mut text = String::new();
     while let Ok(Some(line)) = run.line() {

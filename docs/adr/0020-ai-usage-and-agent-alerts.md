@@ -21,7 +21,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - The fields these rules use are not in the public documentation. A missing one counts as no proof.
   - When Claude Code cannot get new numbers it may show saved ones, noted only as "Showing last-known usage". Such a run is a failed read, so the earlier numbers stay with their own time. This depends on the tool's wording.
 - Codex: `codex app-server`, then `initialize`, `account/read` and `account/rateLimits/read`.
-- Variables that would swap in another credential or server are removed first. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one account, at most 30 s per read. A window whose reset time has passed is out of date.
+- Variables that would swap in another credential or server are removed first. The tool runs with the app's `PATH` and, after it, the folders Kivori searches for programs. Read every 5 minutes, and after an agent finishes (not within 30 s), never twice at once for one account, at most 30 s per read. A window whose reset time has passed is out of date.
 
 **Time.** Ages, waits and event order use the computer's running clock, which includes sleep and which nobody can set. Hooks and the app read the same one. The time of day is used only for display and against the reset times the tools report. Setting the computer's time therefore stops no read and loses no event. Time asleep does not count towards a session's limit.
 

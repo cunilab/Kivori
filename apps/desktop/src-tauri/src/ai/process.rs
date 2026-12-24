@@ -65,11 +65,26 @@ pub fn find_program(name: &str, home: &Path) -> Option<PathBuf> {
     )
 }
 
-/// `path` with the program's own folder in front.
-fn path_with(program: &Path, path: Option<&OsStr>) -> Option<OsString> {
-    let folder = program.parent().filter(|folder| folder.is_absolute())?;
+/// The `PATH` a tool runs with: the one the app has, then the folders searched for programs. A tool
+/// installed with npm starts through `node`, which may be in another folder than the tool and not on
+/// the short `PATH` of a desktop app. Outside Windows the tool's own folder comes first; on Windows
+/// its shim looks there by itself.
+fn child_path(program: &Path, home: &Path, path: Option<&OsStr>) -> Option<OsString> {
+    let own = program
+        .parent()
+        .filter(|_| cfg!(not(windows)))
+        .map(Path::to_path_buf);
     let others = path.into_iter().flat_map(std::env::split_paths);
-    std::env::join_paths(std::iter::once(folder.to_path_buf()).chain(others)).ok()
+    let folders = own
+        .into_iter()
+        .filter(|folder| folder.is_absolute())
+        .chain(others)
+        .chain(
+            extra_folders(home)
+                .into_iter()
+                .filter(|folder| folder.is_absolute()),
+        );
+    std::env::join_paths(folders).ok()
 }
 
 /// Keeps a console program from opening a window beside the app.
@@ -93,19 +108,19 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn start(mut command: Command, timeout: Duration) -> Result<Self, UsageProblem> {
+    pub fn start(
+        mut command: Command,
+        home: &Path,
+        timeout: Duration,
+    ) -> Result<Self, UsageProblem> {
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         hide_window(&mut command);
-        // An app opened from the macOS or Linux desktop has a short PATH. A tool installed with npm
-        // starts through `env node`, and that node is beside it.
-        if cfg!(not(windows)) {
-            let path = std::env::var_os("PATH");
-            if let Some(path) = path_with(Path::new(command.get_program()), path.as_deref()) {
-                command.env("PATH", path);
-            }
+        let path = std::env::var_os("PATH");
+        if let Some(path) = child_path(Path::new(command.get_program()), home, path.as_deref()) {
+            command.env("PATH", path);
         }
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
@@ -208,7 +223,8 @@ mod tests {
     #[test]
     fn a_silent_tool_is_ended_at_the_time_limit() {
         let started = Instant::now();
-        let mut run = Run::start(silent(), Duration::from_millis(300)).unwrap();
+        let home = Path::new("home");
+        let mut run = Run::start(silent(), home, Duration::from_millis(300)).unwrap();
         assert_eq!(run.line(), Err(UsageProblem::Timeout));
         drop(run);
         assert!(started.elapsed() < Duration::from_secs(10));
@@ -218,7 +234,7 @@ mod tests {
     fn a_missing_program_is_not_installed() {
         let command = Command::new("kivori-no-such-program");
         assert!(matches!(
-            Run::start(command, Duration::from_secs(1)),
+            Run::start(command, Path::new("home"), Duration::from_secs(1)),
             Err(UsageProblem::NotInstalled)
         ));
     }
@@ -237,15 +253,24 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_finds_the_programs_beside_it_first() {
+    fn a_tool_runs_with_the_app_s_path_and_the_folders_searched_for_programs() {
         let root = tempfile::tempdir().unwrap();
-        let (own, other) = (root.path().join("own"), root.path().join("other"));
+        let [own, first, second, home] =
+            ["own", "first", "second", "home"].map(|name| root.path().join(name));
+        let given = std::env::join_paths([&first, &second]).unwrap();
         let folders =
             |path: Option<OsString>| std::env::split_paths(&path.unwrap()).collect::<Vec<_>>();
-        let path = path_with(&own.join("tool"), Some(other.as_os_str()));
-        assert_eq!(folders(path), [own.clone(), other]);
-        assert_eq!(folders(path_with(&own.join("tool"), None)), [own]);
-        assert_eq!(path_with(Path::new("tool"), None), None);
+        let path = folders(child_path(&own.join("tool"), &home, Some(&given)));
+        let mut wanted = vec![first, second];
+        if cfg!(not(windows)) {
+            wanted.insert(0, own.clone());
+        }
+        wanted.extend(extra_folders(&home));
+        assert_eq!(path, wanted);
+        assert!(path.contains(&home.join(".npm-global").join("bin")));
+        // With no PATH at all, and a program named without a folder.
+        let bare = folders(child_path(Path::new("tool"), &home, None));
+        assert_eq!(bare, extra_folders(&home));
     }
 
     #[cfg(unix)]
@@ -262,7 +287,7 @@ mod tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let command = Command::new(root.path().join("tool"));
-        let mut run = Run::start(command, Duration::from_secs(10)).unwrap();
+        let mut run = Run::start(command, root.path(), Duration::from_secs(10)).unwrap();
         assert_eq!(run.line(), Ok(Some("ran".to_string())));
     }
 }

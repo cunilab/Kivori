@@ -78,7 +78,7 @@ impl Tool for Codex {
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
         let mut command = context.command("CODEX_HOME", &CREDENTIALS);
         command.arg("app-server");
-        let mut run = Run::start(command, context.timeout)?;
+        let mut run = Run::start(command, context.home, context.timeout)?;
         request(
             &mut run,
             1,

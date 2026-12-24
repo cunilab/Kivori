@@ -234,6 +234,7 @@ fn read_with_tool(
     std::fs::create_dir_all(&work_dir).map_err(|_| UsageProblem::Failed)?;
     tool.read_usage(&ReadContext {
         program: &program,
+        home: &places.home,
         folder,
         work_dir: &work_dir,
         timeout: READ_TIMEOUT,
@@ -306,7 +307,7 @@ impl AiService {
         });
         let home = places.home.clone();
         let version = Box::new(move |provider| {
-            providers::version(&find_program(tool(provider).program(), &home)?)
+            providers::version(&find_program(tool(provider).program(), &home)?, &home)
         });
         let service = Self::new(places, reader, version, notify, Box::new(Now::read));
         service.listen();
