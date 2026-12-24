@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{percent, HookInput, HookSpec, ReadContext, Tool};
+use super::{percent, HookInput, HookSpec, ReadContext, Tool, Version};
 use crate::ai::model::{UsageProblem, UsageWindow, WindowKind};
 use crate::ai::process::Run;
 use crate::ai::sessions::AgentEvent;
@@ -60,6 +60,9 @@ const SAVED_NUMBERS: &str = "last-known usage";
 /// Background tasks that are agents still working. A left-running shell or monitor is not.
 const WORKING_TASKS: [&str; 2] = ["subagent", "workflow"];
 
+/// The oldest Claude Code alerts are made for.
+const OLDEST: Version = (2, 1, 78);
+
 const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec {
     HookSpec {
         event,
@@ -67,6 +70,7 @@ const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec
         background,
         timeout_s,
         since: None,
+        kept_when_unknown: false,
     }
 }
 
@@ -86,7 +90,12 @@ const HOOKS: [HookSpec; 10] = [
     hook("PostToolUseFailure", true, 10),
     hook("SubagentStop", true, 10),
     hook("Stop", true, 10),
-    hook("StopFailure", true, 10),
+    // Left out only for a version known to be older.
+    HookSpec {
+        since: Some(OLDEST),
+        kept_when_unknown: true,
+        ..hook("StopFailure", true, 10)
+    },
     // Claude Code ignores `async` here, and a session that is closing does not wait for one.
     HookSpec {
         since: Some((2, 1, 335)),
@@ -128,6 +137,10 @@ impl Tool for Claude {
 
     fn hooks(&self) -> &'static [HookSpec] {
         &HOOKS
+    }
+
+    fn minimum_version(&self) -> Option<Version> {
+        Some(OLDEST)
     }
 
     fn event(&self, input: &HookInput) -> Option<AgentEvent> {

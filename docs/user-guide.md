@@ -260,8 +260,11 @@ the old one back, it shows where the copy is; copy that file over your settings 
 
 - In Codex, type `/hooks` and trust the Kivori entries, or they do not run. You must do this again
   whenever the lines change.
+- Alerts need Claude Code 2.1.78 or newer. With an older one the page says so, failed turns are not
+  reported, and it may warn about lines it does not know.
 - Claude Code reports an interrupted turn only from version 2.1.335. Kivori leaves that line out for
-  older versions, which would warn about it, and offers **Update lines** after you upgrade.
+  older versions, which would warn about it, and offers **Update lines** after you upgrade or
+  downgrade.
 - If Kivori is moved or reinstalled elsewhere, the page says the lines no longer match; choose
   **Update lines**.
 

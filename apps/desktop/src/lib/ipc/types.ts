@@ -945,6 +945,8 @@ export interface AiAccountDto {
   alertsEnabled: boolean;
   usage: AiUsageDto;
   hooks: AiHookState;
+  /** The oldest version alerts are made for, when the installed one is known to be older. */
+  alertsNeedVersion: string | null;
   /** The settings file the alert lines live in. */
   hookFile: string;
   lastEventAt: number | null;

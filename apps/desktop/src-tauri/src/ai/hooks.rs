@@ -35,11 +35,14 @@ pub struct Target {
 }
 
 impl Target {
-    /// Whether this tool knows the event. An older one warns about it at every start, so an event
-    /// is left out while that is not certain.
+    /// Whether this tool's line is added. An older tool warns about an event it does not have at
+    /// every start, so a newer event is left out while the version is not known, unless the line
+    /// says to keep it.
     fn knows(&self, spec: &HookSpec) -> bool {
-        spec.since
-            .is_none_or(|since| self.version.is_some_and(|version| version >= since))
+        spec.since.is_none_or(|since| {
+            self.version
+                .map_or(spec.kept_when_unknown, |version| version >= since)
+        })
     }
 }
 
@@ -340,7 +343,7 @@ pub fn state(target: &Target) -> HookState {
             Some(at) if unsure || target.knows(spec) => {
                 found.swap_remove(at);
             }
-            None if !target.knows(spec) => {}
+            None if unsure || !target.knows(spec) => {}
             _ => return HookState::Outdated,
         }
     }
@@ -1017,8 +1020,10 @@ mod tests {
             (Some((3, 0, 0)), true),
         ] {
             assert_eq!(has(version, "Interrupt"), interrupt, "{version:?}");
-            assert!(has(version, "StopFailure"));
+            assert!(has(version, "StopFailure"), "{version:?}");
         }
+        assert!(has(Some((2, 1, 78)), "StopFailure"));
+        assert!(!has(Some((2, 1, 77)), "StopFailure"));
 
         // After an upgrade the lines are offered again; before the version is known they are not.
         add_lines(&with(Some((2, 1, 334))));
@@ -1029,5 +1034,14 @@ mod tests {
         assert_eq!(state(&with(Some((2, 1, 335)))), HookState::Installed);
         assert_eq!(state(&with(None)), HookState::Installed);
         assert_eq!(state(&with(Some((2, 1, 334)))), HookState::Outdated);
+
+        // Below the oldest version alerts are made for, a failed turn's line is offered for removal.
+        add_lines(&with(Some((2, 1, 334))));
+        assert_eq!(state(&with(Some((2, 1, 77)))), HookState::Outdated);
+        add_lines(&with(Some((2, 1, 77))));
+        assert_eq!(state(&with(Some((2, 1, 77)))), HookState::Installed);
+        // With the version unknown again, the lines are right as they are.
+        assert_eq!(state(&with(None)), HookState::Installed);
+        assert_eq!(state(&with(Some((2, 1, 78)))), HookState::Outdated);
     }
 }

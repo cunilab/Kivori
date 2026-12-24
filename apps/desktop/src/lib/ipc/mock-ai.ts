@@ -75,6 +75,7 @@ function account(
     alertsEnabled: false,
     usage: read,
     hooks: 'notInstalled',
+    alertsNeedVersion: null,
     hookFile: hookFile(provider, folder),
     lastEventAt: null,
   };

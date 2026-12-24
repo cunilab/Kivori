@@ -47,6 +47,8 @@ pub struct HookSpec {
     pub timeout_s: u32,
     /// The first version of the tool that has this event, where older ones are still in use.
     pub since: Option<Version>,
+    /// Whether the line is added while the installed version is not known.
+    pub kept_when_unknown: bool,
 }
 
 /// The only fields of a hook's input that are ever read. Everything else, prompts and replies
@@ -103,6 +105,10 @@ pub trait Tool: Sync {
     /// The settings file in an account's folder that holds hooks.
     fn hook_file(&self, config_dir: &Path) -> PathBuf;
     fn hooks(&self) -> &'static [HookSpec];
+    /// The oldest version the alert lines are made for, where Kivori states one.
+    fn minimum_version(&self) -> Option<Version> {
+        None
+    }
     /// What a hook's input means for the session.
     fn event(&self, input: &HookInput) -> Option<AgentEvent>;
     /// The subagent the event is about, if the tool documents that it says so.

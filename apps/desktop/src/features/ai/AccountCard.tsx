@@ -105,8 +105,15 @@ function Alerts({
   now: number;
   onAdd: () => void;
 }): ReactElement | null {
-  const { hooks, alertsEnabled, lastEventAt, provider } = account;
-  if (!alertsEnabled && hooks === 'notInstalled') return null;
+  const { hooks, alertsEnabled, lastEventAt, provider, alertsNeedVersion } = account;
+  // Said before alerts are turned on too.
+  const oldTool =
+    alertsNeedVersion === null ? null : (
+      <p>{format(t.hooks.oldTool, { tool: t.tool[provider], version: alertsNeedVersion })}</p>
+    );
+  if (!alertsEnabled && hooks === 'notInstalled') {
+    return <div className="text-sm text-muted-foreground">{oldTool}</div>;
+  }
   const message =
     hooks === 'installed'
       ? t.hooks.installed
@@ -123,6 +130,7 @@ function Alerts({
         });
   return (
     <div className="space-y-1 text-sm text-muted-foreground">
+      {oldTool}
       <p>
         {message} {hooks === 'installed' ? heard : null}
       </p>

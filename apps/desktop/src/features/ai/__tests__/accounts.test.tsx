@@ -3,13 +3,18 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { removeAiHooks } from '../../../lib/ipc';
+import { getAiSnapshot, removeAiHooks } from '../../../lib/ipc';
 import { mockAiSnapshot, mockResetAi } from '../../../lib/ipc/mock-ai';
 import { AiPage } from '../AiPage';
+import { account } from './fixtures';
 
 vi.mock('../../../lib/ipc', async (original) => {
   const actual = await original<typeof import('../../../lib/ipc')>();
-  return { ...actual, removeAiHooks: vi.fn(actual.removeAiHooks) };
+  return {
+    ...actual,
+    getAiSnapshot: vi.fn(actual.getAiSnapshot),
+    removeAiHooks: vi.fn(actual.removeAiHooks),
+  };
 });
 
 const open = (query = ''): ReturnType<typeof userEvent.setup> => {
@@ -131,6 +136,25 @@ describe('AI accounts', () => {
     expect(dialog).toHaveTextContent('copy that file over it');
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+
+  it('says when the installed tool is too old for alerts, whether they are on or not', async () => {
+    const old = { alertsNeedVersion: '2.1.78' };
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [
+        account('On', [], { ...old, alertsEnabled: true, hooks: 'installed' }),
+        account('Off', [], old),
+        account('New', []),
+      ],
+      sessions: [],
+    });
+    open();
+    render(<AiPage />);
+    const note = 'Alerts need Claude Code 2.1.78 or newer. The installed one is older.';
+    for (const name of ['On', 'Off']) {
+      expect(await card(`Claude Code · ${name}`)).toHaveTextContent(note);
+    }
+    expect(await card('Claude Code · New')).not.toHaveTextContent('Alerts need');
   });
 
   it('turns usage reading off and on', async () => {

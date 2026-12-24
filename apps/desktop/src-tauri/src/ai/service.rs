@@ -1,7 +1,7 @@
 //! The running whole: the account list, each account's latest usage, the agent sessions, when to read
 //! again, and the snapshot the webview shows.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -83,6 +83,8 @@ pub struct AccountDto {
     pub alerts_enabled: bool,
     pub usage: UsageDto,
     pub hooks: HookState,
+    /// The oldest version alerts are made for, when the installed one is known to be older.
+    pub alerts_need_version: Option<String>,
     pub hook_file: String,
     pub last_event_at: Option<u64>,
 }
@@ -167,6 +169,8 @@ struct State {
     heard: HashMap<String, u64>,
     versions: HashMap<Provider, Version>,
     versions_at: Option<u64>,
+    /// The tools whose version is being asked for now.
+    versions_checking: HashSet<Provider>,
     /// When the timer or a hook last ran.
     seen: u64,
     /// Turns the running clock into the time of day.
@@ -278,6 +282,7 @@ impl AiService {
                     heard: HashMap::new(),
                     versions: HashMap::new(),
                     versions_at: None,
+                    versions_checking: HashSet::new(),
                     seen: now.up,
                     wall_offset: now.wall_offset(),
                 }),
@@ -384,6 +389,10 @@ impl AiService {
                         reading: usage.is_some_and(|u| u.reading),
                     },
                     hooks: hooks::state(&target),
+                    alerts_need_version: tool(account.provider)
+                        .minimum_version()
+                        .filter(|oldest| target.version.is_some_and(|found| found < *oldest))
+                        .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}")),
                     hook_file: text(&target.file),
                     last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
                 }
@@ -440,18 +449,22 @@ impl AiService {
     }
 
     /// Looks in the background which versions are installed, for the tools where hook lines depend
-    /// on it. No tool is touched without an account.
+    /// on it. No tool is touched without an account, and a tool is asked once at a time, so an
+    /// older answer never takes the place of a newer one.
     fn check_versions(&self) {
         let now = (self.shared.clock)().up;
         let wanted: Vec<Provider> = {
             let mut state = lock(&self.shared.state);
             state.versions_at = Some(now);
             let accounts = state.store.accounts();
-            Provider::ALL
+            let used: Vec<Provider> = Provider::ALL
                 .iter()
                 .copied()
                 .filter(|provider| accounts.iter().any(|a| a.provider == *provider))
                 .filter(|provider| tool(*provider).hooks().iter().any(|h| h.since.is_some()))
+                .collect();
+            used.into_iter()
+                .filter(|provider| state.versions_checking.insert(*provider))
                 .collect()
         };
         if wanted.is_empty() {
@@ -461,13 +474,15 @@ impl AiService {
         std::thread::spawn(move || {
             let mut changed = false;
             for provider in wanted {
-                // A check that fails says nothing new.
-                if let Some(version) = (service.shared.version)(provider) {
-                    let before = lock(&service.shared.state)
-                        .versions
-                        .insert(provider, version);
-                    changed |= before != Some(version);
-                }
+                let found = (service.shared.version)(provider);
+                let mut state = lock(&service.shared.state);
+                state.versions_checking.remove(&provider);
+                // A check that fails leaves the version unknown: what was found before may be gone.
+                let before = match found {
+                    Some(version) => state.versions.insert(provider, version),
+                    None => state.versions.remove(&provider),
+                };
+                changed |= before != found;
             }
             if changed {
                 service.publish();
@@ -759,6 +774,9 @@ mod tests {
         time: Arc<Mutex<Now>>,
         /// The installed version of every tool.
         version: Arc<Mutex<Option<Version>>>,
+        /// Held, it keeps every version check from answering.
+        version_gate: Arc<Mutex<()>>,
+        version_asks: Arc<AtomicUsize>,
         /// Makes the next snapshot take this long to send, and says here when it began.
         slow: Arc<Mutex<Slow>>,
     }
@@ -794,12 +812,20 @@ mod tests {
         let telling_time = Arc::clone(&time);
         let version = Arc::new(Mutex::new(None));
         let installed = Arc::clone(&version);
+        let version_gate = Arc::new(Mutex::new(()));
+        let gate = Arc::clone(&version_gate);
+        let version_asks = Arc::new(AtomicUsize::new(0));
+        let asks = Arc::clone(&version_asks);
         let slow = Arc::new(Mutex::new(Slow::None));
         let slowed = Arc::clone(&slow);
         let service = AiService::new(
             places(root.path()),
             reader,
-            Box::new(move |_| *lock(&installed)),
+            Box::new(move |_| {
+                asks.fetch_add(1, Ordering::SeqCst);
+                let _held = lock(&gate);
+                *lock(&installed)
+            }),
             Box::new(move |snapshot| {
                 let slow = lock(&slowed).take();
                 if let Some((time, begun)) = slow {
@@ -818,6 +844,8 @@ mod tests {
             told,
             time,
             version,
+            version_gate,
+            version_asks,
             slow,
         }
     }
@@ -1418,8 +1446,99 @@ mod tests {
         }
     }
 
+    /// Waits until the page was last told something that passes.
+    fn told_until(setup: &Setup, what: &str, passes: impl Fn(&AccountDto) -> bool) {
+        let end = Instant::now() + WAIT;
+        while lock(&setup.told)
+            .last()
+            .is_none_or(|told| !passes(&told.accounts[0]))
+        {
+            assert!(Instant::now() < end, "never {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
-    fn an_upgrade_of_the_tool_offers_new_lines() {
+    fn a_tool_is_asked_for_its_version_once_at_a_time() {
+        let setup = setup();
+        let asked = |times: usize| {
+            let end = Instant::now() + WAIT;
+            while setup.version_asks.load(Ordering::SeqCst) < times {
+                assert!(Instant::now() < end, "never asked {times} times");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        *lock(&setup.version) = Some((2, 1, 357));
+        let held = lock(&setup.version_gate);
+        let work = setup.account("work");
+        asked(1);
+        // Neither another account nor the hourly look starts a second check beside the first.
+        setup.account("play");
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(setup.version_asks.load(Ordering::SeqCst), 1);
+        drop(held);
+        let end = Instant::now() + WAIT;
+        while !setup
+            .service
+            .preview_hooks(&work)
+            .unwrap()
+            .lines
+            .contains("Interrupt")
+        {
+            assert!(Instant::now() < end, "the version never arrived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Once it has answered, the tool is asked again.
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        asked(2);
+    }
+
+    #[test]
+    fn a_failed_version_check_leaves_the_version_unknown() {
+        let setup = setup();
+        *lock(&setup.version) = Some((2, 1, 50));
+        let work = setup.account("work");
+        told_until(&setup, "an old version", |account| {
+            account.alerts_need_version.as_deref() == Some("2.1.78")
+        });
+        let lines = || setup.service.preview_hooks(&work).unwrap().lines;
+        assert!(!lines().contains("StopFailure"));
+
+        *lock(&setup.version) = None;
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        told_until(&setup, "an unknown version", |account| {
+            account.alerts_need_version.is_none()
+        });
+        assert!(lines().contains("StopFailure") && !lines().contains("Interrupt"));
+
+        *lock(&setup.version) = Some((2, 1, 357));
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        let end = Instant::now() + WAIT;
+        while !lines().contains("Interrupt") {
+            assert!(Instant::now() < end, "the version never came back");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(setup.dto(&work).alerts_need_version, None);
+
+        // The oldest version itself is not too old.
+        *lock(&setup.version) = Some((2, 1, 78));
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        while lines().contains("Interrupt") {
+            assert!(Instant::now() < end + WAIT, "2.1.78 never arrived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(setup.dto(&work).alerts_need_version, None);
+        assert!(lines().contains("StopFailure"));
+    }
+
+    #[test]
+    fn an_upgrade_or_downgrade_of_the_tool_offers_new_lines() {
         let setup = setup();
         *lock(&setup.version) = Some((2, 1, 334));
         let work = setup.account("work");
@@ -1446,12 +1565,27 @@ mod tests {
         setup.pass(VERSIONS_EVERY);
         setup.service.tick();
         until(HookState::Outdated);
-        assert!(setup
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        assert!(preview.lines.contains("Interrupt"));
+        setup
             .service
-            .preview_hooks(&work)
-            .unwrap()
-            .lines
-            .contains("Interrupt"));
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        until(HookState::Installed);
+
+        // An older tool again: the line it would warn about is offered for removal.
+        *lock(&setup.version) = Some((2, 1, 334));
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        until(HookState::Outdated);
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        setup
+            .service
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        until(HookState::Installed);
+        let file = setup.root.path().join("work").join("settings.json");
+        assert!(!std::fs::read_to_string(file).unwrap().contains("Interrupt"));
     }
 
     #[test]

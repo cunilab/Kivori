@@ -828,6 +828,8 @@ function aiAccount(raw: unknown): AiAccountDto {
     alertsEnabled: bool('alerts switch', r.alertsEnabled),
     usage: aiUsage(r.usage),
     hooks: oneOf('hook state', AI_HOOK_STATES, r.hooks),
+    alertsNeedVersion:
+      r.alertsNeedVersion === null ? null : text('needed version', r.alertsNeedVersion, 32),
     hookFile: text('hook file', r.hookFile, MAX_AI_PATH),
     lastEventAt: timeOrNull('event time', r.lastEventAt),
   };

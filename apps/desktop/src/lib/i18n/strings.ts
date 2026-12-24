@@ -147,6 +147,7 @@ export const strings = {
       noEvent: 'No event received yet.',
       lastEvent: 'Last event {ago}.',
       outdated: 'The alert lines no longer match this copy of Kivori or your version of {tool}.',
+      oldTool: 'Alerts need {tool} {version} or newer. The installed one is older.',
       missing: 'The alert lines are no longer in the settings file.',
       unreadable: 'The settings file could not be read, so Kivori left it alone.',
       codexTrust:
