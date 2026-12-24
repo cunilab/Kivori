@@ -147,8 +147,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let program = fake(
             dir.path(),
-            "@echo off\necho 2.1.334 (%1)\n",
-            "echo \"2.1.334 ($1)\"\n",
+            // Answers only when asked for its version and nothing else.
+            "@echo off\nif not \"%~1\"==\"--version\" exit /b 1\nif not \"%~2\"==\"\" exit /b 1\n\
+             echo 2.1.334 (Claude Code)\n",
+            "[ \"$*\" = --version ] || exit 1\necho \"2.1.334 (Claude Code)\"\n",
         );
         assert_eq!(version(&program, dir.path()), Some((2, 1, 334)));
         assert_eq!(version(&dir.path().join("none"), dir.path()), None);
@@ -225,12 +227,16 @@ mod tests {
     fn fake_claude(dir: &Path) -> std::path::PathBuf {
         fake(
             dir,
-            "@echo off\ncd /d \"%~dp0\"\nif \"%1\"==\"auth\" goto auth\necho %*> args.txt\n\
+            "@echo off\ncd /d \"%~dp0\"\nif \"%1\"==\"auth\" goto auth\n\
+             if defined KIVORI_TEST_PREPARED set > env-read.txt\necho %*> args.txt\n\
              :next\nif \"%~1\"==\"\" goto read\n\
              if \"%~1\"==\"--settings\" copy /y \"%~2\" seen-settings.json >nul\nshift\ngoto next\n\
              :read\nfindstr \"^\" > stdin.txt\ntype run.jsonl\nexit /b 0\n\
-             :auth\ntype auth.json\nexit /b 1\n",
-            "if [ \"$1\" = auth ]; then cat auth.json; exit 1; fi\nprintf '%s\\n' \"$*\" > args.txt\n\
+             :auth\nif defined KIVORI_TEST_PREPARED set > env-auth.txt\ntype auth.json\nexit /b 1\n",
+            "if [ \"$1\" = auth ]; then if [ -n \"$KIVORI_TEST_PREPARED\" ]; then env > env-auth.txt; fi\n\
+             cat auth.json; exit 1; fi\n\
+             if [ -n \"$KIVORI_TEST_PREPARED\" ]; then env > env-read.txt; fi\n\
+             printf '%s\\n' \"$*\" > args.txt\n\
              for a in \"$@\"; do if [ \"$p\" = --settings ]; then cp \"$a\" seen-settings.json; fi; p=$a; done\n\
              cat > stdin.txt\ncat run.jsonl\n",
         )
@@ -330,6 +336,133 @@ mod tests {
             });
             assert_eq!(result.err(), problem, "{said}");
         }
+    }
+
+    /// The path of a test in this module, as the test program takes it.
+    fn named(test: &str) -> String {
+        let module = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+        format!("{module}::{test}")
+    }
+
+    /// What the read and the sign-in check really hand to the tool. The test runs itself again with
+    /// an environment that names other sign-ins and holds nothing else of the person's, which is
+    /// what the stand-in tool then writes down.
+    #[test]
+    fn a_claude_tool_really_gets_no_other_sign_in_and_a_longer_path() {
+        if std::env::var_os("KIVORI_TEST_PREPARED").is_none() {
+            let mut again = Command::new(std::env::current_exe().unwrap());
+            let test = named("a_claude_tool_really_gets_no_other_sign_in_and_a_longer_path");
+            again.args(["--exact", &test]).env_clear();
+            for kept in [
+                "PATH",
+                "PATHEXT",
+                "ComSpec",
+                "SystemRoot",
+                "TEMP",
+                "TMP",
+                "TMPDIR",
+            ] {
+                if let Some(value) = std::env::var_os(kept) {
+                    again.env(kept, value);
+                }
+            }
+            for name in claude::CREDENTIALS {
+                again.env(name, "from-outside");
+            }
+            again.env("CLAUDE_CONFIG_DIR", "from-outside");
+            let output = again.env("KIVORI_TEST_PREPARED", "1").output().unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && said.contains("1 passed"),
+                "{said}"
+            );
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // A free run without plan limits, so that the sign-in is asked about too.
+        std::fs::write(
+            root.join("run.jsonl"),
+            "{\"type\":\"assistant\"}\n{\"type\":\"result\",\"total_cost_usd\":0,\"num_turns\":0}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("auth.json"), r#"{"loggedIn": false}"#).unwrap();
+        let program = fake_claude(root);
+        assert_eq!(
+            read(Provider::Claude, &program, root),
+            Err(UsageProblem::SignedOut)
+        );
+        let given: Vec<_> = std::env::split_paths(&std::env::var_os("PATH").unwrap()).collect();
+        let searched = root.join(".npm-global").join("bin");
+        for seen in ["env-read.txt", "env-auth.txt"] {
+            let text = std::fs::read_to_string(root.join(seen)).unwrap();
+            let value = |wanted: &str| {
+                text.lines()
+                    .filter_map(|line| line.split_once('='))
+                    .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+                    .map(|(_, value)| value)
+            };
+            for name in claude::CREDENTIALS {
+                assert_eq!(value(name), None, "{name} in {seen}");
+            }
+            assert_eq!(value("CLAUDE_CONFIG_DIR"), root.to_str(), "{seen}");
+            let path: Vec<_> = std::env::split_paths(value("PATH").unwrap()).collect();
+            // The app's own folders stay together and come before the ones searched besides.
+            let kept = path
+                .windows(given.len())
+                .position(|part| part == given.as_slice())
+                .unwrap_or_else(|| panic!("{seen}: {path:?}"));
+            assert!(
+                path[kept + given.len()..].contains(&searched),
+                "{seen}: {path:?}"
+            );
+        }
+    }
+
+    /// The program behind the shim in `a_real_shim_hands_the_arguments_through`. In an ordinary
+    /// test run it does nothing.
+    #[cfg(windows)]
+    #[test]
+    fn argument_observer() {
+        if let Some(out) = std::env::var_os("KIVORI_TEST_OBSERVE") {
+            let given: Vec<String> = std::env::args()
+                .skip_while(|arg| arg != "--")
+                .skip(1)
+                .collect();
+            std::fs::write(out, given.join("\n")).unwrap();
+        }
+    }
+
+    /// A `.cmd` file that forwards `%*` to a program, as a package manager's shim does. The program
+    /// must receive each argument as it was meant, the empty values included.
+    #[cfg(windows)]
+    #[test]
+    fn a_real_shim_hands_the_arguments_through() {
+        let dir = tempfile::tempdir().unwrap();
+        // A space in the path, as in many home folders.
+        let root = dir.path().join("work dir");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(
+            root.join("run.jsonl"),
+            "{\"type\":\"assistant\",\"usage_report\":{\"rate_limits\":{\"limits\":\
+             [{\"kind\":\"session\",\"percent\":7,\"resets_at\":null}]}}}\n\
+             {\"type\":\"result\",\"total_cost_usd\":0,\"num_turns\":0}\n",
+        )
+        .unwrap();
+        let shim = format!(
+            "@ECHO off\nSETLOCAL\nSET \"_prog={}\"\nSET \"KIVORI_TEST_OBSERVE=%~dp0argv.txt\"\n\
+             \"%_prog%\" --exact {} -- %* >nul\ntype \"%~dp0run.jsonl\"\n",
+            std::env::current_exe().unwrap().display(),
+            named("argument_observer"),
+        );
+        let program = fake(&root, &shim, "");
+        read(Provider::Claude, &program, &root).unwrap();
+        let given = std::fs::read_to_string(root.join("argv.txt")).unwrap();
+        let given: Vec<&str> = given.lines().collect();
+        let (settings, rest) = given.split_last().unwrap();
+        assert_eq!(rest, claude::READ_ARGS);
+        assert_eq!(Path::new(settings).parent(), Some(root.as_path()));
+        assert!(settings.ends_with(".json"), "{settings}");
     }
 
     #[test]

@@ -17,7 +17,7 @@ use crate::ai::sessions::AgentEvent;
 
 /// Variables that would make the read use a credential or server other than the folder's own
 /// sign-in (code.claude.com/docs/en/authentication).
-const CREDENTIALS: [&str; 14] = [
+pub(super) const CREDENTIALS: [&str; 14] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
@@ -40,7 +40,7 @@ const SETTINGS: &str = "{\"disableAllHooks\": true, \"skillOverrides\": {\"usage
 /// How `/usage` is run. The person's, a project's and any parent folder's settings, skills and
 /// commands are not loaded. Should a model turn start all the same, it has no tools and ends after
 /// one answer.
-const READ_ARGS: [&str; 13] = [
+pub(super) const READ_ARGS: [&str; 13] = [
     "-p",
     "--output-format",
     "stream-json",
