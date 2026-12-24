@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::model::Provider;
-use super::store::default_folder;
+use super::store::{default_folder, identity};
 
 /// What a search looks at apart from the home folder. Empty, it looks at the default folders only.
 #[derive(Debug, Clone, Default)]
@@ -18,6 +18,19 @@ pub struct Around {
     pub app_data: Option<PathBuf>,
 }
 
+impl Around {
+    /// What this run of Kivori got: its own two variables, and where apps keep their data.
+    #[must_use]
+    pub fn here(app_data: Option<PathBuf>) -> Self {
+        let named = |name| std::env::var_os(name).map(PathBuf::from);
+        Self {
+            claude_env: named("CLAUDE_CONFIG_DIR"),
+            codex_env: named("CODEX_HOME"),
+            app_data,
+        }
+    }
+}
+
 /// An app that keeps a folder for each sign-in, as `<app data>/<app>/<sign-ins>/<id>/home`.
 struct ProfileApp {
     provider: Provider,
@@ -28,7 +41,7 @@ struct ProfileApp {
 /// One row for each place confirmed in the app's own source. Another app is one more row.
 const PROFILE_APPS: [ProfileApp; 2] = [
     // Orca, github.com/stablyai/orca: `claude-profile-paths.ts` and `codex-managed-home-path.ts`
-    // under `src/main`. Its `codex-runtime-home` is a copy of another sign-in, so it is not here.
+    // under `src/main`.
     ProfileApp {
         provider: Provider::Claude,
         app: "orca",
@@ -41,12 +54,42 @@ const PROFILE_APPS: [ProfileApp; 2] = [
     },
 ];
 
+/// A folder an app fills from the tool's default folder, as `<app data>/<app>/<folder>/home`. It is
+/// not one of the places above, but the tool's variable can name it.
+struct Copy {
+    provider: Provider,
+    app: &'static str,
+    folder: &'static str,
+}
+
+/// Orca's shared Codex home, `getOrcaManagedCodexHomePath` in `codex-home-paths.ts`: it writes the
+/// default folder's sign-in into it, or none, and sets `CODEX_HOME` to it in its terminals.
+const COPIES: [Copy; 1] = [Copy {
+    provider: Provider::Codex,
+    app: "orca",
+    folder: "codex-runtime-home",
+}];
+
 /// A folder that exists and may hold a sign-in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub provider: Provider,
     /// `None` = the tool's own default folder.
     pub folder: Option<PathBuf>,
+    /// Asked about only when the default folder is not signed in.
+    pub copy: bool,
+}
+
+fn is_copy(provider: Provider, folder: &Path, around: &Around) -> bool {
+    let wanted = identity(folder);
+    COPIES
+        .iter()
+        .filter(|copy| copy.provider == provider)
+        .any(|copy| {
+            around.app_data.as_ref().is_some_and(|data| {
+                identity(&data.join(copy.app).join(copy.folder).join("home")) == wanted
+            })
+        })
 }
 
 /// The folders to ask the tools about: each tool's default folder, the one its variable names, then
@@ -59,6 +102,7 @@ pub fn candidates(home: &Path, around: &Around) -> Vec<Candidate> {
             found.push(Candidate {
                 provider,
                 folder: None,
+                copy: false,
             });
         }
         let named = match provider {
@@ -81,6 +125,7 @@ pub fn candidates(home: &Path, around: &Around) -> Vec<Candidate> {
                 .filter(|folder| folder.is_absolute() && folder.is_dir())
                 .map(|folder| Candidate {
                     provider,
+                    copy: is_copy(provider, &folder, around),
                     folder: Some(folder),
                 }),
         );
@@ -109,6 +154,7 @@ mod tests {
         Candidate {
             provider,
             folder: folder.map(Path::to_path_buf),
+            copy: false,
         }
     }
 
@@ -122,6 +168,25 @@ mod tests {
         };
         assert_eq!(candidates(&root.path().join("home"), &around), []);
         assert_eq!(candidates(root.path(), &Around::default()), []);
+    }
+
+    #[test]
+    fn marks_the_copy_the_variable_names_however_it_is_spelled() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let copy = data.join("orca").join("codex-runtime-home").join("home");
+        std::fs::create_dir_all(&copy).unwrap();
+        let mut around = Around {
+            claude_env: None,
+            codex_env: Some(copy.join(".")),
+            app_data: Some(data),
+        };
+        let home = root.path().join("home");
+        let named = candidates(&home, &around);
+        assert!(named.len() == 1 && named[0].copy, "{named:?}");
+        // Nobody names it, so nobody asks about it.
+        around.codex_env = None;
+        assert_eq!(candidates(&home, &around), []);
     }
 
     #[test]

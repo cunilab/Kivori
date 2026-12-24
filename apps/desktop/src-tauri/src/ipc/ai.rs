@@ -17,6 +17,11 @@ pub fn get_ai_snapshot(ai: State<'_, AiService>) -> Snapshot {
 }
 
 #[tauri::command]
+pub fn search_ai_accounts(ai: State<'_, AiService>, again: bool) -> Snapshot {
+    ai.search(again)
+}
+
+#[tauri::command]
 pub fn add_ai_account(ai: State<'_, AiService>, account: NewAccount) -> Result<Snapshot, String> {
     ai.add(&account).map_err(code)
 }

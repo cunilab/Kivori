@@ -9,13 +9,14 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::clock::Now;
+use super::discovery::{self, Around, Candidate};
 use super::hooks::{self, HookError, Target};
 use super::model::{Account, HookState, Provider, SessionState, UsageProblem, UsageWindow};
 use super::process::find_program;
 use super::providers::{self, tool, ReadContext, Version};
 use super::receiver::Receiver;
 use super::sessions::{AgentEvent, Sessions};
-use super::store::{AccountError, AccountStore};
+use super::store::{default_folder, identity, AccountError, AccountStore};
 use super::wire::Report;
 
 const ENDPOINT_FILE: &str = "ai-endpoint.json";
@@ -39,6 +40,8 @@ const SLEPT_AFTER: u64 = 60_000;
 const VERSIONS_EVERY: u64 = 60 * 60_000;
 /// The time of day was set when it moves this much against the running clock.
 const CLOCK_SET: u64 = 1_000;
+/// How many folders a search asks about at the same time.
+const ASKED_AT_ONCE: usize = 4;
 
 /// Reads one account's usage. Replaced in tests.
 pub type Reader =
@@ -60,6 +63,28 @@ pub struct Places {
     pub data: Option<PathBuf>,
     /// Kivori's own program, which the hook lines run.
     pub program: PathBuf,
+    /// Where a search for sign-ins looks besides the home folder.
+    pub around: Around,
+}
+
+/// How the search for sign-ins stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchState {
+    /// No search has run yet.
+    #[default]
+    Never,
+    Running,
+    Done,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SearchDto {
+    pub state: SearchState,
+    /// Folders for which the last search got no clear answer about a sign-in.
+    pub unchecked: Vec<String>,
+    /// The list was full, so the last search did not ask about every folder.
+    pub full: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,6 +112,8 @@ pub struct AccountDto {
     pub alerts_need_version: Option<String>,
     pub hook_file: String,
     pub last_event_at: Option<u64>,
+    /// A search found it and alerts were never turned on: the one question covers it.
+    pub asks_alerts: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,6 +130,7 @@ pub struct SessionDto {
 pub struct Snapshot {
     pub accounts: Vec<AccountDto>,
     pub sessions: Vec<SessionDto>,
+    pub search: SearchDto,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -175,6 +203,16 @@ struct State {
     seen: u64,
     /// Turns the running clock into the time of day.
     wall_offset: i64,
+    search: Search,
+}
+
+/// The search for sign-ins, since Kivori started.
+#[derive(Debug, Default)]
+struct Search {
+    running: bool,
+    done: bool,
+    unchecked: Vec<PathBuf>,
+    full: bool,
 }
 
 impl State {
@@ -286,6 +324,7 @@ impl AiService {
                     versions_checking: HashSet::new(),
                     seen: now.up,
                     wall_offset: now.wall_offset(),
+                    search: Search::default(),
                 }),
                 places,
                 reader,
@@ -396,6 +435,7 @@ impl AiService {
                         .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}")),
                     hook_file: text(&target.file),
                     last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
+                    asks_alerts: account.found && !account.alerts_enabled && !account.alerts_asked,
                 }
             })
             .collect();
@@ -411,7 +451,179 @@ impl AiService {
                 started_at: session.started_at.map(|at| state.wall(at)),
             })
             .collect();
-        Snapshot { accounts, sessions }
+        let search = SearchDto {
+            state: if state.search.running {
+                SearchState::Running
+            } else if state.search.done || state.store.searched() {
+                SearchState::Done
+            } else {
+                SearchState::Never
+            },
+            unchecked: state.search.unchecked.iter().map(|at| text(at)).collect(),
+            full: state.search.full,
+        };
+        Snapshot {
+            accounts,
+            sessions,
+            search,
+        }
+    }
+
+    /// Looks for sign-ins of the installed tools and adds those it finds. Without `again` only the
+    /// very first search runs. It answers at once; the tools are asked in the background.
+    pub fn search(&self, again: bool) -> Snapshot {
+        {
+            let mut state = lock(&self.shared.state);
+            let wanted = again || !state.store.searched();
+            // With nowhere to save, nothing could be added.
+            if state.search.running || !wanted || self.shared.places.data.is_none() {
+                drop(state);
+                return self.snapshot();
+            }
+            state.search = Search {
+                running: true,
+                ..Search::default()
+            };
+        }
+        let snapshot = self.publish();
+        let service = self.clone();
+        std::thread::spawn(move || service.look());
+        snapshot
+    }
+
+    fn look(&self) {
+        let places = &self.shared.places;
+        let mut candidates = discovery::candidates(&places.home, &places.around);
+        {
+            let state = lock(&self.shared.state);
+            candidates.retain(|c| state.store.is_new(c.provider, c.folder.as_deref()));
+        }
+        // Two paths to one folder are one account. The default folder comes first, so it wins.
+        let mut seen = HashSet::new();
+        candidates.retain(|c| seen.insert((c.provider, identity(&self.folder_of(c)))));
+        let (copies, own): (Vec<_>, Vec<_>) = candidates.into_iter().partition(|c| c.copy);
+        self.ask(&own);
+        let copies: Vec<_> = copies
+            .into_iter()
+            .filter(|copy| !self.default_is_covered(copy.provider))
+            .collect();
+        self.ask(&copies);
+        {
+            let mut state = lock(&self.shared.state);
+            if state.store.set_searched().is_err() {
+                tracing::warn!("the first search could not be remembered");
+            }
+            state.search.running = false;
+            state.search.done = true;
+        }
+        self.check_versions();
+        self.publish();
+    }
+
+    fn folder_of(&self, candidate: &Candidate) -> PathBuf {
+        candidate
+            .folder
+            .clone()
+            .unwrap_or_else(|| default_folder(candidate.provider, &self.shared.places.home))
+    }
+
+    /// Whether a copy of the default folder has nothing to add: that folder is an account that is
+    /// not known to be signed out, or the person removed it.
+    fn default_is_covered(&self, provider: Provider) -> bool {
+        let state = lock(&self.shared.state);
+        let signed_out = state
+            .store
+            .account_for(provider, None)
+            .is_some_and(|account| {
+                state
+                    .usage
+                    .get(&account.id)
+                    .is_some_and(|usage| usage.problem == Some(UsageProblem::SignedOut))
+            });
+        !state.store.is_new(provider, None) && !signed_out
+    }
+
+    /// Asks the tools about these folders, a few at a time, and adds what is signed in.
+    fn ask(&self, candidates: &[Candidate]) {
+        for some in candidates.chunks(ASKED_AT_ONCE) {
+            {
+                let mut state = lock(&self.shared.state);
+                if state.store.full() {
+                    state.search.full = true;
+                    return;
+                }
+            }
+            let answers: Vec<_> = std::thread::scope(|scope| {
+                let asking: Vec<_> = some
+                    .iter()
+                    .map(|candidate| {
+                        scope.spawn(move || {
+                            let started = (self.shared.clock)().up;
+                            let reader = &self.shared.reader;
+                            (
+                                started,
+                                reader(candidate.provider, candidate.folder.as_deref()),
+                            )
+                        })
+                    })
+                    .collect();
+                asking
+                    .into_iter()
+                    .map(|one| one.join().unwrap_or((0, Err(UsageProblem::Failed))))
+                    .collect()
+            });
+            for (candidate, (started, answer)) in some.iter().zip(answers) {
+                self.take(candidate, started, answer);
+            }
+            self.publish();
+        }
+    }
+
+    /// Takes in one tool's answer about one folder. It counts as that account's first read.
+    fn take(
+        &self,
+        candidate: &Candidate,
+        started: u64,
+        answer: Result<Vec<UsageWindow>, UsageProblem>,
+    ) {
+        let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
+        let (windows, problem) = match answer {
+            Ok(windows) => (windows, None),
+            // A sign-in without plan limits, or one that asking may have cost something.
+            Err(problem @ (UsageProblem::NoLimits | UsageProblem::CostReported)) => {
+                (Vec::new(), Some(problem))
+            }
+            // Not a sign-in, or no tool to ask.
+            Err(UsageProblem::SignedOut | UsageProblem::NotInstalled) => return,
+            Err(_) => {
+                let folder = self.folder_of(candidate);
+                lock(&self.shared.state).search.unchecked.push(folder);
+                return;
+            }
+        };
+        let mut state = lock(&self.shared.state);
+        // The person may have added or removed it while it was being asked about.
+        if !state.store.is_new(provider, folder) {
+            return;
+        }
+        if state.store.full() {
+            state.search.full = true;
+            return;
+        }
+        let billed = problem == Some(UsageProblem::CostReported);
+        let Ok(account) = state.store.add_found(provider, folder, billed) else {
+            tracing::warn!("a found account could not be saved");
+            state.search.unchecked.push(self.folder_of(candidate));
+            return;
+        };
+        let usage = Usage {
+            read_at: problem.is_none().then_some(started),
+            windows,
+            problem,
+            started: Some(started),
+            ..Usage::default()
+        };
+        state.usage.insert(account.id, usage);
     }
 
     /// Drops expired sessions, follows a change of the computer's time and starts the reads that are
@@ -733,6 +945,7 @@ mod tests {
 
     use super::*;
     use crate::ai::model::WindowKind;
+    use crate::ai::store::default_folder;
 
     #[test]
     fn an_account_is_not_forgotten_while_its_old_settings_are_only_in_the_copy() {
@@ -793,6 +1006,7 @@ mod tests {
             home: root.join("home"),
             data: Some(root.join("data")),
             program: root.join("kivori-desktop"),
+            around: Around::default(),
         }
     }
 
@@ -1634,5 +1848,344 @@ mod tests {
         });
         let told = lock(&setup.told).last().unwrap().accounts[0].name.clone();
         assert_eq!(told, "second");
+    }
+
+    type Asked = Arc<Mutex<Vec<(Provider, Option<PathBuf>)>>>;
+
+    /// A computer to search, whose tools answer by folder. Only `answer` stands in for them.
+    struct Computer {
+        service: AiService,
+        asked: Asked,
+        time: Arc<Mutex<Now>>,
+    }
+
+    fn computer(
+        root: &Path,
+        around: Around,
+        answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
+    ) -> Computer {
+        let asked = Asked::default();
+        let noted = Arc::clone(&asked);
+        let time = Arc::new(Mutex::new(Now {
+            up: 90_000,
+            wall: 1_800_000_000_000,
+        }));
+        let clock = Arc::clone(&time);
+        let service = AiService::new(
+            Places {
+                around,
+                ..places(root)
+            },
+            Box::new(move |provider, folder: Option<&Path>| {
+                lock(&noted).push((provider, folder.map(Path::to_path_buf)));
+                answer(provider, folder)
+            }),
+            Box::new(|_| None),
+            Box::new(|_| {}),
+            Box::new(move || *lock(&clock)),
+        );
+        Computer {
+            service,
+            asked,
+            time,
+        }
+    }
+
+    impl Computer {
+        /// Searches and waits until it is over.
+        fn search(&self, again: bool) -> Snapshot {
+            self.service.search(again);
+            let started = Instant::now();
+            loop {
+                let snapshot = self.service.snapshot();
+                if snapshot.search.state != SearchState::Running {
+                    return snapshot;
+                }
+                assert!(started.elapsed() < WAIT, "the search did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        /// What was asked since the last call.
+        fn asked(&self) -> Vec<(Provider, Option<PathBuf>)> {
+            std::mem::take(&mut lock(&self.asked))
+        }
+    }
+
+    fn make(folders: &[&Path]) {
+        for folder in folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+    }
+
+    fn names(snapshot: &Snapshot) -> Vec<&str> {
+        snapshot.accounts.iter().map(|a| a.name.as_str()).collect()
+    }
+
+    fn signed_in() -> Answer {
+        Ok(window(10.0))
+    }
+
+    /// The folder Orca keeps for one Claude sign-in.
+    fn profile(root: &Path, id: &str) -> PathBuf {
+        ["apps", "orca", "claude-profiles", id, "home"]
+            .iter()
+            .fold(root.to_path_buf(), |path, part| path.join(part))
+    }
+
+    fn with_apps(root: &Path) -> Around {
+        Around {
+            app_data: Some(root.join("apps")),
+            ..Around::default()
+        }
+    }
+
+    #[test]
+    fn nothing_is_asked_until_a_search_is_asked_for() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let computer = computer(root.path(), Around::default(), |_, _| signed_in());
+        for _ in 0..3 {
+            computer.service.tick();
+        }
+        let snapshot = computer.service.snapshot();
+        assert_eq!(snapshot.search.state, SearchState::Never);
+        assert!(snapshot.accounts.is_empty() && computer.asked().is_empty());
+    }
+
+    #[test]
+    fn a_search_with_nothing_installed_finds_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[
+            &root.path().join("home/.claude"),
+            &root.path().join("home/.codex"),
+        ]);
+        let computer = computer(root.path(), Around::default(), |_, _| {
+            Err(UsageProblem::NotInstalled)
+        });
+        let snapshot = computer.search(false);
+        assert_eq!(snapshot.search.state, SearchState::Done);
+        assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+    }
+
+    #[test]
+    fn finds_the_signed_in_folders_and_numbers_two_of_one_tool() {
+        let root = tempfile::tempdir().unwrap();
+        let (a, b) = (profile(root.path(), "a"), profile(root.path(), "b"));
+        make(&[&root.path().join("home/.claude"), &a, &b]);
+        let computer = computer(root.path(), with_apps(root.path()), |_, folder| {
+            match folder {
+                None => Err(UsageProblem::SignedOut),
+                Some(folder) if folder.ends_with("a/home") => signed_in(),
+                // Signed in with a key: no plan limits.
+                Some(_) => Err(UsageProblem::NoLimits),
+            }
+        });
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude", "Claude 2"]);
+        let [first, second] = &snapshot.accounts[..] else {
+            panic!("two accounts");
+        };
+        assert_eq!(first.folder, Some(text(&a)));
+        assert_eq!(second.folder, Some(text(&b)));
+        assert!(first.usage_enabled && !first.alerts_enabled && first.asks_alerts);
+        assert_eq!(first.usage.windows, window(10.0));
+        assert_eq!(second.usage.problem, Some(UsageProblem::NoLimits));
+        assert_eq!(computer.asked().len(), 3);
+        // What the search read counts as the first read.
+        computer.service.tick();
+        assert!(computer.asked().is_empty());
+    }
+
+    #[test]
+    fn two_paths_to_one_folder_are_one_account() {
+        let root = tempfile::tempdir().unwrap();
+        let normal = root.path().join("home").join(".claude");
+        make(&[&normal]);
+        #[cfg(unix)]
+        let other = {
+            let link = root.path().join("link");
+            std::os::unix::fs::symlink(&normal, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let other = normal.join(".");
+        let around = Around {
+            claude_env: Some(other),
+            ..Around::default()
+        };
+        let computer = computer(root.path(), around, |_, _| signed_in());
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude"]);
+        assert_eq!(snapshot.accounts[0].folder, None);
+        assert_eq!(computer.asked(), [(Provider::Claude, None)]);
+    }
+
+    #[test]
+    fn an_unclear_answer_adds_nothing_and_a_billed_one_a_paused_account() {
+        let root = tempfile::tempdir().unwrap();
+        let codex = root.path().join("home/.codex");
+        make(&[&root.path().join("home/.claude"), &codex]);
+        let computer = computer(root.path(), Around::default(), |provider, _| {
+            Err(match provider {
+                Provider::Claude => UsageProblem::CostReported,
+                Provider::Codex => UsageProblem::Timeout,
+            })
+        });
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude"]);
+        assert_eq!(
+            snapshot.accounts[0].usage.problem,
+            Some(UsageProblem::CostReported)
+        );
+        assert_eq!(
+            snapshot.search.unchecked,
+            [text(&default_folder(
+                Provider::Codex,
+                &root.path().join("home")
+            ))]
+        );
+        computer.asked();
+        // Never read again without the person's consent.
+        lock(&computer.time).up += 3_600_000;
+        computer.service.tick();
+        computer.search(true);
+        assert!(computer.asked().iter().all(|(p, _)| *p == Provider::Codex));
+    }
+
+    #[test]
+    fn a_removed_account_is_added_again_only_by_hand() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let first = computer(root.path(), Around::default(), |_, _| signed_in());
+        let id = first.search(false).accounts[0].id.clone();
+        first.service.remove(&id, false).unwrap();
+        first.asked();
+        assert!(first.search(true).accounts.is_empty());
+        assert!(
+            first.asked().is_empty(),
+            "a removed folder is not asked about"
+        );
+
+        // After a restart the first search does not run by itself again.
+        let next = computer(root.path(), Around::default(), |_, _| signed_in());
+        assert_eq!(next.search(false).search.state, SearchState::Done);
+        assert!(next.search(true).accounts.is_empty() && next.asked().is_empty());
+        let by_hand = next
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert_eq!(names(&by_hand), ["Mine"]);
+        assert!(!by_hand.accounts[0].asks_alerts);
+    }
+
+    #[test]
+    fn hand_added_accounts_stay_as_they_were() {
+        let root = tempfile::tempdir().unwrap();
+        let a = profile(root.path(), "a");
+        make(&[&root.path().join("home/.claude"), &a]);
+        let computer = computer(root.path(), with_apps(root.path()), |_, _| signed_in());
+        let before = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Claude".into(),
+                folder: None,
+            })
+            .unwrap();
+        let old = &before.accounts[0];
+        computer
+            .service
+            .update(&AccountChange {
+                id: old.id.clone(),
+                name: old.name.clone(),
+                usage_enabled: false,
+                alerts_enabled: false,
+            })
+            .unwrap();
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude", "Claude 2"]);
+        let kept = &snapshot.accounts[0];
+        assert_eq!((&kept.id, &kept.folder), (&old.id, &None));
+        assert!(!kept.usage_enabled && !kept.alerts_enabled && !kept.asks_alerts);
+    }
+
+    #[test]
+    fn the_copied_codex_folder_is_asked_about_only_when_the_default_one_is_not_signed_in() {
+        for (normal_exists, normal_signed_in) in [(true, true), (true, false), (false, false)] {
+            let root = tempfile::tempdir().unwrap();
+            let normal = root.path().join("home/.codex");
+            let copy = root.path().join("apps/orca/codex-runtime-home/home");
+            make(&[&copy]);
+            if normal_exists {
+                make(&[&normal]);
+            }
+            let around = Around {
+                codex_env: Some(copy.clone()),
+                ..with_apps(root.path())
+            };
+            let computer = computer(root.path(), around, move |_, folder| {
+                if folder.is_none() && !normal_signed_in {
+                    Err(UsageProblem::SignedOut)
+                } else {
+                    signed_in()
+                }
+            });
+            let snapshot = computer.search(false);
+            assert_eq!(names(&snapshot), ["Codex"]);
+            let wanted = (!normal_signed_in).then(|| text(&copy));
+            assert_eq!(snapshot.accounts[0].folder, wanted);
+            let asked_copy = |asked: Vec<(Provider, Option<PathBuf>)>| {
+                asked.iter().any(|(_, f)| f.as_ref() == Some(&copy))
+            };
+            assert_eq!(asked_copy(computer.asked()), !normal_signed_in);
+            // Looking again, the normal folder is an account already or still signed out.
+            assert_eq!(names(&computer.search(true)), ["Codex"]);
+            assert!(!asked_copy(computer.asked()));
+        }
+    }
+
+    #[test]
+    fn one_yes_for_two_files_keeps_the_good_one_and_a_new_account_is_asked_about_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let a = profile(root.path(), "a");
+        make(&[&root.path().join("home/.claude"), &a]);
+        let computer = computer(root.path(), with_apps(root.path()), |_, _| signed_in());
+        let found = computer.search(false);
+        let ids: Vec<&str> = found.accounts.iter().map(|a| a.id.as_str()).collect();
+        let seen: Vec<HookPreviewDto> = ids
+            .iter()
+            .map(|id| computer.service.preview_hooks(id).unwrap())
+            .collect();
+        // Another program writes the second file after it was looked at.
+        std::fs::write(a.join("settings.json"), "not json").unwrap();
+        computer
+            .service
+            .install_hooks(ids[0], &seen[0].fingerprint)
+            .unwrap();
+        assert_eq!(
+            computer
+                .service
+                .install_hooks(ids[1], &seen[1].fingerprint)
+                .unwrap_err(),
+            "settingsUnreadable"
+        );
+        assert_eq!(
+            std::fs::read_to_string(a.join("settings.json")).unwrap(),
+            "not json"
+        );
+        let asks = |snapshot: &Snapshot| -> Vec<bool> {
+            snapshot.accounts.iter().map(|a| a.asks_alerts).collect()
+        };
+        let after = computer.service.snapshot();
+        assert_eq!(after.accounts[0].hooks, HookState::Installed);
+        assert_eq!(asks(&after), [false, true]);
+
+        make(&[&profile(root.path(), "b")]);
+        assert_eq!(asks(&computer.search(true)), [false, true, true]);
     }
 }

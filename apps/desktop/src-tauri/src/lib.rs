@@ -156,6 +156,7 @@ pub fn run() {
                         .and_then(|_| app.path().app_local_data_dir().ok()),
                     home: home.unwrap_or_default(),
                     program: ai::this_program(),
+                    around: ai::discovery::Around::here(app.path().config_dir().ok()),
                 },
                 Box::new(move |snapshot| ipc::events::emit_ai_snapshot(&ai_handle, snapshot)),
             ));
@@ -185,6 +186,7 @@ pub fn run() {
         ipc::gnome::enable_gnome_focus,
         ipc::gnome::logout_gnome,
         ipc::ai::get_ai_snapshot,
+        ipc::ai::search_ai_accounts,
         ipc::ai::add_ai_account,
         ipc::ai::update_ai_account,
         ipc::ai::remove_ai_account,
@@ -266,6 +268,7 @@ pub fn run() {
         ipc::gnome::enable_gnome_focus,
         ipc::gnome::logout_gnome,
         ipc::ai::get_ai_snapshot,
+        ipc::ai::search_ai_accounts,
         ipc::ai::add_ai_account,
         ipc::ai::update_ai_account,
         ipc::ai::remove_ai_account,

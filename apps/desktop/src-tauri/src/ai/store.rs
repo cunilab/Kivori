@@ -194,23 +194,26 @@ impl AccountStore {
         }
     }
 
-    fn has_account(&self, provider: Provider, wanted: &str) -> bool {
-        self.accounts().iter().any(|account| {
-            account.provider == provider
-                && self.folder_identity(provider, account.folder.as_deref()) == wanted
-        })
-    }
-
     fn is_removed(&self, provider: Provider, removed: &Removed, wanted: &str) -> bool {
         removed.provider == provider
             && self.folder_identity(provider, removed.folder.as_deref()) == wanted
+    }
+
+    /// The account of this tool that uses this folder.
+    #[must_use]
+    pub fn account_for(&self, provider: Provider, folder: Option<&Path>) -> Option<&Account> {
+        let wanted = self.folder_identity(provider, folder);
+        self.accounts().iter().find(|account| {
+            account.provider == provider
+                && self.folder_identity(provider, account.folder.as_deref()) == wanted
+        })
     }
 
     /// Whether a search may add this folder: it is no account yet and was never removed.
     #[must_use]
     pub fn is_new(&self, provider: Provider, folder: Option<&Path>) -> bool {
         let wanted = self.folder_identity(provider, folder);
-        !self.has_account(provider, &wanted)
+        self.account_for(provider, folder).is_none()
             && !self
                 .file
                 .removed
@@ -275,7 +278,10 @@ impl AccountStore {
 
     fn insert(&mut self, account: Account) -> Result<Account, AccountError> {
         let wanted = self.folder_identity(account.provider, account.folder.as_deref());
-        if self.has_account(account.provider, &wanted) {
+        if self
+            .account_for(account.provider, account.folder.as_deref())
+            .is_some()
+        {
             return Err(AccountError::FolderUsed);
         }
         if self.full() {
