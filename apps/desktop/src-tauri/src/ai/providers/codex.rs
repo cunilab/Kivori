@@ -80,7 +80,12 @@ impl Tool for Codex {
         match account.get("account")? {
             // No account, also where Codex says that it needs none.
             Value::Null => Some(false),
-            found => found["type"].is_string().then_some(true),
+            // Only a kind of sign-in Kivori knows is proof; any other says nothing clear.
+            found => matches!(
+                found["type"].as_str(),
+                Some("chatgpt" | "apiKey" | "amazonBedrock")
+            )
+            .then_some(true),
         }
     }
 

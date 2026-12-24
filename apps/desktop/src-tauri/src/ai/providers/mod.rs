@@ -575,6 +575,19 @@ mod tests {
                 Some(false),
             ),
             (r#""result":{"requiresOpenaiAuth":false}"#, None),
+            (
+                r#""result":{"account":{"type":"amazonBedrock"},"requiresOpenaiAuth":false}"#,
+                Some(true),
+            ),
+            // A type Kivori does not know proves nothing.
+            (
+                r#""result":{"account":{"type":""},"requiresOpenaiAuth":true}"#,
+                None,
+            ),
+            (
+                r#""result":{"account":{"type":"other"},"requiresOpenaiAuth":true}"#,
+                None,
+            ),
             (r#""error":{"code":-32600,"message":"no"}"#, None),
         ] {
             let replies = format!("{}\n{{\"id\":2,{account}}}\n", r#"{"id":1,"result":{}}"#);
