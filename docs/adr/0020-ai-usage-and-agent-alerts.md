@@ -1,7 +1,7 @@
 # ADR-0020: AI usage and agent alerts from the official tools on this computer
 
 - **Status:** Accepted
-- **Date:** 2026-12-23
+- **Date:** 2026-12-23, amended 2026-12-24 (Kivori finds the accounts)
 - **Related:** [ADR-0015](./0015-app-updates-through-github-releases.md), [architecture.md, AI accounts and agent alerts](../architecture.md#ai-accounts-and-agent-alerts-adr-0020), [architecture.md, offline-first rule](../architecture.md#offline-first-rule)
 
 ## Context
@@ -10,7 +10,27 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 ## Decision
 
-**Accounts.** An account is one sign-in of one tool, told apart by its configuration folder: provider, a name of up to 16 characters, the folder, usage on or off, alerts on or off. `ai-accounts.json` in the app's data folder holds up to 12 and no secret. A new tool is one file under `src/ai/providers/`, one `Provider` variant and its webview names.
+**Accounts.** An account is one sign-in of one tool, told apart by its configuration folder: provider, a name of up to 16 characters, the folder, usage on or off, alerts on or off. `ai-accounts.json` in the app's data folder holds up to 12, the folders of removed accounts and no secret. A new tool is one file under `src/ai/providers/`, one `Provider` variant and its webview names.
+
+**Finding accounts.** Kivori finds sign-ins itself. The first search runs when the person first opens the AI accounts page, not at app start, so a computer whose owner never opens it sees no new activity; "Look again" repeats it. Only the folders of this list that exist are looked at, the disk is never searched, and no file in a folder is opened:
+
+| Tool        | Folder                                                  | Confirmed in                             |
+| ----------- | ------------------------------------------------------- | ---------------------------------------- |
+| Claude Code | `~/.claude`                                             | the tool's default                       |
+| Claude Code | the one `CLAUDE_CONFIG_DIR` names in Kivori's own setup | the tool's variable                      |
+| Claude Code | `<app data>/orca/claude-profiles/<id>/home`             | Orca, `claude-profile-paths.ts`          |
+| Codex       | `~/.codex`                                              | the tool's default                       |
+| Codex       | the one `CODEX_HOME` names in Kivori's own setup        | the tool's variable                      |
+| Codex       | `<app data>/orca/codex-accounts/<id>/home`              | Orca, `codex-managed-home-path.ts`       |
+
+`<app data>` is `%APPDATA%` on Windows, `~/Library/Application Support` on macOS and `$XDG_CONFIG_HOME` or `~/.config` on Linux. [Orca](https://github.com/stablyai/orca) paths are from its source at commit `9fa1205a` (`codex-home-paths.ts` for the three systems). Another app is one row in `src/ai/discovery.rs`, and Kivori works the same without any.
+
+- A folder is asked about with the usage read below, four at a time. A folder that is already an account, or was one the person removed, is not asked about.
+- Signed in, with or without plan limits: added with reading on, as "Claude", "Codex", then "Claude 2" and so on. Signed out, or the tool is not installed: not shown.
+- A read that was billed, or could not be confirmed free: added with reading stopped, so it is never read again without consent.
+- Any other answer: not added, and the page names the folder.
+- Two paths to one folder are one account. Accounts added by hand are not changed. Only adding by hand brings a removed folder back.
+- Orca also keeps `<app data>/orca/codex-runtime-home/home` and names it in `CODEX_HOME` inside its terminals. Every write to its sign-in found in that source copies the sign-in of `~/.codex` or clears it, but its records can also name an Orca account as the owner, so it is not certain to be a copy. Kivori asks about it, when `CODEX_HOME` names it, only if `~/.codex` is not signed in.
 
 **Usage** comes only from the official program, run with the account's folder. Kivori never opens a credential file.
 
@@ -31,11 +51,13 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Hook lines** are added only after the person has seen them. A copy of the settings file is kept beside it with the same access rights, only Kivori's own entries are ever changed or removed, and adding twice changes nothing. Just before replacing the file Kivori reads it again, and writes nothing if its bytes or the path behind its links have changed. A file that did not exist is created, and an old one put back, only where no file is. If putting the new file in place fails halfway, the old one is put back; if that cannot be done, the app keeps showing where its copy is.
 
+**One question for found accounts.** "Tell me when an agent needs me or finishes" is off until the person says yes. "See what this changes" shows the lines and files of all of them first. Each file is then written on its own, by the rules above: one that fails is named and the others stay. A later search that finds a new account asks again, for that one only.
+
 **Offline guards.** `src/ai/receiver.rs` and `src/ai/forwarder.rs` may name a TCP socket; nothing else outside `src/updater/` may, and `tests/offline_smoke.rs` checks that those two can only use 127.0.0.1.
 
 ## Consequences
 
-- Reading usage makes the official tool contact its own company. Kivori itself sends nothing, and turning "Read usage" off for an account stops its reads.
+- Looking for accounts and reading usage make the official tool contact its own company. Kivori itself sends nothing, and turning "Read usage" off for an account stops its reads.
 - Claude Code documents its usage report as experimental. A change shows as "not understood", never as a guess.
 - Known limits:
   - A question written as ordinary text looks like finished work.
@@ -46,6 +68,11 @@ Buoy, a second small desk device with a round screen, will show how much of an A
   - Two very rare orders can still mislead. When Kivori first hears of a session through an interrupt, and almost a minute later a form's answer arrives ahead of the form itself, the answer can be forgotten and the alert stays until the next prompt or the 12-hour limit. And a request can be cleared by a report of the same millisecond when more than 32 newer reports came between them.
   - Forms and web pages an MCP server asks for are reported by Claude Code only, after about 6 seconds. An answer clears only the form, never a permission request.
   - Sessions that use another folder are not seen.
+  - A search knows only the folders in the table. Another app's folders, folders inside WSL and Orca with its data folder moved have to be added by hand.
+  - Kivori cannot tell that two folders hold the same sign-in, so they are two accounts.
+  - If `claude auth status` gives no answer, a Claude folder without plan limits counts as signed in.
+  - A removed `~/.codex` account also keeps Orca's shared folder out.
+  - An account that is signed out later stays in the list and says so.
   - `claude -p` ends background hooks when it exits, so a headless run can disappear without "finished".
   - The `Interrupt` hook needs Claude Code 2.1.335. Older versions warn about an unknown event at every start, so Kivori asks `claude --version` (which reads no account; hourly, only with a Claude account) and leaves this one out below that or when the version is unknown. `StopFailure` needs 2.1.78, the oldest version alerts are made for: it is left out only for a version known to be older, and the page then says so. The other events are always added. One check runs at a time, and a failed one leaves the version unknown. After an upgrade or a downgrade the page offers to update the lines; it never changes them by itself. The version is that of the program Kivori finds; a second, older installation can still warn.
   - Codex runs new or changed lines only after the person trusts them with `/hooks`.
@@ -62,6 +89,9 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 ## Alternatives considered
 
+- Searching the disk for settings folders: rejected, it looks at far more than needed.
+- Opening a credential file to learn whether a folder is signed in: rejected, Kivori never reads one.
+- Searching when the app starts: rejected, people without this device would see new activity.
 - The time of day for everything: rejected. When a computer's time was put back 8 hours, reads stopped, old numbers counted as current and new events were dropped.
 - Reading the tools' credential files and calling the vendors' services: rejected, it collects sign-ins.
 - A rule for each kind of late report: rejected, every pair needed its own and some orders still gave different states.
