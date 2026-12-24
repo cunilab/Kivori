@@ -17,10 +17,12 @@ use crate::ai::sessions::AgentEvent;
 
 /// Variables that would make the read use a credential or server other than the folder's own
 /// sign-in (code.claude.com/docs/en/authentication).
-const CREDENTIALS: [&str; 13] = [
+const CREDENTIALS: [&str; 14] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
+    // Another folder of sign-in profiles, one of which would outrank the account's own sign-in.
+    "ANTHROPIC_CONFIG_DIR",
     "ANTHROPIC_CUSTOM_HEADERS",
     "ANTHROPIC_FEDERATION_RULE_ID",
     "ANTHROPIC_PROFILE",
@@ -753,6 +755,7 @@ mod tests {
         for name in [
             "ANTHROPIC_API_KEY",
             "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_CONFIG_DIR",
             "ANTHROPIC_FEDERATION_RULE_ID",
             "ANTHROPIC_PROFILE",
             "CLAUDE_CODE_OAUTH_TOKEN",
