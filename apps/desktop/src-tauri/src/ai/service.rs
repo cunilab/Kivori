@@ -119,7 +119,8 @@ pub struct AccountDto {
     pub alerts_need_version: Option<String>,
     pub hook_file: String,
     pub last_event_at: Option<u64>,
-    /// A search found it and alerts were never turned on: the one question covers it.
+    /// A search found it and alerts were never turned on: the one question covers it, once no search
+    /// is running.
     pub asks_alerts: bool,
 }
 
@@ -527,7 +528,11 @@ impl AiService {
                         .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}")),
                     hook_file: text(&target.file),
                     last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
-                    asks_alerts: account.found && !account.alerts_enabled && !account.alerts_asked,
+                    // Not while a search runs: one question for all that it finds.
+                    asks_alerts: !state.search.running
+                        && account.found
+                        && !account.alerts_enabled
+                        && !account.alerts_asked,
                 }
             })
             .collect();
@@ -1449,6 +1454,27 @@ mod tests {
             assert_eq!(setup.reads.load(Ordering::SeqCst), ASKED_AT_ONCE + 1);
             by_hand.send(Ok(window(1.0))).unwrap();
         }
+    }
+
+    #[test]
+    fn the_alerts_question_waits_until_the_whole_search_is_done() {
+        // Four Claude folders fill the first round, so Codex is asked after them.
+        let (setup, _) = gated(&["a", "b", "c"]);
+        make(&[&setup.root.path().join("home/.codex")]);
+        setup.service.search(false);
+        for _ in 0..ASKED_AT_ONCE {
+            setup.next_ask().1.send(Ok(window(10.0))).unwrap();
+        }
+        let (_, slow) = setup.next_ask();
+        let during = setup.service.snapshot();
+        assert_eq!(during.search.state, SearchState::Running);
+        assert_eq!(during.accounts.len(), ASKED_AT_ONCE);
+        assert!(during.accounts.iter().all(|a| !a.asks_alerts));
+
+        slow.send(Ok(window(10.0))).unwrap();
+        let after = setup.search_ends();
+        assert_eq!(after.accounts.len(), ASKED_AT_ONCE + 1);
+        assert!(after.accounts.iter().all(|a| a.asks_alerts));
     }
 
     #[test]
