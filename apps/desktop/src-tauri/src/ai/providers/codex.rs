@@ -1,13 +1,14 @@
 //! Codex. Usage comes from `codex app-server`, a JSON-RPC exchange over its standard streams
-//! (developers.openai.com/codex/app-server).
+//! (developers.openai.com/codex/app-server). Codex runs a hook only once it is trusted, and the same
+//! exchange lists the hooks and records that trust; Codex writes its own settings.
 
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-use super::{percent, HookInput, HookSpec, ReadContext, Tool};
-use crate::ai::model::{UsageProblem, UsageWindow, WindowKind};
+use super::{percent, Alerts, HookInput, HookSpec, ReadContext, Tool};
+use crate::ai::model::{HookTrust, UsageProblem, UsageWindow, WindowKind};
 use crate::ai::process::Run;
 use crate::ai::sessions::AgentEvent;
 
@@ -15,6 +16,10 @@ use crate::ai::sessions::AgentEvent;
 const CREDENTIALS: [&str; 2] = ["OPENAI_API_KEY", "CODEX_API_KEY"];
 /// The bucket that limits ordinary Codex use.
 const MAIN_LIMIT: &str = "codex";
+/// The request numbers of the hook exchange, clear of those of a read.
+const LIST: u64 = 10;
+const WRITE: u64 = 11;
+const LIST_AGAIN: u64 = 12;
 
 const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec {
     HookSpec {
@@ -91,21 +96,47 @@ impl Tool for Codex {
 
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
         let (mut run, account) = start(context)?;
-        sign_in(&account)?;
-
-        match request(&mut run, 3, "account/rateLimits/read", Value::Null)? {
-            Ok(result) => parse(result),
-            Err(message) if message.contains("authentication required") => {
-                Err(UsageProblem::SignedOut)
+        let usage = sign_in(&account).and_then(|()| {
+            match request(&mut run, 3, "account/rateLimits/read", Value::Null)? {
+                Ok(result) => parse(result),
+                Err(message) if message.contains("authentication required") => {
+                    Err(UsageProblem::SignedOut)
+                }
+                Err(_) => Err(UsageProblem::Failed),
             }
-            Err(_) => Err(UsageProblem::Failed),
+        });
+        // After the numbers, so that looking at the lines never costs them.
+        if let Some(alerts) = context.alerts {
+            alerts
+                .seen
+                .set(check_lines(&mut run, context.work_dir, alerts, false));
         }
+        usage
+    }
+
+    fn needs_trust(&self) -> bool {
+        true
+    }
+
+    fn trust_hooks(&self, context: &ReadContext<'_>) -> HookTrust {
+        let (Some(alerts), Ok(mut run)) = (context.alerts, open(context)) else {
+            return HookTrust::Needed;
+        };
+        check_lines(&mut run, context.work_dir, alerts, true).unwrap_or(HookTrust::Needed)
     }
 }
 
 /// Starts the app server and asks which sign-in the folder has. Only the kind of sign-in is read
 /// from the answer; it also names the person.
 fn start(context: &ReadContext<'_>) -> Result<(Run, Value), UsageProblem> {
+    let mut run = open(context)?;
+    let account = request(&mut run, 2, "account/read", json!({"refreshToken": false}))?
+        .map_err(|_| UsageProblem::Failed)?;
+    Ok((run, account))
+}
+
+/// Starts the app server for this account's folder.
+fn open(context: &ReadContext<'_>) -> Result<Run, UsageProblem> {
     let mut command = context.command("CODEX_HOME", &CREDENTIALS);
     command.arg("app-server");
     let mut run = Run::start(command, context.home, context.timeout)?;
@@ -121,9 +152,103 @@ fn start(context: &ReadContext<'_>) -> Result<(Run, Value), UsageProblem> {
     )?
     .map_err(|_| UsageProblem::Failed)?;
     run.send(&json!({"method": "initialized"}).to_string())?;
-    let account = request(&mut run, 2, "account/read", json!({"refreshToken": false}))?
-        .map_err(|_| UsageProblem::Failed)?;
-    Ok((run, account))
+    Ok(run)
+}
+
+/// One of Kivori's lines as Codex lists it.
+struct Listed {
+    key: String,
+    hash: Option<String>,
+    status: Option<String>,
+    enabled: bool,
+}
+
+impl Listed {
+    fn waits(&self) -> bool {
+        self.enabled && !matches!(self.status.as_deref(), Some("trusted" | "managed"))
+    }
+}
+
+/// Kivori's own entries in Codex's list: those with a command it wrote, from this account's own
+/// file. `None` unless they are exactly the lines written, each once and under its event.
+fn own_lines(listed: &Value, alerts: &Alerts) -> Option<Vec<Listed>> {
+    let file = std::fs::canonicalize(&alerts.file).ok()?;
+    let mut keys = std::collections::HashSet::new();
+    let mut found: Vec<(&str, &str, Listed)> = Vec::new();
+    for folder in listed["data"].as_array()? {
+        for hook in folder["hooks"].as_array()? {
+            let (Some(command), Some(source)) =
+                (hook["command"].as_str(), hook["sourcePath"].as_str())
+            else {
+                continue;
+            };
+            if !alerts.lines.iter().any(|(_, ours)| ours == command)
+                || std::fs::canonicalize(source).ok().as_ref() != Some(&file)
+            {
+                continue;
+            }
+            let key = hook["key"].as_str()?;
+            // The same entry is listed again for each folder asked about.
+            if !keys.insert(key.to_string()) {
+                continue;
+            }
+            let entry = Listed {
+                key: key.to_string(),
+                hash: hook["currentHash"].as_str().map(str::to_string),
+                status: hook["trustStatus"].as_str().map(str::to_string),
+                enabled: hook["enabled"].as_bool()?,
+            };
+            found.push((hook["eventName"].as_str()?, command, entry));
+        }
+    }
+    let exact = found.len() == alerts.lines.len()
+        && alerts.lines.iter().all(|(event, ours)| {
+            let same = |listed: &&(&str, &str, Listed)| {
+                listed.0.eq_ignore_ascii_case(event) && listed.1 == ours
+            };
+            found.iter().filter(same).count() == 1
+        });
+    exact.then(|| found.into_iter().map(|(_, _, entry)| entry).collect())
+}
+
+fn list_hooks(run: &mut Run, id: u64, folder: &Path) -> Option<Value> {
+    request(run, id, "hooks/list", json!({"cwds": [folder]}))
+        .ok()?
+        .ok()
+}
+
+/// How Kivori's lines stand, after trusting those that wait for it when `trust` is set. A line the
+/// person switched off is left as it is. `None`: Codex gave no list.
+fn check_lines(run: &mut Run, folder: &Path, alerts: &Alerts, trust: bool) -> Option<HookTrust> {
+    let Some(mut lines) = own_lines(&list_hooks(run, LIST, folder)?, alerts) else {
+        return Some(HookTrust::Needed);
+    };
+    // A version that gives no hash or status cannot be told to trust a line.
+    if lines.iter().any(|l| l.hash.is_none() || l.status.is_none()) {
+        return Some(HookTrust::Needed);
+    }
+    let new: Map<String, Value> = lines
+        .iter()
+        .filter(|line| trust && line.waits())
+        .map(|line| (line.key.clone(), json!({"trusted_hash": line.hash})))
+        .collect();
+    if !new.is_empty() {
+        // Whatever it answers, the list after it is what counts.
+        let edit = json!({"keyPath": "hooks.state", "value": new, "mergeStrategy": "upsert"});
+        let params = json!({"edits": [edit], "reloadUserConfig": true});
+        request(run, WRITE, "config/batchWrite", params).ok()?.ok();
+        match own_lines(&list_hooks(run, LIST_AGAIN, folder)?, alerts) {
+            Some(after) => lines = after,
+            None => return Some(HookTrust::Needed),
+        }
+    }
+    Some(if lines.iter().any(Listed::waits) {
+        HookTrust::Needed
+    } else if lines.iter().any(|line| !line.enabled) {
+        HookTrust::Off
+    } else {
+        HookTrust::Trusted
+    })
 }
 
 /// Sends one request and waits for its answer: `Err` holds the tool's error message.

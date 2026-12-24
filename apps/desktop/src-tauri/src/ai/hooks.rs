@@ -4,6 +4,7 @@
 //! its order. Every write keeps a copy of the file beside it with the same access rights, because a
 //! settings file can hold secrets. Those contents never leave this module.
 
+use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{self, Write};
@@ -241,7 +242,38 @@ fn strip(document: &mut Value) {
     }
 }
 
-fn add(document: &mut Value, target: &Target) -> Result<(), HookError> {
+/// Where Kivori's own group stands among each event's groups.
+fn places(document: &Value) -> HashMap<String, usize> {
+    let ours = |group: &Value| {
+        group["hooks"]
+            .as_array()
+            .is_some_and(|handlers| !handlers.is_empty() && handlers.iter().all(is_ours))
+    };
+    document["hooks"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(event, groups)| {
+            let at = groups.as_array()?.iter().position(ours)?;
+            Some((event.clone(), at))
+        })
+        .collect()
+}
+
+/// Puts the current lines in the place of Kivori's earlier ones. A tool may remember a line by its
+/// place among an event's lines, so no other line moves.
+fn renew(document: &mut Value, target: &Target) -> Result<(), HookError> {
+    let places = places(document);
+    strip(document);
+    add(document, target, &places)
+}
+
+/// Adds Kivori's lines, each at its place in `places`, or else last.
+fn add(
+    document: &mut Value,
+    target: &Target,
+    places: &HashMap<String, usize>,
+) -> Result<(), HookError> {
     let root = document
         .as_object_mut()
         .ok_or(HookError::SettingsUnreadable)?;
@@ -254,14 +286,29 @@ fn add(document: &mut Value, target: &Target) -> Result<(), HookError> {
         if !target.knows(spec) {
             continue;
         }
-        hooks
+        let groups = hooks
             .entry(spec.event)
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
-            .ok_or(HookError::SettingsUnreadable)?
-            .push(group(target, spec));
+            .ok_or(HookError::SettingsUnreadable)?;
+        let at = places.get(spec.event).copied().unwrap_or(groups.len());
+        groups.insert(at.min(groups.len()), group(target, spec));
     }
     Ok(())
+}
+
+/// Each line [`install`] writes for this account, as its event and command.
+#[must_use]
+pub fn commands(target: &Target) -> Vec<(&'static str, String)> {
+    tool(target.provider)
+        .hooks()
+        .iter()
+        .filter(|spec| target.knows(spec))
+        .filter_map(|spec| {
+            let command = handler(target, spec)["command"].as_str()?.to_string();
+            Some((spec.event, command))
+        })
+        .collect()
 }
 
 struct Loaded {
@@ -387,16 +434,14 @@ fn fingerprint(loaded: &Loaded, lines: &str) -> String {
 
 fn lines(target: &Target) -> Result<String, HookError> {
     let mut document = json!({});
-    add(&mut document, target)?;
+    add(&mut document, target, &HashMap::new())?;
     serde_json::to_string_pretty(&document).map_err(|_| HookError::Failed)
 }
 
 pub fn preview(target: &Target) -> Result<Preview, HookError> {
     let loaded = load(&target.file)?;
     // Fail now, not after the person agreed, if the lines cannot be added.
-    let mut next = loaded.document.clone();
-    strip(&mut next);
-    add(&mut next, target)?;
+    renew(&mut loaded.document.clone(), target)?;
     let lines = lines(target)?;
     Ok(Preview {
         backup: loaded.bytes.as_ref().map(|_| backup_path(&loaded.path)),
@@ -416,8 +461,7 @@ pub fn install(target: &Target, seen: &str) -> Result<(), HookError> {
         return Err(HookError::SettingsChanged);
     }
     let mut next = loaded.document.clone();
-    strip(&mut next);
-    add(&mut next, target)?;
+    renew(&mut next, target)?;
     write(&target.file, &loaded, &next)
 }
 
@@ -746,6 +790,25 @@ mod tests {
         assert_eq!(state(&target), HookState::Outdated);
         add_lines(&target);
         assert_eq!(installed(&read(&target.file)).len(), count);
+    }
+
+    /// A tool may remember a line by its place among an event's lines, Codex among them.
+    #[test]
+    fn updated_lines_stay_where_they_were_so_no_other_line_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut target = target(dir.path(), Provider::Codex);
+        add_lines(&target);
+        let mut document = read(&target.file);
+        let theirs = json!({"hooks": [{"type": "command", "command": "echo theirs"}]});
+        document["hooks"]["Stop"]
+            .as_array_mut()
+            .unwrap()
+            .push(theirs.clone());
+        fs::write(&target.file, document.to_string()).unwrap();
+        target.program = dir.path().join("moved").join("kivori-desktop.exe");
+        add_lines(&target);
+        assert_eq!(state(&target), HookState::Installed);
+        assert_eq!(read(&target.file)["hooks"]["Stop"][1], theirs);
     }
 
     #[test]

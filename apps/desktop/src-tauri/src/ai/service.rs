@@ -1,6 +1,7 @@
 //! The running whole: the account list, each account's latest usage, the agent sessions, when to read
 //! again, and the snapshot the webview shows.
 
+use std::cell::Cell;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,9 +13,12 @@ use serde::{Deserialize, Serialize};
 use super::clock::Now;
 use super::discovery::{self, Around, Candidate};
 use super::hooks::{self, HookError, Target};
-use super::model::{Account, HookState, Provider, SessionState, UsageProblem, UsageWindow};
+
+use super::model::{
+    Account, HookState, HookTrust, Provider, SessionState, UsageProblem, UsageWindow,
+};
 use super::process::find_program;
-use super::providers::{self, tool, ReadContext, Tool, Version};
+use super::providers::{self, tool, Alerts, ReadContext, Tool, Version};
 use super::receiver::Receiver;
 use super::sessions::{AgentEvent, Sessions};
 use super::store::{default_folder, identity, AccountError, AccountStore};
@@ -44,9 +48,12 @@ const CLOCK_SET: u64 = 1_000;
 /// How many folders a search asks about at the same time.
 const ASKED_AT_ONCE: usize = 4;
 
-/// Reads one account's usage. Replaced in tests.
-pub type Reader =
-    dyn Fn(Provider, Option<&Path>) -> Result<Vec<UsageWindow>, UsageProblem> + Send + Sync;
+/// Reads one account's usage and, given its alert lines, looks at how they stand. Replaced in tests.
+pub type Reader = dyn Fn(Provider, Option<&Path>, Option<&Alerts>) -> Result<Vec<UsageWindow>, UsageProblem>
+    + Send
+    + Sync;
+/// Has the tool trust Kivori's own alert lines and says how they stand. Replaced in tests.
+pub type Truster = dyn Fn(Provider, Option<&Path>, &Alerts) -> HookTrust + Send + Sync;
 /// Told about every new snapshot.
 pub type Notify = dyn Fn(&Snapshot) + Send + Sync;
 
@@ -115,6 +122,9 @@ pub struct AccountDto {
     pub alerts_enabled: bool,
     pub usage: UsageDto,
     pub hooks: HookState,
+    /// Whether the tool will run the lines, for a tool that asks for them to be trusted. `None`: it
+    /// does not ask, or has not been asked since Kivori started.
+    pub hook_trust: Option<HookTrust>,
     /// The oldest version alerts are made for, when the installed one is known to be older.
     pub alerts_need_version: Option<String>,
     pub hook_file: String,
@@ -229,6 +239,10 @@ struct State {
     versions_at: Option<u64>,
     /// The tools whose version is being asked for now.
     versions_checking: HashSet<Provider>,
+    /// How each account's alert lines stand with its tool, for a tool that asks for trust.
+    trust: HashMap<String, HookTrust>,
+    /// Moves when lines are trusted or taken out, so an answer from before is not taken.
+    trust_turn: u64,
     /// When the timer or a hook last ran.
     seen: u64,
     /// Turns the running clock into the time of day.
@@ -263,6 +277,18 @@ impl State {
 
     fn wall(&self, up: u64) -> u64 {
         up.saturating_add_signed(self.wall_offset)
+    }
+
+    /// What was known of an account's lines no longer holds.
+    fn forget_trust(&mut self, id: &str) {
+        self.trust_turn += 1;
+        self.trust.remove(id);
+    }
+
+    fn take_trust(&mut self, id: &str, stands: HookTrust) {
+        if self.store.get(id).is_some_and(|a| a.alerts_enabled) {
+            self.trust.insert(id.to_string(), stands);
+        }
     }
 
     /// Takes one read's answer into one account.
@@ -304,6 +330,7 @@ struct Shared {
     places: Places,
     reader: Box<Reader>,
     sign_in: Box<SignIn>,
+    truster: Box<Truster>,
     version: Box<VersionReader>,
     notify: Box<Notify>,
     /// Held while a snapshot is taken and sent, so that an older one never arrives last.
@@ -329,11 +356,21 @@ fn or_if_panicked<T>(failed: T, check: impl FnOnce() -> T) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).unwrap_or(failed)
 }
 
+/// An account's lines, as the tool is to know them.
+fn alerts_of(target: &Target) -> Alerts {
+    Alerts {
+        file: target.file.clone(),
+        lines: hooks::commands(target),
+        seen: Cell::default(),
+    }
+}
+
 /// Asks the installed tool about one folder.
 fn with_tool<T>(
     places: &Places,
     provider: Provider,
     folder: Option<&Path>,
+    alerts: Option<&Alerts>,
     ask: impl FnOnce(&dyn Tool, &ReadContext<'_>) -> T,
 ) -> Result<T, UsageProblem> {
     let tool = tool(provider);
@@ -352,6 +389,7 @@ fn with_tool<T>(
             folder,
             work_dir: &work_dir,
             timeout: READ_TIMEOUT,
+            alerts,
         },
     ))
 }
@@ -361,14 +399,27 @@ fn read_with_tool(
     places: &Places,
     provider: Provider,
     folder: Option<&Path>,
+    alerts: Option<&Alerts>,
 ) -> Result<Vec<UsageWindow>, UsageProblem> {
-    with_tool(places, provider, folder, |tool, context| {
+    with_tool(places, provider, folder, alerts, |tool, context| {
         tool.read_usage(context)
     })?
 }
 
+fn trust_with_tool(
+    places: &Places,
+    provider: Provider,
+    folder: Option<&Path>,
+    alerts: &Alerts,
+) -> HookTrust {
+    with_tool(places, provider, folder, Some(alerts), |tool, context| {
+        tool.trust_hooks(context)
+    })
+    .unwrap_or(HookTrust::Needed)
+}
+
 fn sign_in_with_tool(places: &Places, provider: Provider, folder: Option<&Path>) -> Option<bool> {
-    with_tool(places, provider, folder, |tool, context| {
+    with_tool(places, provider, folder, None, |tool, context| {
         tool.signed_in(context)
     })
     .ok()
@@ -403,6 +454,7 @@ impl AiService {
         places: Places,
         reader: Box<Reader>,
         sign_in: Box<SignIn>,
+        truster: Box<Truster>,
         version: Box<VersionReader>,
         notify: Box<Notify>,
         clock: Box<Clock>,
@@ -420,6 +472,8 @@ impl AiService {
                     versions: HashMap::new(),
                     versions_at: None,
                     versions_checking: HashSet::new(),
+                    trust: HashMap::new(),
+                    trust_turn: 0,
                     seen: now.up,
                     wall_offset: now.wall_offset(),
                     search: Search::default(),
@@ -427,6 +481,7 @@ impl AiService {
                 places,
                 reader,
                 sign_in,
+                truster,
                 version,
                 notify,
                 publishing: Mutex::new(()),
@@ -440,8 +495,14 @@ impl AiService {
     #[must_use]
     pub fn start(places: Places, notify: Box<Notify>) -> Self {
         let tools = places.clone();
-        let reader = Box::new(move |provider, folder: Option<&Path>| {
-            read_with_tool(&tools, provider, folder)
+        let reader = Box::new(
+            move |provider, folder: Option<&Path>, alerts: Option<&Alerts>| {
+                read_with_tool(&tools, provider, folder, alerts)
+            },
+        );
+        let tools = places.clone();
+        let truster = Box::new(move |provider, folder: Option<&Path>, alerts: &Alerts| {
+            trust_with_tool(&tools, provider, folder, alerts)
         });
         let home = places.home.clone();
         let version = Box::new(move |provider| {
@@ -455,6 +516,7 @@ impl AiService {
             places,
             reader,
             sign_in,
+            truster,
             version,
             notify,
             Box::new(Now::read),
@@ -539,6 +601,7 @@ impl AiService {
                         reading: usage.is_some_and(|u| u.reading),
                     },
                     hooks: hooks::state(&target),
+                    hook_trust: state.trust.get(&account.id).copied(),
                     alerts_need_version: tool(account.provider)
                         .minimum_version()
                         .filter(|oldest| target.version.is_some_and(|found| found < *oldest))
@@ -688,7 +751,7 @@ impl AiService {
                         let one = scope.spawn(move || {
                             let folder = candidate.folder.as_deref();
                             let answer = or_if_panicked(Err(UsageProblem::Failed), || {
-                                (self.shared.reader)(candidate.provider, folder)
+                                (self.shared.reader)(candidate.provider, folder, None)
                             });
                             // Neither of these says by itself that there is a sign-in.
                             let unproven = matches!(
@@ -953,14 +1016,40 @@ impl AiService {
         };
         let service = self.clone();
         std::thread::spawn(move || {
+            let lines = service.lines_to_check(&key);
+            let alerts = lines.as_ref().map(|(_, _, alerts)| alerts);
             let result = or_if_panicked(Err(UsageProblem::Failed), || {
-                (service.shared.reader)(key.0, folder.as_deref())
+                (service.shared.reader)(key.0, folder.as_deref(), alerts)
             });
-            service.finish_read(&key, &result);
+            let stands = lines.and_then(|(id, turn, alerts)| Some((id, turn, alerts.seen.get()?)));
+            service.finish_read(&key, &result, stands);
         });
     }
 
-    fn finish_read(&self, key: &Key, result: &Result<Vec<UsageWindow>, UsageProblem>) {
+    /// The lines a read of this folder can also look at: those of an account there with alerts on,
+    /// for a tool that asks for trust. With the account and the turn they were taken at.
+    fn lines_to_check(&self, key: &Key) -> Option<(String, u64, Alerts)> {
+        if !tool(key.0).needs_trust() {
+            return None;
+        }
+        let state = lock(&self.shared.state);
+        let account = state
+            .reading
+            .get(key)?
+            .accounts
+            .iter()
+            .find_map(|id| state.store.get(id).filter(|a| a.alerts_enabled))?;
+        let target = self.target(&state, account);
+        (hooks::state(&target) == HookState::Installed)
+            .then(|| (account.id.clone(), state.trust_turn, alerts_of(&target)))
+    }
+
+    fn finish_read(
+        &self,
+        key: &Key,
+        result: &Result<Vec<UsageWindow>, UsageProblem>,
+        stands: Option<(String, u64, HookTrust)>,
+    ) {
         {
             let mut state = lock(&self.shared.state);
             let waiting = state
@@ -969,6 +1058,11 @@ impl AiService {
                 .map_or_else(Vec::new, |r| r.accounts);
             for id in waiting {
                 state.apply(&id, result.clone());
+            }
+            if let Some((id, turn, stands)) = stands {
+                if turn == state.trust_turn {
+                    state.take_trust(&id, stands);
+                }
             }
         }
         self.publish();
@@ -1081,6 +1175,7 @@ impl AiService {
             state.sessions.remove_account(id);
             state.usage.remove(id);
             state.heard.remove(id);
+            state.forget_trust(id);
         }
         Ok(self.publish())
     }
@@ -1119,8 +1214,10 @@ impl AiService {
         })
     }
 
+    /// Adds the lines the person saw and, for a tool that asks for it, has it trust them. The second
+    /// part starts the tool, so this takes a while.
     pub fn install_hooks(&self, id: &str, fingerprint: &str) -> Result<Snapshot, String> {
-        {
+        let to_trust = {
             let mut state = lock(&self.shared.state);
             let target = self.account_target(&state, id)?;
             hooks::install(&target, fingerprint).map_err(|error| error.report())?;
@@ -1128,6 +1225,20 @@ impl AiService {
                 .store
                 .set_alerts(id, true)
                 .map_err(|error| error.code())?;
+            state.forget_trust(id);
+            let folder = state.store.get(id).and_then(|a| a.folder.clone());
+            tool(target.provider)
+                .needs_trust()
+                .then(|| (target.provider, folder, alerts_of(&target)))
+        };
+        if let Some((provider, folder, alerts)) = to_trust {
+            // Never under the lock: the tool takes its time.
+            let stands = or_if_panicked(HookTrust::Needed, || {
+                (self.shared.truster)(provider, folder.as_deref(), &alerts)
+            });
+            let mut state = lock(&self.shared.state);
+            state.trust_turn += 1;
+            state.take_trust(id, stands);
         }
         Ok(self.publish())
     }
@@ -1142,6 +1253,7 @@ impl AiService {
                 .set_alerts(id, false)
                 .map_err(|error| error.code())?;
             state.sessions.remove_account(id);
+            state.forget_trust(id);
         }
         Ok(self.publish())
     }
@@ -1195,6 +1307,12 @@ mod tests {
         service: AiService,
         /// Each read asks for its answer here and waits for it.
         asked: mpsc::Receiver<(Option<PathBuf>, mpsc::Sender<Answer>)>,
+        /// Each time the tool was asked to trust lines: the folder, and the lines.
+        trusted: Trusted,
+        /// The folders whose lines the tool will not trust.
+        refused: Arc<Mutex<Vec<PathBuf>>>,
+        /// What the next usage reads see of the lines they are given.
+        read_sees: Arc<Mutex<Option<HookTrust>>>,
         reads: Arc<AtomicUsize>,
         /// Every snapshot the webview was told about.
         told: Arc<Mutex<Vec<Snapshot>>>,
@@ -1211,6 +1329,7 @@ mod tests {
     }
 
     type OnClock = Arc<Mutex<Option<Box<dyn FnMut() -> bool + Send>>>>;
+    type Trusted = Arc<Mutex<Vec<(Option<PathBuf>, Vec<(&'static str, String)>)>>>;
     type Slow = Option<(Duration, mpsc::Sender<()>)>;
     type Answer = Result<Vec<UsageWindow>, UsageProblem>;
 
@@ -1232,8 +1351,27 @@ mod tests {
         let ask = Mutex::new(ask);
         let reads = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&reads);
-        let reader: Box<Reader> = Box::new(move |_, folder| {
+        let read_sees = Arc::new(Mutex::new(None));
+        let sees = Arc::clone(&read_sees);
+        let trusted = Arc::new(Mutex::new(Vec::new()));
+        let trusting = Arc::clone(&trusted);
+        let refused = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+        let refusing = Arc::clone(&refused);
+        let truster: Box<Truster> = Box::new(move |_, folder, alerts| {
+            let folder = folder.map(Path::to_path_buf);
+            let no = folder.as_ref().is_some_and(|f| lock(&refusing).contains(f));
+            lock(&trusting).push((folder, alerts.lines.clone()));
+            if no {
+                HookTrust::Needed
+            } else {
+                HookTrust::Trusted
+            }
+        });
+        let reader: Box<Reader> = Box::new(move |_, folder, alerts| {
             counted.fetch_add(1, Ordering::SeqCst);
+            if let Some(alerts) = alerts {
+                alerts.seen.set(*lock(&sees));
+            }
             let (answer, wait) = mpsc::channel();
             let _ = lock(&ask).send((folder.map(Path::to_path_buf), answer));
             wait.recv().unwrap_or(Err(UsageProblem::Failed))
@@ -1262,6 +1400,7 @@ mod tests {
             },
             reader,
             Box::new(|_, _| Some(true)),
+            truster,
             Box::new(move |_| {
                 asks.fetch_add(1, Ordering::SeqCst);
                 let _held = lock(&gate);
@@ -1290,6 +1429,9 @@ mod tests {
             root,
             service,
             asked,
+            trusted,
+            refused,
+            read_sees,
             reads,
             told,
             time,
@@ -1871,6 +2013,116 @@ mod tests {
             .contains(hooks::SUBCOMMAND));
     }
 
+    impl Setup {
+        /// Adds a Codex account with its own folder, with alerts off.
+        fn codex(&self, name: &str, usage: bool) -> String {
+            let added = self
+                .service
+                .add(&NewAccount {
+                    provider: Provider::Codex,
+                    name: name.to_string(),
+                    folder: Some(text(&self.root.path().join(name))),
+                })
+                .unwrap();
+            let id = added.accounts.last().unwrap().id.clone();
+            self.service
+                .update(&AccountChange {
+                    id: id.clone(),
+                    name: name.to_string(),
+                    usage_enabled: usage,
+                    alerts_enabled: false,
+                })
+                .unwrap();
+            id
+        }
+
+        fn turn_on(&self, id: &str) -> Snapshot {
+            let preview = self.service.preview_hooks(id).unwrap();
+            self.service
+                .install_hooks(id, &preview.fingerprint)
+                .unwrap()
+        }
+
+        fn trust_of(&self, id: &str) -> Option<HookTrust> {
+            let snapshot = self.service.snapshot();
+            let account = snapshot.accounts.iter().find(|a| a.id == id).unwrap();
+            account.hook_trust
+        }
+    }
+
+    #[test]
+    fn turning_codex_alerts_on_trusts_the_lines_and_says_how_each_account_stands() {
+        let setup = setup();
+        let claude = setup.account("home");
+        let (work, play) = (setup.codex("work", false), setup.codex("play", false));
+        lock(&setup.refused).push(setup.root.path().join("play"));
+        setup.turn_on(&claude);
+        assert!(lock(&setup.trusted).is_empty());
+        setup.turn_on(&work);
+        let after = setup.turn_on(&play);
+
+        let of = |id: &str| {
+            let account = after.accounts.iter().find(|a| a.id == id).unwrap();
+            (account.hooks, account.alerts_enabled, account.hook_trust)
+        };
+        let installed = |trust| (HookState::Installed, true, trust);
+        assert_eq!(of(&claude), installed(None));
+        assert_eq!(of(&work), installed(Some(HookTrust::Trusted)));
+        assert_eq!(of(&play), installed(Some(HookTrust::Needed)));
+
+        // It was given each account's own folder and the very lines in its file.
+        let asked = lock(&setup.trusted).clone();
+        assert_eq!(asked.len(), 2);
+        for ((folder, lines), name) in asked.iter().zip(["work", "play"]) {
+            let folder = folder.clone().unwrap();
+            assert_eq!(folder, setup.root.path().join(name));
+            let file: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(folder.join("hooks.json")).unwrap()).unwrap();
+            assert_eq!(lines.len(), 7);
+            for (event, command) in lines {
+                assert_eq!(file["hooks"][*event][0]["hooks"][0]["command"], **command);
+            }
+        }
+
+        setup.service.remove_hooks(&work).unwrap();
+        assert_eq!(setup.trust_of(&work), None);
+    }
+
+    #[test]
+    fn a_codex_usage_read_keeps_the_alerts_answer_current() {
+        let setup = setup();
+        let work = setup.codex("work", true);
+        setup.answer(&work, Ok(window(1.0)));
+        lock(&setup.refused).push(setup.root.path().join("work"));
+        setup.turn_on(&work);
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Needed));
+        // Trusted in Codex since, and the next read sees it.
+        *lock(&setup.read_sees) = Some(HookTrust::Trusted);
+        setup.service.refresh(&work).unwrap();
+        setup.answer(&work, Ok(window(2.0)));
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
+        // A read that could not tell leaves it.
+        *lock(&setup.read_sees) = None;
+        setup.service.refresh(&work).unwrap();
+        setup.answer(&work, Ok(window(3.0)));
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
+    }
+
+    #[test]
+    fn a_read_from_before_the_lines_were_trusted_again_changes_nothing() {
+        let setup = setup();
+        let work = setup.codex("work", true);
+        setup.answer(&work, Ok(window(1.0)));
+        setup.turn_on(&work);
+        *lock(&setup.read_sees) = Some(HookTrust::Needed);
+        setup.service.refresh(&work).unwrap();
+        let (_, send) = setup.asked.recv_timeout(WAIT).expect("a read");
+        setup.turn_on(&work);
+        send.send(Ok(window(2.0))).unwrap();
+        setup.wait_until_read(&work);
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
+    }
+
     const MINUTE: u64 = 60_000;
     const HOUR: u64 = 60 * MINUTE;
     /// The computer's time is put back, or forward, by this much.
@@ -2334,11 +2586,12 @@ mod tests {
         let clock = Arc::clone(&time);
         let service = AiService::new(
             places,
-            Box::new(move |provider, folder: Option<&Path>| {
+            Box::new(move |provider, folder: Option<&Path>, _: Option<&Alerts>| {
                 lock(&noted).push((provider, folder.map(Path::to_path_buf)));
                 answer(provider, folder)
             }),
             Box::new(sign_in),
+            Box::new(|_, _, _| HookTrust::Needed),
             Box::new(|_| None),
             Box::new(|_| {}),
             Box::new(move || *lock(&clock)),

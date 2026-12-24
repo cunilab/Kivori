@@ -4,13 +4,14 @@
 pub mod claude;
 pub mod codex;
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::model::{Provider, UsageProblem, UsageWindow};
+use super::model::{HookTrust, Provider, UsageProblem, UsageWindow};
 use super::process::Run;
 use super::sessions::AgentEvent;
 
@@ -73,6 +74,17 @@ pub struct BackgroundTask {
     pub kind: String,
 }
 
+/// Kivori's own alert lines in one account's settings, for a tool that runs a line only once it is
+/// trusted.
+pub struct Alerts {
+    /// The file they are in.
+    pub file: PathBuf,
+    /// Each line as Kivori writes it: its event and its command.
+    pub lines: Vec<(&'static str, String)>,
+    /// What a usage read saw of them. Stays empty when it could not tell.
+    pub seen: Cell<Option<HookTrust>>,
+}
+
 /// Everything a usage read needs.
 pub struct ReadContext<'a> {
     pub program: &'a Path,
@@ -83,6 +95,8 @@ pub struct ReadContext<'a> {
     /// An empty folder of Kivori's own, so no project's settings take part.
     pub work_dir: &'a Path,
     pub timeout: Duration,
+    /// The lines to trust, or to look at during a usage read.
+    pub alerts: Option<&'a Alerts>,
 }
 
 impl ReadContext<'_> {
@@ -119,6 +133,14 @@ pub trait Tool: Sync {
     /// Whether the tool itself says the folder is signed in; `None` = no clear answer. For a read
     /// that does not say so by itself.
     fn signed_in(&self, context: &ReadContext<'_>) -> Option<bool>;
+    /// Whether the tool runs a hook only once it is trusted.
+    fn needs_trust(&self) -> bool {
+        false
+    }
+    /// Trusts Kivori's own lines, those in the context, and says how they then stand.
+    fn trust_hooks(&self, _context: &ReadContext<'_>) -> HookTrust {
+        HookTrust::Trusted
+    }
 }
 
 #[must_use]
@@ -136,6 +158,8 @@ fn percent(value: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+
     use super::*;
 
     #[test]
@@ -167,6 +191,7 @@ mod tests {
             folder: None,
             work_dir: Path::new("work"),
             timeout: Duration::from_secs(1),
+            alerts: None,
         };
         let envs = |command: &Command| {
             command
@@ -218,13 +243,279 @@ mod tests {
         program: &Path,
         dir: &Path,
     ) -> Result<Vec<UsageWindow>, UsageProblem> {
-        tool(provider).read_usage(&ReadContext {
+        tool(provider).read_usage(&context(program, dir, None))
+    }
+
+    fn context<'a>(
+        program: &'a Path,
+        dir: &'a Path,
+        alerts: Option<&'a Alerts>,
+    ) -> ReadContext<'a> {
+        ReadContext {
             program,
             home: dir,
             folder: Some(dir),
             work_dir: dir,
             timeout: Duration::from_secs(20),
+            alerts,
+        }
+    }
+
+    /// A fake `codex app-server`: it answers each request with the next line of `replies.jsonl` and
+    /// keeps what it was sent in `sent.jsonl`.
+    fn fake_app_server(dir: &Path) -> PathBuf {
+        if cfg!(windows) {
+            std::fs::write(
+                dir.join("server.ps1"),
+                "$replies = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'replies.jsonl'))\n\
+                 $n = 0\n\
+                 while ($null -ne ($line = [Console]::In.ReadLine())) {\n\
+                 [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'sent.jsonl'), \"$line`n\")\n\
+                 if ($line.Contains('\"id\":')) { [Console]::Out.WriteLine($replies[$n]); $n++ }\n\
+                 }\n",
+            )
+            .unwrap();
+        }
+        fake(
+            dir,
+            "@echo off\npowershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+             -File \"%~dp0server.ps1\"\n",
+            "n=0\nwhile IFS= read -r line; do\nprintf '%s\\n' \"$line\" >> sent.jsonl\n\
+             case $line in *'\"id\":'*) n=$((n+1)); sed -n \"${n}p\" replies.jsonl;; esac\ndone\n",
+        )
+    }
+
+    const LINE: &str = "run kivori-agent-hook codex 0123456789abcdef";
+
+    /// Two lines in a hooks file in `dir`.
+    fn alerts(dir: &Path) -> Alerts {
+        let file = dir.join("hooks.json");
+        std::fs::write(&file, "{}").unwrap();
+        Alerts {
+            file,
+            lines: vec![("Stop", LINE.into()), ("SessionEnd", LINE.into())],
+            seen: Cell::default(),
+        }
+    }
+
+    /// One hook as `hooks/list` gives it.
+    fn listed(
+        file: &Path,
+        key: &str,
+        event: &str,
+        command: &str,
+        status: &str,
+        enabled: bool,
+    ) -> Value {
+        json!({"key": key, "eventName": event, "command": command, "sourcePath": file,
+            "currentHash": format!("sha256:{key}"), "trustStatus": status, "enabled": enabled})
+    }
+
+    fn list(id: u64, hooks: &[Value]) -> String {
+        json!({"id": id, "result": {"data": [{"hooks": hooks}]}}).to_string()
+    }
+
+    /// Kivori's two lines, both with this status.
+    fn both(file: &Path, status: &str) -> Vec<Value> {
+        vec![
+            listed(file, "stop", "stop", LINE, status, true),
+            listed(file, "end", "sessionEnd", LINE, status, true),
+        ]
+    }
+
+    const GREETING: &str = r#"{"id":1,"result":{}}"#;
+    const WRITTEN: &str = r#"{"id":11,"result":{"status":"ok"}}"#;
+
+    fn sent(dir: &Path) -> Vec<Value> {
+        std::fs::read_to_string(dir.join("sent.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The parameters of the one write, if there was one.
+    fn written(dir: &Path) -> Option<Value> {
+        sent(dir)
+            .into_iter()
+            .find(|message| message["method"] == "config/batchWrite")
+            .map(|message| message["params"].clone())
+    }
+
+    /// Has Codex trust the lines, the fake answering with `replies` after its greeting.
+    fn trust(dir: &Path, alerts: &Alerts, replies: &[String]) -> HookTrust {
+        let program = fake_app_server(dir);
+        let replies = [&[GREETING.to_string()], replies].concat().join("\n");
+        std::fs::write(dir.join("replies.jsonl"), replies).unwrap();
+        tool(Provider::Codex).trust_hooks(&context(&program, dir, Some(alerts)))
+    }
+
+    fn trusted_hashes(keys: &[&str]) -> Value {
+        let value: serde_json::Map<String, Value> = keys
+            .iter()
+            .map(|key| {
+                let state = json!({"trusted_hash": format!("sha256:{key}")});
+                (key.to_string(), state)
+            })
+            .collect();
+        json!({
+            "edits": [{"keyPath": "hooks.state", "value": value, "mergeStrategy": "upsert"}],
+            "reloadUserConfig": true,
         })
+    }
+
+    #[test]
+    fn codex_trusts_only_kivoris_own_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let alerts = alerts(root);
+        // Another account's file, or a project's, with the very same command.
+        let elsewhere = root.join("other.json");
+        std::fs::write(&elsewhere, "{}").unwrap();
+        let hooks = |status: &str| {
+            let mut hooks = both(&alerts.file, status);
+            hooks.push(listed(
+                &alerts.file,
+                "theirs",
+                "stop",
+                "echo theirs",
+                "untrusted",
+                true,
+            ));
+            hooks.push(listed(&elsewhere, "away", "stop", LINE, "untrusted", true));
+            hooks
+        };
+        let replies = [
+            list(10, &hooks("untrusted")),
+            WRITTEN.to_string(),
+            list(12, &hooks("trusted")),
+        ];
+        assert_eq!(trust(root, &alerts, &replies), HookTrust::Trusted);
+        assert_eq!(written(root), Some(trusted_hashes(&["stop", "end"])));
+        assert_eq!(sent(root)[2]["params"], json!({"cwds": [root]}));
+    }
+
+    #[test]
+    fn a_codex_line_switched_off_is_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let alerts = alerts(root);
+        let hooks = |end: &str| {
+            [
+                listed(&alerts.file, "stop", "stop", LINE, "modified", false),
+                listed(&alerts.file, "end", "sessionEnd", LINE, end, true),
+            ]
+        };
+        let replies = [
+            list(10, &hooks("modified")),
+            WRITTEN.to_string(),
+            list(12, &hooks("trusted")),
+        ];
+        assert_eq!(trust(root, &alerts, &replies), HookTrust::Off);
+        assert_eq!(written(root), Some(trusted_hashes(&["end"])));
+    }
+
+    #[test]
+    fn codex_lines_already_trusted_are_not_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let alerts = alerts(root);
+        let hooks = [
+            listed(&alerts.file, "stop", "stop", LINE, "trusted", true),
+            listed(&alerts.file, "end", "sessionEnd", LINE, "managed", true),
+        ];
+        assert_eq!(
+            trust(root, &alerts, &[list(10, &hooks)]),
+            HookTrust::Trusted
+        );
+        assert_eq!(written(root), None);
+    }
+
+    #[test]
+    fn codex_that_cannot_trust_leaves_the_step_to_the_person() {
+        let refused =
+            |id: u64| format!(r#"{{"id":{id},"error":{{"code":-32601,"message":"no"}}}}"#);
+        for case in [
+            "an old version",
+            "an error",
+            "a line missing",
+            "a line twice",
+            "a line under another event",
+            "a refused write",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let alerts = alerts(root);
+            let mut hooks = both(&alerts.file, "untrusted");
+            let replies = match case {
+                "an old version" => {
+                    for hook in &mut hooks {
+                        let hook = hook.as_object_mut().unwrap();
+                        hook.remove("currentHash");
+                        hook.remove("trustStatus");
+                    }
+                    vec![list(10, &hooks)]
+                }
+                "an error" => vec![refused(10)],
+                "a line missing" => vec![list(10, &hooks[..1])],
+                "a line twice" => {
+                    hooks.push(listed(
+                        &alerts.file,
+                        "copy",
+                        "stop",
+                        LINE,
+                        "untrusted",
+                        true,
+                    ));
+                    vec![list(10, &hooks)]
+                }
+                "a line under another event" => {
+                    let moved = listed(
+                        &alerts.file,
+                        "moved",
+                        "postToolUse",
+                        LINE,
+                        "untrusted",
+                        true,
+                    );
+                    hooks.push(moved);
+                    vec![list(10, &hooks)]
+                }
+                _ => vec![list(10, &hooks), refused(11), list(12, &hooks)],
+            };
+            assert_eq!(trust(root, &alerts, &replies), HookTrust::Needed, "{case}");
+            assert_eq!(written(root).is_some(), case == "a refused write", "{case}");
+        }
+    }
+
+    #[test]
+    fn a_codex_usage_read_also_sees_how_the_lines_stand() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let program = fake_app_server(root);
+        let account =
+            r#"{"id":2,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}"#;
+        let limits = r#"{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":12}}}}"#;
+        let lines = alerts(root);
+        for (stand, seen) in [
+            (
+                list(10, &both(&lines.file, "modified")),
+                Some(HookTrust::Needed),
+            ),
+            (
+                list(10, &both(&lines.file, "trusted")),
+                Some(HookTrust::Trusted),
+            ),
+            (r#"{"id":10,"error":{"message":"no"}}"#.to_string(), None),
+        ] {
+            let replies = [GREETING, account, limits, &stand].join("\n");
+            std::fs::write(root.join("replies.jsonl"), replies).unwrap();
+            let lines = alerts(root);
+            let read = tool(Provider::Codex).read_usage(&context(&program, root, Some(&lines)));
+            assert_eq!(read.unwrap()[0].used_percent, 12.0, "{stand}");
+            assert_eq!(lines.seen.get(), seen, "{stand}");
+        }
+        assert_eq!(written(root), None);
     }
 
     fn fake_claude(dir: &Path) -> std::path::PathBuf {
@@ -336,6 +627,7 @@ mod tests {
                 folder: Some(root),
                 work_dir: root,
                 timeout: Duration::from_secs(3),
+                alerts: None,
             });
             assert_eq!(result.err(), problem, "{said}");
         }
@@ -515,18 +807,13 @@ mod tests {
             folder: Some(root),
             work_dir: root,
             timeout: Duration::from_secs(10),
+            alerts: None,
         });
         assert_eq!(result, Err(UsageProblem::NoLimits));
     }
 
     fn signed_in(provider: Provider, program: &Path, dir: &Path) -> Option<bool> {
-        tool(provider).signed_in(&ReadContext {
-            program,
-            home: dir,
-            folder: Some(dir),
-            work_dir: dir,
-            timeout: Duration::from_secs(20),
-        })
+        tool(provider).signed_in(&context(program, dir, None))
     }
 
     #[test]

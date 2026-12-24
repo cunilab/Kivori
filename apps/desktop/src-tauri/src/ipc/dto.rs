@@ -2279,6 +2279,7 @@ pub fn vocabulary_json() -> serde_json::Value {
         "aiWindowKinds": ai_tokens(crate::ai::model::WindowKind::ALL, |v| v.token()),
         "aiUsageProblems": ai_tokens(crate::ai::model::UsageProblem::ALL, |v| v.token()),
         "aiHookStates": ai_tokens(crate::ai::model::HookState::ALL, |v| v.token()),
+        "aiHookTrust": ai_tokens(crate::ai::model::HookTrust::ALL, |v| v.token()),
         "aiSessionStates": ai_tokens(crate::ai::model::SessionState::ALL, |v| v.token()),
         "aiNameMax": crate::ai::model::NAME_MAX,
         "profileIds": crate::config::ProfileId::ALL.map(crate::config::ProfileId::token),

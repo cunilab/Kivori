@@ -84,6 +84,17 @@ tokens! {
 }
 
 tokens! {
+    /// Whether the tool runs an account's alert lines, for a tool that asks for them to be trusted.
+    HookTrust {
+        Trusted => "trusted",
+        /// At least one is switched off in the tool by the person, and none waits for trust.
+        Off => "off",
+        /// Not trusted: the person has to do that in the tool.
+        Needed => "needed",
+    }
+}
+
+tokens! {
     /// What one agent session is doing.
     SessionState {
         Idle => "idle",

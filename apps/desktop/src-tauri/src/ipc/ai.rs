@@ -53,7 +53,8 @@ pub fn preview_ai_hooks(ai: State<'_, AiService>, id: String) -> Result<HookPrev
     ai.preview_hooks(&id)
 }
 
-#[tauri::command]
+// Off the window's thread: trusting the lines starts the tool.
+#[tauri::command(async)]
 pub fn install_ai_hooks(
     ai: State<'_, AiService>,
     id: String,
