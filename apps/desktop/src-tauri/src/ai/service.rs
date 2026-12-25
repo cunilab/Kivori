@@ -18,7 +18,7 @@ use super::model::{
     Account, HookState, HookTrust, Provider, SessionState, UsageProblem, UsageWindow,
 };
 use super::process::find_program;
-use super::providers::{self, tool, Alerts, ReadContext, Tool, Version};
+use super::providers::{self, tool, Alerts, ReadContext, Tool, TrustRead, Version};
 use super::receiver::Receiver;
 use super::sessions::{AgentEvent, Sessions};
 use super::store::{default_folder, identity, AccountError, AccountStore};
@@ -1052,7 +1052,7 @@ impl AiService {
         &self,
         key: &Key,
         result: &Result<Vec<UsageWindow>, UsageProblem>,
-        stands: Option<(String, u64, HookTrust)>,
+        stands: Option<(String, u64, TrustRead)>,
     ) {
         {
             let mut state = lock(&self.shared.state);
@@ -1065,7 +1065,12 @@ impl AiService {
             }
             if let Some((id, turn, stands)) = stands {
                 if turn == state.trust_turn {
-                    state.take_trust(&id, stands);
+                    match stands {
+                        TrustRead::Known(known) => state.take_trust(&id, known),
+                        TrustRead::TimedOut => {
+                            state.trust.remove(&id);
+                        }
+                    }
                 }
             }
         }
@@ -1317,7 +1322,7 @@ mod tests {
         /// The folders whose lines the tool will not trust.
         refused: Arc<Mutex<Vec<PathBuf>>>,
         /// What the next usage reads see of the lines they are given.
-        read_sees: Arc<Mutex<Option<HookTrust>>>,
+        read_sees: Arc<Mutex<Option<TrustRead>>>,
         reads: Arc<AtomicUsize>,
         /// Every snapshot the webview was told about.
         told: Arc<Mutex<Vec<Snapshot>>>,
@@ -2108,7 +2113,7 @@ mod tests {
         setup.turn_on(&work);
         assert_eq!(setup.trust_of(&work), Some(HookTrust::Needed));
         // Trusted in Codex since, and the next read sees it.
-        *lock(&setup.read_sees) = Some(HookTrust::Trusted);
+        *lock(&setup.read_sees) = Some(TrustRead::Known(HookTrust::Trusted));
         setup.service.refresh(&work).unwrap();
         setup.answer(&work, Ok(window(2.0)));
         assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
@@ -2117,6 +2122,10 @@ mod tests {
         setup.service.refresh(&work).unwrap();
         setup.answer(&work, Ok(window(3.0)));
         assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
+        *lock(&setup.read_sees) = Some(TrustRead::TimedOut);
+        setup.service.refresh(&work).unwrap();
+        setup.answer(&work, Ok(window(4.0)));
+        assert_eq!(setup.trust_of(&work), None);
     }
 
     #[test]
@@ -2125,7 +2134,7 @@ mod tests {
         let work = setup.codex("work", true);
         setup.answer(&work, Ok(window(1.0)));
         setup.turn_on(&work);
-        *lock(&setup.read_sees) = Some(HookTrust::Needed);
+        *lock(&setup.read_sees) = Some(TrustRead::Known(HookTrust::Needed));
         setup.service.refresh(&work).unwrap();
         let (_, send) = setup.asked.recv_timeout(WAIT).expect("a read");
         setup.turn_on(&work);

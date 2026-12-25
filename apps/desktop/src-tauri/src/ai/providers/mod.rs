@@ -79,8 +79,14 @@ pub struct BackgroundTask {
 pub struct Alerts {
     pub target: super::hooks::Target,
     pub approved: super::hooks::Approval,
-    /// What a usage read saw of them. Stays empty when it could not tell.
-    pub seen: Cell<Option<HookTrust>>,
+    /// What a usage read saw. Stays empty if the server did not answer in a known format.
+    pub seen: Cell<Option<TrustRead>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrustRead {
+    Known(HookTrust),
+    TimedOut,
 }
 
 /// Everything a usage read needs.
@@ -269,6 +275,8 @@ mod tests {
                  $n = 0\n\
                  while ($null -ne ($line = [Console]::In.ReadLine())) {\n\
                  [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'sent.jsonl'), \"$line`n\")\n\
+                 if (($line.Contains('\"hooks/list\"') -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'stall-list'))) -or\n\
+                     ($line.Contains('\"initialize\"') -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'stall-init')))) { Start-Sleep -Seconds 10 }\n\
                  $replacement = Join-Path $PSScriptRoot 'replace-hooks.json'\n\
                  if ($line.Contains('\"hooks/list\"') -and (Test-Path -LiteralPath $replacement)) {\n\
                      Copy-Item -LiteralPath $replacement -Destination (Join-Path $PSScriptRoot 'hooks.json') -Force\n\
@@ -283,6 +291,7 @@ mod tests {
             "@echo off\npowershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
              -File \"%~dp0server.ps1\"\n",
             "n=0\nwhile IFS= read -r line; do\nprintf '%s\\n' \"$line\" >> sent.jsonl\n\
+             case $line in *'\"hooks/list\"'*) if [ -f stall-list ]; then sleep 10; fi;; *'\"initialize\"'*) if [ -f stall-init ]; then sleep 10; fi;; esac\n\
              case $line in *'\"hooks/list\"'*) if [ -f replace-hooks.json ]; then cp replace-hooks.json hooks.json; fi;; esac\n\
              case $line in *'\"id\":'*) n=$((n+1)); sed -n \"${n}p\" replies.jsonl;; esac\ndone\n",
         )
@@ -570,6 +579,53 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_codex_list_does_not_hold_up_usage_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let program = fake_app_server(root);
+        let alerts = alerts(root);
+        std::fs::write(root.join("stall-list"), "").unwrap();
+        let replies = [
+            GREETING.to_string(),
+            r#"{"id":2,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}"#.into(),
+            r#"{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":12}}}}"#.into(),
+            list(10, &listed_lines(&alerts, "trusted")),
+        ];
+        std::fs::write(root.join("replies.jsonl"), replies.join("\n")).unwrap();
+        for (total, upper_bound) in [(15, 8), (2, 4)] {
+            let context = ReadContext {
+                timeout: Duration::from_secs(total),
+                ..context(&program, root, Some(&alerts))
+            };
+            let before = std::time::Instant::now();
+            let usage = tool(Provider::Codex).read_usage(&context).unwrap();
+            assert_eq!(usage[0].used_percent, 12.0);
+            assert!(before.elapsed() < Duration::from_secs(upper_bound));
+            assert_eq!(alerts.seen.get(), Some(TrustRead::TimedOut));
+        }
+    }
+
+    #[test]
+    fn codex_alert_setup_limits_a_hung_initialization() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let program = fake_app_server(root);
+        let alerts = alerts(root);
+        std::fs::write(root.join("stall-init"), "").unwrap();
+        std::fs::write(
+            root.join("replies.jsonl"),
+            [GREETING, &list(10, &listed_lines(&alerts, "trusted"))].join("\n"),
+        )
+        .unwrap();
+        let before = std::time::Instant::now();
+        assert_eq!(
+            tool(Provider::Codex).trust_hooks(&context(&program, root, Some(&alerts))),
+            HookTrust::Needed
+        );
+        assert!(before.elapsed() < Duration::from_secs(8));
+    }
+
+    #[test]
     fn a_codex_usage_read_also_sees_how_the_lines_stand() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -581,11 +637,11 @@ mod tests {
         for (stand, seen) in [
             (
                 list(10, &listed_lines(&lines, "modified")),
-                Some(HookTrust::Needed),
+                Some(TrustRead::Known(HookTrust::Needed)),
             ),
             (
                 list(10, &listed_lines(&lines, "trusted")),
-                Some(HookTrust::Trusted),
+                Some(TrustRead::Known(HookTrust::Trusted)),
             ),
             (r#"{"id":10,"error":{"message":"no"}}"#.to_string(), None),
         ] {

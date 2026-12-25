@@ -169,6 +169,11 @@ impl Run {
         self.input = None;
     }
 
+    /// Gives the remaining exchange a smaller budget without extending the overall deadline.
+    pub fn limit_remaining(&mut self, timeout: Duration) {
+        self.deadline = self.deadline.min(Instant::now() + timeout);
+    }
+
     /// The next line the tool prints, or `None` once it has closed its output.
     pub fn line(&mut self) -> Result<Option<String>, UsageProblem> {
         let left = self.deadline.saturating_duration_since(Instant::now());

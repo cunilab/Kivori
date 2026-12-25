@@ -3,11 +3,12 @@
 //! exchange lists the hooks and records that trust; Codex writes its own settings.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::{percent, Alerts, HookInput, HookSpec, ReadContext, Tool};
+use super::{percent, Alerts, HookInput, HookSpec, ReadContext, Tool, TrustRead};
 use crate::ai::hooks::{self, ApprovedLine};
 use crate::ai::model::{HookTrust, UsageProblem, UsageWindow, WindowKind};
 use crate::ai::process::Run;
@@ -21,6 +22,7 @@ const MAIN_LIMIT: &str = "codex";
 const LIST: u64 = 10;
 const WRITE: u64 = 11;
 const LIST_AGAIN: u64 = 12;
+const HOOK_TIMEOUT: Duration = Duration::from_secs(5);
 
 const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec {
     HookSpec {
@@ -108,9 +110,14 @@ impl Tool for Codex {
         });
         // After the numbers, so that looking at the lines never costs them.
         if let Some(alerts) = context.alerts {
-            alerts
-                .seen
-                .set(check_lines(&mut run, context.work_dir, alerts, false));
+            run.limit_remaining(HOOK_TIMEOUT);
+            alerts.seen.set(
+                match check_lines(&mut run, context.work_dir, alerts, false) {
+                    Ok(stands) => Some(TrustRead::Known(stands)),
+                    Err(UsageProblem::Timeout) => Some(TrustRead::TimedOut),
+                    Err(_) => None,
+                },
+            );
         }
         usage
     }
@@ -120,7 +127,10 @@ impl Tool for Codex {
     }
 
     fn trust_hooks(&self, context: &ReadContext<'_>) -> HookTrust {
-        let (Some(alerts), Ok(mut run)) = (context.alerts, open(context)) else {
+        let (Some(alerts), Ok(mut run)) = (
+            context.alerts,
+            open(context, HOOK_TIMEOUT.min(context.timeout)),
+        ) else {
             return HookTrust::Needed;
         };
         check_lines(&mut run, context.work_dir, alerts, true).unwrap_or(HookTrust::Needed)
@@ -130,17 +140,17 @@ impl Tool for Codex {
 /// Starts the app server and asks which sign-in the folder has. Only the kind of sign-in is read
 /// from the answer; it also names the person.
 fn start(context: &ReadContext<'_>) -> Result<(Run, Value), UsageProblem> {
-    let mut run = open(context)?;
+    let mut run = open(context, context.timeout)?;
     let account = request(&mut run, 2, "account/read", json!({"refreshToken": false}))?
         .map_err(|_| UsageProblem::Failed)?;
     Ok((run, account))
 }
 
 /// Starts the app server for this account's folder.
-fn open(context: &ReadContext<'_>) -> Result<Run, UsageProblem> {
+fn open(context: &ReadContext<'_>, timeout: Duration) -> Result<Run, UsageProblem> {
     let mut command = context.command("CODEX_HOME", &CREDENTIALS);
     command.arg("app-server");
-    let mut run = Run::start(command, context.home, context.timeout)?;
+    let mut run = Run::start(command, context.home, timeout)?;
     request(
         &mut run,
         1,
@@ -261,27 +271,30 @@ fn matches_listed(hook: &Value, key: &str, file: &Path, expected: &ApprovedLine)
         .all(|(field, value)| hook.get(field).is_none_or(|listed| *listed == value))
 }
 
-fn list_hooks(run: &mut Run, id: u64, folder: &Path) -> Option<Value> {
-    request(run, id, "hooks/list", json!({"cwds": [folder]}))
-        .ok()?
-        .ok()
+fn list_hooks(run: &mut Run, id: u64, folder: &Path) -> Result<Value, UsageProblem> {
+    request(run, id, "hooks/list", json!({"cwds": [folder]}))?.map_err(|_| UsageProblem::Failed)
 }
 
 /// How Kivori's lines stand, after trusting those that wait for it when `trust` is set. A line the
-/// person switched off is left as it is. `None`: Codex gave no list.
-fn check_lines(run: &mut Run, folder: &Path, alerts: &Alerts, trust: bool) -> Option<HookTrust> {
+/// person switched off is left as it is.
+fn check_lines(
+    run: &mut Run,
+    folder: &Path,
+    alerts: &Alerts,
+    trust: bool,
+) -> Result<HookTrust, UsageProblem> {
     if trust && hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved) {
-        return Some(HookTrust::Needed);
+        return Ok(HookTrust::Needed);
     }
     let Some(mut lines) = own_lines(&list_hooks(run, LIST, folder)?, alerts) else {
-        return Some(HookTrust::Needed);
+        return Ok(HookTrust::Needed);
     };
     if hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved) {
-        return Some(HookTrust::Needed);
+        return Ok(HookTrust::Needed);
     }
     // A version that gives no hash or status cannot be told to trust a line.
     if lines.iter().any(|l| l.hash.is_none() || l.status.is_none()) {
-        return Some(HookTrust::Needed);
+        return Ok(HookTrust::Needed);
     }
     let new: Map<String, Value> = lines
         .iter()
@@ -292,16 +305,16 @@ fn check_lines(run: &mut Run, folder: &Path, alerts: &Alerts, trust: bool) -> Op
         // Whatever it answers, the list after it is what counts.
         let edit = json!({"keyPath": "hooks.state", "value": new, "mergeStrategy": "upsert"});
         let params = json!({"edits": [edit], "reloadUserConfig": true});
-        request(run, WRITE, "config/batchWrite", params).ok()?.ok();
+        let _ = request(run, WRITE, "config/batchWrite", params)?;
         match own_lines(&list_hooks(run, LIST_AGAIN, folder)?, alerts) {
             Some(after) => lines = after,
-            None => return Some(HookTrust::Needed),
+            None => return Ok(HookTrust::Needed),
         }
         if hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved) {
-            return Some(HookTrust::Needed);
+            return Ok(HookTrust::Needed);
         }
     }
-    Some(if lines.iter().any(Listed::waits) {
+    Ok(if lines.iter().any(Listed::waits) {
         HookTrust::Needed
     } else if lines.iter().any(|line| !line.enabled) {
         HookTrust::Off
