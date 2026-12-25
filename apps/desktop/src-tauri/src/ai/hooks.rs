@@ -64,6 +64,7 @@ pub struct Preview {
 pub enum HookError {
     SettingsChanged,
     SettingsUnreadable,
+    SharedMatcher(PathBuf),
     /// The settings file is a link to a file that is not there.
     SettingsLinkBroken,
     /// Writing failed and the old file could not be put back. `backup` has its contents and `file`
@@ -81,6 +82,7 @@ impl HookError {
         match self {
             Self::SettingsChanged => "settingsChanged",
             Self::SettingsUnreadable => "settingsUnreadable",
+            Self::SharedMatcher(_) => "settingsSharedMatcher",
             Self::SettingsLinkBroken => "settingsLinkBroken",
             Self::NotRestored { .. } => "settingsNotRestored",
             Self::Failed => "failed",
@@ -95,6 +97,7 @@ impl HookError {
             Self::NotRestored { file, backup } => {
                 format!("{}:{}\n{}", self.code(), backup.display(), file.display())
             }
+            Self::SharedMatcher(file) => format!("{}:{}", self.code(), file.display()),
             other => other.code().to_string(),
         }
     }
@@ -359,10 +362,74 @@ fn places(document: &Value, provider: Provider) -> HashMap<String, usize> {
 
 /// Puts the current lines in the place of Kivori's earlier ones. A tool may remember a line by its
 /// place among an event's lines, so no other line moves.
-fn renew(document: &mut Value, target: &Target) -> Result<(), HookError> {
+fn renew(document: &mut Value, target: &Target, file: &Path) -> Result<(), HookError> {
+    if target.provider == Provider::Codex {
+        return renew_codex(document, target, file);
+    }
     let places = places(document, target.provider);
     strip(document, target.provider);
     add(document, target, &places)
+}
+
+fn renew_codex(document: &mut Value, target: &Target, file: &Path) -> Result<(), HookError> {
+    let hooks = hooks_mut(document)?;
+    for spec in tool(target.provider).hooks() {
+        let groups = event_groups(hooks, spec.event)?;
+        let wanted = group(target, spec);
+        let mut found = false;
+        for existing in groups.iter_mut() {
+            let Some(handlers) = existing["hooks"].as_array() else {
+                continue;
+            };
+            let own: Vec<_> = handlers
+                .iter()
+                .enumerate()
+                .filter_map(|(at, line)| is_ours(line, target.provider).then_some(at))
+                .collect();
+            if own.is_empty() {
+                continue;
+            }
+            if existing.get("matcher") != wanted.get("matcher") {
+                if own.len() != handlers.len() {
+                    return Err(HookError::SharedMatcher(file.to_path_buf()));
+                }
+                if let Some(matcher) = wanted.get("matcher") {
+                    existing["matcher"] = matcher.clone();
+                } else if let Some(fields) = existing.as_object_mut() {
+                    fields.shift_remove("matcher");
+                }
+            }
+            for at in own {
+                existing["hooks"][at] = wanted["hooks"][0].clone();
+            }
+            found = true;
+        }
+        if !found {
+            groups.push(wanted);
+        }
+    }
+    Ok(())
+}
+
+fn hooks_mut(document: &mut Value) -> Result<&mut Map<String, Value>, HookError> {
+    document
+        .as_object_mut()
+        .ok_or(HookError::SettingsUnreadable)?
+        .entry("hooks")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or(HookError::SettingsUnreadable)
+}
+
+fn event_groups<'a>(
+    hooks: &'a mut Map<String, Value>,
+    event: &str,
+) -> Result<&'a mut Vec<Value>, HookError> {
+    hooks
+        .entry(event)
+        .or_insert_with(|| Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or(HookError::SettingsUnreadable)
 }
 
 /// Adds Kivori's lines, each at its place in `places`, or else last.
@@ -371,23 +438,12 @@ fn add(
     target: &Target,
     places: &HashMap<String, usize>,
 ) -> Result<(), HookError> {
-    let root = document
-        .as_object_mut()
-        .ok_or(HookError::SettingsUnreadable)?;
-    let hooks = root
-        .entry("hooks")
-        .or_insert_with(|| Value::Object(Map::new()))
-        .as_object_mut()
-        .ok_or(HookError::SettingsUnreadable)?;
+    let hooks = hooks_mut(document)?;
     for spec in tool(target.provider).hooks() {
         if !target.knows(spec) {
             continue;
         }
-        let groups = hooks
-            .entry(spec.event)
-            .or_insert_with(|| Value::Array(Vec::new()))
-            .as_array_mut()
-            .ok_or(HookError::SettingsUnreadable)?;
+        let groups = event_groups(hooks, spec.event)?;
         let at = places.get(spec.event).copied().unwrap_or(groups.len());
         groups.insert(at.min(groups.len()), group(target, spec));
     }
@@ -538,7 +594,7 @@ fn lines(target: &Target) -> Result<String, HookError> {
 pub fn preview(target: &Target) -> Result<Preview, HookError> {
     let loaded = load(&target.file)?;
     // Fail now, not after the person agreed, if the lines cannot be added.
-    renew(&mut loaded.document.clone(), target)?;
+    renew(&mut loaded.document.clone(), target, &loaded.path)?;
     let lines = lines(target)?;
     Ok(Preview {
         backup: loaded.bytes.as_ref().map(|_| backup_path(&loaded.path)),
@@ -558,7 +614,7 @@ pub fn install(target: &Target, seen: &str) -> Result<(), HookError> {
         return Err(HookError::SettingsChanged);
     }
     let mut next = loaded.document.clone();
-    renew(&mut next, target)?;
+    renew(&mut next, target, &loaded.path)?;
     write(&target.file, &loaded, &next)
 }
 
@@ -949,6 +1005,67 @@ mod tests {
         add_lines(&target);
         assert_eq!(state(&target), HookState::Installed);
         assert_eq!(read(&target.file)["hooks"]["Stop"][1], theirs);
+    }
+
+    #[test]
+    fn codex_updates_its_handler_in_a_shared_group_at_the_same_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut target = target(dir.path(), Provider::Codex);
+        add_lines(&target);
+        let mut document = read(&target.file);
+        let foreign = json!({"type": "command", "command": "echo theirs"});
+        document["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .push(foreign.clone());
+        document["hooks"]["Stop"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"hooks": [foreign.clone()]}));
+        fs::write(&target.file, document.to_string()).unwrap();
+        target.program = dir.path().join("moved").join("kivori-desktop.exe");
+        add_lines(&target);
+        let actual = read(&target.file);
+        let spec = tool(target.provider)
+            .hooks()
+            .iter()
+            .find(|s| s.event == "Stop")
+            .unwrap();
+        assert_eq!(
+            actual["hooks"]["Stop"][0]["hooks"],
+            json!([handler(&target, spec), foreign])
+        );
+        assert_eq!(actual["hooks"]["Stop"][1], document["hooks"]["Stop"][1]);
+        assert_eq!(state(&target), HookState::Installed);
+    }
+
+    #[test]
+    fn codex_refuses_a_different_shared_matcher_and_can_turn_off_then_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Codex);
+        add_lines(&target);
+        let mut document = read(&target.file);
+        let foreign = json!({"type": "command", "command": "echo theirs"});
+        document["hooks"]["Stop"][0]["matcher"] = json!("theirs");
+        document["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .push(foreign.clone());
+        let before = document.to_string();
+        fs::write(&target.file, &before).unwrap();
+        assert_eq!(
+            preview(&target),
+            Err(HookError::SharedMatcher(resolve(&target.file)))
+        );
+        assert_eq!(fs::read_to_string(&target.file).unwrap(), before);
+        assert!(backups(dir.path()).is_empty());
+
+        remove(&target).unwrap();
+        let theirs = json!({"matcher": "theirs", "hooks": [foreign]});
+        assert_eq!(read(&target.file)["hooks"]["Stop"], json!([theirs]));
+        add_lines(&target);
+        assert_eq!(read(&target.file)["hooks"]["Stop"][0], theirs);
+        assert_eq!(state(&target), HookState::Installed);
     }
 
     #[test]

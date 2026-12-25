@@ -16,7 +16,7 @@ import { format, strings } from '@/lib/i18n/strings';
 import { installAiHooks, previewAiHooks, updateAiAccount } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
 import { AlertDetails, AlertLines } from './AlertDetails';
-import { errorText, lostFile, needsRecovery } from './errors';
+import { errorText, lostFile, namesSettingsFile, needsRecovery } from './errors';
 
 const t = strings.ai;
 
@@ -29,6 +29,7 @@ type Step =
   | { account: AiAccountDto; problem: string };
 
 const problemOf = (account: AiAccountDto, error: unknown): string => {
+  if (namesSettingsFile(error)) return errorText(error);
   const said = format(t.ask.failed, { file: account.hookFile, error: errorText(error) });
   return needsRecovery(error)
     ? `${said}. ${format(t.recovery.what, { file: lostFile(error) })}`

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getAiSnapshot,
   installAiHooks,
+  previewAiHooks,
   removeAiHooks,
   searchAiAccounts,
   updateAiAccount,
@@ -21,6 +22,7 @@ vi.mock('../../../lib/ipc', async (original) => {
     ...actual,
     getAiSnapshot: vi.fn(actual.getAiSnapshot),
     installAiHooks: vi.fn(actual.installAiHooks),
+    previewAiHooks: vi.fn(actual.previewAiHooks),
     removeAiHooks: vi.fn(actual.removeAiHooks),
     searchAiAccounts: vi.fn(actual.searchAiAccounts),
     updateAiAccount: vi.fn(actual.updateAiAccount),
@@ -200,6 +202,31 @@ describe('AI accounts', () => {
     // The question now covers only the account that is left.
     expect(screen.getByTestId('ai-alerts-question')).toHaveTextContent('For Codex.');
     vi.mocked(installAiHooks).mockImplementation(actual.installAiHooks);
+  });
+
+  it('shows a shared group before confirmation and still turns on the other account', async () => {
+    const user = open('?ai=found');
+    render(<AiPage />);
+    const actual = await vi.importActual<typeof import('../../../lib/ipc')>('../../../lib/ipc');
+    await vi.mocked(previewAiHooks).withImplementation(
+      (id) =>
+        id === 'f-codex'
+          ? Promise.reject('settingsSharedMatcher:D:\\settings\\hooks.json')
+          : actual.previewAiHooks(id),
+      async () => {
+        await user.click(await screen.findByRole('button', { name: 'Turn on alerts' }));
+        const dialog = await screen.findByRole('alertdialog');
+        expect(dialog).toHaveTextContent(
+          'Another hook shares a group with a Kivori line in D:\\settings\\hooks.json',
+        );
+        expect(dialog).toHaveTextContent(
+          'Turn alerts off and on again, or move the other hook to its own group.',
+        );
+        await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
+        await waitFor(() => expect(installAiHooks).toHaveBeenCalledTimes(1));
+        expect(installAiHooks).not.toHaveBeenCalledWith('f-codex', expect.anything());
+      },
+    );
   });
 
   it('only turns on an account whose file already has the lines, with no Codex step', async () => {
