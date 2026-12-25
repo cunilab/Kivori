@@ -546,10 +546,21 @@ mod tests {
             "matcher",
             "listed timeout",
             "listed index",
+            "shared group",
         ] {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path();
-            let alerts = alerts(root);
+            let mut alerts = alerts(root);
+            if field == "shared group" {
+                let mut document: Value =
+                    serde_json::from_slice(&std::fs::read(&alerts.target.file).unwrap()).unwrap();
+                document["hooks"]["Stop"][0]["hooks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"type": "command", "command": "echo original"}));
+                std::fs::write(&alerts.target.file, document.to_string()).unwrap();
+                alerts.approved = crate::ai::hooks::approval(&alerts.target).unwrap();
+            }
             let mut replies = listed_lines(&alerts, "untrusted");
             if field == "listed timeout" {
                 replies[4]["timeoutSec"] = json!(20);
@@ -562,6 +573,7 @@ mod tests {
                 match field {
                     "timeout" => group["hooks"][0]["timeout"] = json!(20),
                     "async" => group["hooks"][0]["async"] = json!(false),
+                    "shared group" => group["hooks"][1]["command"] = json!("echo changed"),
                     _ => group["matcher"] = json!("changed"),
                 }
                 std::fs::write(root.join("replace-hooks.json"), changed.to_string()).unwrap();

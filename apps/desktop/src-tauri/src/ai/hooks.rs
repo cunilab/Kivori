@@ -480,13 +480,15 @@ fn add(
     Ok(())
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Approval {
     pub path: PathBuf,
     pub lines: Vec<ApprovedLine>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct ApprovedLine {
     pub event: &'static str,
     pub group_index: usize,
@@ -495,6 +497,8 @@ pub struct ApprovedLine {
     pub matcher: Option<&'static str>,
     pub timeout_s: u32,
     pub background: bool,
+    /// The whole group is compared again before trusting a handler. Its other settings stay here.
+    group: Value,
 }
 
 fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval> {
@@ -506,7 +510,7 @@ fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval
         .iter()
         .map(|spec| {
             let expected = handler(target, spec);
-            let (group_index, handler_index) = document["hooks"][spec.event]
+            let (group_index, handler_index, group) = document["hooks"][spec.event]
                 .as_array()?
                 .iter()
                 .enumerate()
@@ -515,7 +519,7 @@ fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval
                         .as_array()?
                         .iter()
                         .position(|line| line == &expected)?;
-                    Some((at, index))
+                    Some((at, index, group))
                 })?;
             Some(ApprovedLine {
                 event: spec.event,
@@ -525,6 +529,7 @@ fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval
                 matcher: spec.matcher,
                 timeout_s: spec.timeout_s,
                 background: spec.background,
+                group: group.clone(),
             })
         })
         .collect::<Option<Vec<_>>>()?;
