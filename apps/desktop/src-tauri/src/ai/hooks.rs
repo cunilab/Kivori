@@ -20,6 +20,7 @@ use super::providers::{tool, HookSpec, Version};
 pub const SUBCOMMAND: &str = "kivori-agent-hook";
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const BOM: &[u8] = b"\xef\xbb\xbf";
+const EMPTY_GROUP: &str = "kivoriEmptyGroup";
 
 /// Where one account's lines go and what they run.
 #[derive(Debug, Clone)]
@@ -304,7 +305,19 @@ fn installed(document: &Value, provider: Provider) -> Vec<(String, Value)> {
     found
 }
 
-/// Takes Kivori's handlers out, with any group or event that held nothing else.
+fn empty_place() -> Value {
+    json!({"hooks": [], (EMPTY_GROUP): true})
+}
+
+fn is_empty_place(group: &Value) -> bool {
+    group.as_object().is_some_and(|fields| {
+        fields.len() == 2
+            && group[EMPTY_GROUP] == true
+            && group["hooks"].as_array().is_some_and(Vec::is_empty)
+    })
+}
+
+/// Takes Kivori's handlers out. Codex keys trust by group index, so only trailing empty places go.
 fn strip(document: &mut Value, provider: Provider) {
     let Some(root) = document.as_object_mut() else {
         return;
@@ -327,8 +340,21 @@ fn strip(document: &mut Value, provider: Provider) {
             handlers.retain(|handler| !is_ours(handler, provider));
             let changed = handlers.len() != before;
             touched |= changed;
-            !(changed && handlers.is_empty())
+            if !changed || !handlers.is_empty() {
+                return true;
+            }
+            if provider == Provider::Codex {
+                *group = empty_place();
+                return true;
+            }
+            false
         });
+        if provider == Provider::Codex {
+            while groups.last().is_some_and(is_empty_place) {
+                groups.pop();
+                touched = true;
+            }
+        }
         removed |= touched;
         if touched && groups.is_empty() {
             empty_events.push(event.clone());
@@ -405,7 +431,11 @@ fn renew_codex(document: &mut Value, target: &Target, file: &Path) -> Result<(),
             found = true;
         }
         if !found {
-            groups.push(wanted);
+            if let Some(place) = groups.iter_mut().find(|group| is_empty_place(group)) {
+                *place = wanted;
+            } else {
+                groups.push(wanted);
+            }
         }
     }
     Ok(())
@@ -1066,6 +1096,37 @@ mod tests {
         add_lines(&target);
         assert_eq!(read(&target.file)["hooks"]["Stop"][0], theirs);
         assert_eq!(state(&target), HookState::Installed);
+    }
+
+    #[test]
+    fn codex_keeps_its_empty_place_and_reuses_it_without_touching_other_empty_groups() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Codex);
+        let empty = json!({"hooks": []});
+        let foreign = json!({"hooks": [{"type": "command", "command": "echo theirs"}]});
+        let initial = json!({"hooks": {"Stop": [empty]}});
+        fs::write(&target.file, initial.to_string()).unwrap();
+        add_lines(&target);
+        let mut document = read(&target.file);
+        document["hooks"]["Stop"]
+            .as_array_mut()
+            .unwrap()
+            .push(foreign.clone());
+        fs::write(&target.file, document.to_string()).unwrap();
+        let installed = document["hooks"]["Stop"].clone();
+
+        for _ in 0..3 {
+            remove(&target).unwrap();
+            let removed = read(&target.file);
+            let groups = removed["hooks"]["Stop"].as_array().unwrap();
+            assert_eq!(groups.len(), 3);
+            assert_eq!(groups[0], empty);
+            assert_eq!(groups[1]["hooks"], json!([]));
+            assert_eq!(groups[2], foreign);
+            assert_eq!(state(&target), HookState::NotInstalled);
+            add_lines(&target);
+            assert_eq!(read(&target.file)["hooks"]["Stop"], installed);
+        }
     }
 
     #[test]
