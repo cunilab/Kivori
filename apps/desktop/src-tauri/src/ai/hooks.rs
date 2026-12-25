@@ -764,12 +764,38 @@ pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookErro
 /// Removes Kivori's lines and nothing else.
 pub fn remove(target: &Target) -> Result<(), HookError> {
     let loaded = load(&target.file)?;
+    if target.provider == Provider::Codex && removal_moves_handler(&loaded.document) {
+        return Err(HookError::SharedPosition(loaded.path));
+    }
     if installed(&loaded.document, target.provider).is_empty() {
         return Ok(());
     }
     let mut next = loaded.document.clone();
     strip(&mut next, target.provider);
     write(&target.file, &loaded, &next)
+}
+
+/// Codex stores the person's trust and off switch at the handler's existing index.
+fn removal_moves_handler(document: &Value) -> bool {
+    document["hooks"]
+        .as_object()
+        .into_iter()
+        .flat_map(Map::values)
+        .flat_map(|groups| groups.as_array().into_iter().flatten())
+        .any(|group| {
+            let mut ours_seen = false;
+            group["hooks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|handler| {
+                    if is_ours(handler, Provider::Codex) {
+                        ours_seen = true;
+                        return false;
+                    }
+                    ours_seen
+                })
+        })
 }
 
 /// Writes `document` in the place of the file that was read from `file`. Nothing is written when
@@ -1189,7 +1215,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_refuses_a_different_shared_matcher_and_can_turn_off_then_on() {
+    fn codex_refuses_a_different_shared_matcher_until_the_other_hook_is_moved() {
         let dir = tempfile::tempdir().unwrap();
         let target = target(dir.path(), Provider::Codex);
         add_lines(&target);
@@ -1209,11 +1235,29 @@ mod tests {
         assert_eq!(fs::read_to_string(&target.file).unwrap(), before);
         assert!(backups(dir.path()).is_empty());
 
-        remove(&target).unwrap();
+        assert_eq!(
+            remove(&target),
+            Err(HookError::SharedPosition(resolve(&target.file)))
+        );
+        assert_eq!(fs::read_to_string(&target.file).unwrap(), before);
+        assert!(backups(dir.path()).is_empty());
         let theirs = json!({"matcher": "theirs", "hooks": [foreign]});
-        assert_eq!(read(&target.file)["hooks"]["Stop"], json!([theirs]));
+        document["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        document["hooks"]["Stop"]
+            .as_array_mut()
+            .unwrap()
+            .push(theirs.clone());
+        fs::write(&target.file, document.to_string()).unwrap();
+        remove(&target).unwrap();
+        assert_eq!(
+            read(&target.file)["hooks"]["Stop"],
+            json!([empty_place(), theirs])
+        );
         add_lines(&target);
-        assert_eq!(read(&target.file)["hooks"]["Stop"][0], theirs);
+        assert_eq!(read(&target.file)["hooks"]["Stop"][1], theirs);
         assert_eq!(state(&target), HookState::Installed);
     }
 
@@ -1335,17 +1379,52 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&target.file).unwrap(), before);
         assert!(backups(dir.path()).is_empty());
-        remove(&target).unwrap();
         assert_eq!(
-            read(&target.file)["hooks"]["Stop"][0]["hooks"],
-            json!([foreign])
+            remove(&target),
+            Err(HookError::SharedPosition(resolve(&target.file)))
         );
-        add_lines(&target);
-        assert_eq!(state(&target), HookState::Installed);
-        assert_eq!(
-            read(&target.file)["hooks"]["Stop"][0]["hooks"],
-            json!([foreign])
-        );
+        assert_eq!(fs::read_to_string(&target.file).unwrap(), before);
+        assert!(backups(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn only_codex_refuses_removal_that_would_shift_a_shared_handler() {
+        for (provider, event, foreign_first) in [
+            (Provider::Codex, "RetiredEvent", false),
+            (Provider::Codex, "Stop", true),
+            (Provider::Claude, "Stop", false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let target = target(dir.path(), provider);
+            let spec = tool(provider)
+                .hooks()
+                .iter()
+                .find(|spec| spec.event == "Stop")
+                .unwrap();
+            let own = handler(&target, spec);
+            let foreign = json!({"type": "command", "command": "echo theirs"});
+            let lines = if foreign_first {
+                json!([foreign, own])
+            } else {
+                json!([own, foreign])
+            };
+            let before = json!({"hooks": {(event): [{"hooks": lines}]}}).to_string();
+            fs::write(&target.file, &before).unwrap();
+            if provider == Provider::Codex && !foreign_first {
+                assert_eq!(
+                    remove(&target),
+                    Err(HookError::SharedPosition(resolve(&target.file)))
+                );
+                assert_eq!(fs::read_to_string(&target.file).unwrap(), before);
+                assert!(backups(dir.path()).is_empty());
+            } else {
+                remove(&target).unwrap();
+                assert_eq!(
+                    read(&target.file)["hooks"][event][0]["hooks"],
+                    json!([foreign])
+                );
+            }
+        }
     }
 
     #[test]

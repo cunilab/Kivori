@@ -7,6 +7,7 @@ import {
   getAiSnapshot,
   installAiHooks,
   previewAiHooks,
+  removeAiAccount,
   removeAiHooks,
   searchAiAccounts,
   updateAiAccount,
@@ -23,6 +24,7 @@ vi.mock('../../../lib/ipc', async (original) => {
     getAiSnapshot: vi.fn(actual.getAiSnapshot),
     installAiHooks: vi.fn(actual.installAiHooks),
     previewAiHooks: vi.fn(actual.previewAiHooks),
+    removeAiAccount: vi.fn(actual.removeAiAccount),
     removeAiHooks: vi.fn(actual.removeAiHooks),
     searchAiAccounts: vi.fn(actual.searchAiAccounts),
     updateAiAccount: vi.fn(actual.updateAiAccount),
@@ -246,9 +248,8 @@ describe('AI accounts', () => {
         expect(dialog).toHaveTextContent(
           'Another hook shares a group with a Kivori line in D:\\settings\\hooks.json',
         );
-        expect(dialog).toHaveTextContent(
-          'Turn alerts off and on again, or move the other hook to its own group.',
-        );
+        expect(dialog).toHaveTextContent('Move the other hook to its own group');
+        expect(dialog).not.toHaveTextContent('Turn alerts off and on again');
         await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
         await waitFor(() => expect(installAiHooks).toHaveBeenCalledTimes(1));
         expect(installAiHooks).not.toHaveBeenCalledWith('f-codex', expect.anything());
@@ -373,6 +374,36 @@ describe('AI accounts', () => {
     await user.click(within(personal).getByRole('switch', { name: 'Alerts: Codex · Personal' }));
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('Codex keeps its note');
   });
+
+  it.each(['Turn off', 'Remove account'])(
+    'keeps alerts on and explains the blocked %s in its dialog',
+    async (action) => {
+      const error = 'settingsSharedPosition:D:\\settings\\hooks.json';
+      if (action === 'Turn off') vi.mocked(removeAiHooks).mockRejectedValueOnce(error);
+      else vi.mocked(removeAiAccount).mockRejectedValueOnce(error);
+      const user = open('?ai=sample');
+      render(<AiPage />);
+      const personal = await card('Codex · Personal');
+      const alerts = within(personal).getByRole('switch', { name: 'Alerts: Codex · Personal' });
+      const trigger =
+        action === 'Turn off'
+          ? alerts
+          : within(personal).getByRole('button', { name: 'Remove: Codex · Personal' });
+      await user.click(trigger);
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: action }));
+      const problem = await within(dialog).findByRole('alert');
+      expect(problem).toHaveTextContent('D:\\settings\\hooks.json');
+      expect(problem).toHaveTextContent('Move the other hook to its own group');
+      expect(problem).toHaveTextContent('Alerts are still on.');
+      expect(problem).not.toHaveTextContent('Turn alerts off and on again');
+      if (action === 'Remove account') {
+        expect(vi.mocked(removeAiAccount).mock.lastCall?.[1]).toBe(false);
+      }
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(alerts).toBeChecked();
+    },
+  );
 
   it('keeps the path of the copy on screen when the settings file could not be put back', async () => {
     vi.mocked(removeAiHooks).mockRejectedValueOnce(

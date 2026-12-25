@@ -35,7 +35,7 @@ import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc
 import { AlertDetails, AlertLines } from './AlertDetails';
 import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
-import { errorText, lostFile, needsRecovery } from './errors';
+import { errorText, lostFile, movesAnotherHook, needsRecovery } from './errors';
 
 const t = strings.ai;
 
@@ -205,6 +205,7 @@ export function AccountCard({
   const [preview, setPreview] = useState<AiHookPreviewDto | null>(null);
   const [turningOff, setTurningOff] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [removalProblem, setRemovalProblem] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<{ message: string; file: string } | null>(null);
   const [tested, setTested] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -215,13 +216,30 @@ export function AccountCard({
       .catch((error: unknown) => {
         // Stays until it is read: a passing message would take the copy's path with it.
         if (needsRecovery(error)) setRecovery({ message: errorText(error), file: lostFile(error) });
-        else toast.error(errorText(error));
+        else toast.error(errorText(error, alertsEnabled));
       })
       .finally(() => setBusy(false));
   };
   const change = (next: Partial<{ name: string; usageEnabled: boolean; alertsEnabled: boolean }>) =>
     updateAiAccount({ id, name, usageEnabled, alertsEnabled, ...next });
   const showLines = (): void => run(async () => setPreview(await previewAiHooks(id)));
+
+  const removeFromDialog = (action: () => Promise<unknown>, close: () => void): void => {
+    setRemovalProblem(null);
+    run(async () => {
+      try {
+        await action();
+      } catch (error) {
+        if (movesAnotherHook(error)) {
+          setRemovalProblem(errorText(error, alertsEnabled));
+          return;
+        }
+        close();
+        throw error;
+      }
+      close();
+    });
+  };
 
   const rename = (event: FormEvent): void => {
     event.preventDefault();
@@ -362,7 +380,14 @@ export function AccountCard({
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={turningOff} onOpenChange={setTurningOff}>
+      <AlertDialog
+        open={turningOff}
+        onOpenChange={(open) => {
+          if (busy) return;
+          setRemovalProblem(null);
+          setTurningOff(open);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t.turnOff.title}</AlertDialogTitle>
@@ -371,16 +396,24 @@ export function AccountCard({
               {provider === 'codex' ? t.turnOff.codex : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {removalProblem ? (
+            <p role="alert" className="text-sm wrap-anywhere text-destructive">
+              {removalProblem}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setTurningOff(false);
-                run(() => removeAiHooks(id));
-              }}
+            <AlertDialogCancel disabled={busy}>{t.actions.cancel}</AlertDialogCancel>
+            <Button
+              disabled={busy}
+              onClick={() =>
+                removeFromDialog(
+                  () => removeAiHooks(id),
+                  () => setTurningOff(false),
+                )
+              }
             >
               {t.actions.turnOff}
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -399,7 +432,14 @@ export function AccountCard({
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={removing} onOpenChange={setRemoving}>
+      <AlertDialog
+        open={removing}
+        onOpenChange={(open) => {
+          if (busy) return;
+          setRemovalProblem(null);
+          setRemoving(open);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{format(t.removal.title, { account: title })}</AlertDialogTitle>
@@ -407,17 +447,25 @@ export function AccountCard({
               {linesStay ? format(t.removal.linesStay, { file: account.hookFile }) : t.removal.body}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {removalProblem ? (
+            <p role="alert" className="text-sm wrap-anywhere text-destructive">
+              {removalProblem}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
-            <AlertDialogAction
+            <AlertDialogCancel disabled={busy}>{t.actions.cancel}</AlertDialogCancel>
+            <Button
               variant="destructive"
-              onClick={() => {
-                setRemoving(false);
-                run(() => removeAiAccount(id, linesStay));
-              }}
+              disabled={busy}
+              onClick={() =>
+                removeFromDialog(
+                  () => removeAiAccount(id, linesStay),
+                  () => setRemoving(false),
+                )
+              }
             >
               {t.removal.confirm}
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

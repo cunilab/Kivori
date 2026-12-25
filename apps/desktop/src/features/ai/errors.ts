@@ -12,22 +12,28 @@ export function needsRecovery(error: unknown): boolean {
 }
 
 export function namesSettingsFile(error: unknown): boolean {
-  const code = answer(error).split(':', 1)[0];
-  return code === 'settingsSharedMatcher' || code === 'settingsSharedPosition';
+  return answer(error).startsWith('settingsSharedMatcher:') || movesAnotherHook(error);
+}
+
+export function movesAnotherHook(error: unknown): boolean {
+  return answer(error).startsWith('settingsSharedPosition:');
 }
 
 /** The native side answers with a short code; anything else reads as a plain failure. */
-export function errorText(error: unknown): string {
+export function errorText(error: unknown, alertsEnabled = false): string {
   const text = answer(error);
   const at = text.indexOf(':');
   const code = at < 0 ? text : text.slice(0, at);
   const detail = at < 0 ? '' : text.slice(at + 1);
   const known = Object.hasOwn(messages, code) ? messages[code] : undefined;
-  return format(known ?? strings.ai.errors.failed, {
+  const message = format(known ?? strings.ai.errors.failed, {
     max: AI_NAME_MAX,
     backup: detail.split('\n')[0],
     file: detail,
   });
+  return alertsEnabled && namesSettingsFile(error)
+    ? `${message} ${strings.ai.errors.alertsStillOn}`
+    : message;
 }
 
 /** The settings file that could not be put back: the real one, behind any link. */

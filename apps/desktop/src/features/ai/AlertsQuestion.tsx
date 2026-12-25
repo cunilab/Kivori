@@ -24,7 +24,7 @@ type Step =
   { account: AiAccountDto; preview: AiHookPreviewDto } | { account: AiAccountDto; problem: string };
 
 const problemOf = (account: AiAccountDto, error: unknown): string => {
-  if (namesSettingsFile(error)) return errorText(error);
+  if (namesSettingsFile(error)) return errorText(error, account.alertsEnabled);
   const said = format(t.ask.failed, { file: account.hookFile, error: errorText(error) });
   return needsRecovery(error)
     ? `${said}. ${format(t.recovery.what, { file: lostFile(error) })}`

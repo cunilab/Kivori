@@ -435,7 +435,7 @@ fn may_forget(
     match removed {
         Ok(()) => Ok(()),
         // The person has something to do with the file; this must not pass unseen.
-        Err(error @ HookError::NotRestored { .. }) => Err(error),
+        Err(error @ (HookError::NotRestored { .. } | HookError::SharedPosition(_))) => Err(error),
         // With alerts never on there is nothing of Kivori's in a file it cannot read.
         Err(_) if !alerts_enabled => Ok(()),
         Err(HookError::SettingsUnreadable | HookError::SettingsLinkBroken) if keep_lines => Ok(()),
@@ -1293,6 +1293,13 @@ mod tests {
         }
         assert_eq!(may_forget(Ok(()), true, false), Ok(()));
         assert_eq!(may_forget(Err(HookError::Failed), false, false), Ok(()));
+        let blocked = HookError::SharedPosition(PathBuf::from("hooks.json"));
+        for alerts in [false, true] {
+            assert_eq!(
+                may_forget(Err(blocked.clone()), alerts, true),
+                Err(blocked.clone())
+            );
+        }
         let unreadable = || Err(HookError::SettingsUnreadable);
         assert_eq!(may_forget(unreadable(), true, true), Ok(()));
         assert_eq!(may_forget(unreadable(), true, false), unreadable());
@@ -2064,6 +2071,30 @@ mod tests {
             let account = snapshot.accounts.iter().find(|a| a.id == id).unwrap();
             account.hook_trust
         }
+    }
+
+    #[test]
+    fn codex_keeps_alerts_and_the_account_when_removal_would_move_another_hook() {
+        let setup = setup();
+        let id = setup.codex("work", false);
+        setup.turn_on(&id);
+        let file = setup.root.path().join("work").join("hooks.json");
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        document["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"type": "command", "command": "echo theirs"}));
+        let before = document.to_string();
+        std::fs::write(&file, &before).unwrap();
+        let refused = setup.service.remove_hooks(&id).unwrap_err();
+        assert!(refused.starts_with("settingsSharedPosition:"));
+        for keep_lines in [false, true] {
+            assert_eq!(setup.service.remove(&id, keep_lines).unwrap_err(), refused);
+        }
+        assert!(setup.dto(&id).alerts_enabled);
+        assert_eq!(setup.trust_of(&id), Some(HookTrust::Trusted));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     }
 
     #[test]

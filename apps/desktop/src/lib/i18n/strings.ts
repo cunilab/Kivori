@@ -235,9 +235,10 @@ export const strings = {
       settingsChanged: 'The settings file changed since you looked. Check the lines and try again.',
       settingsUnreadable: 'The settings file could not be read, so Kivori left it alone.',
       settingsSharedMatcher:
-        'Another hook shares a group with a Kivori line in {file}. Kivori changed nothing. Turn alerts off and on again, or move the other hook to its own group.',
+        'Another hook shares a group with a Kivori line in {file}. Kivori changed nothing. Move the other hook to its own group, then try again.',
       settingsSharedPosition:
-        'Updating {file} would move another hook. Kivori changed nothing. Turn alerts off and on again, or move the other hook to its own group.',
+        'Changing the lines in {file} would move another hook. Kivori changed nothing. Move the other hook to its own group, then try again.',
+      alertsStillOn: 'Alerts are still on.',
       settingsLinkBroken:
         'The settings file is a link to a file that does not exist, so Kivori left it alone. Restore that file or remove the link.',
       settingsNotRestored:
