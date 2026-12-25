@@ -270,10 +270,11 @@ connection, leaves the last numbers with their time.
 
 **Alerts.** For the accounts it found, the page asks once: **Tell me when an agent needs me or
 finishes**. Alerts stay off until you choose **Turn on alerts** and confirm in the window that
-opens. The window says in two sentences what happens, and **Show details** there lists the exact
-files, copies and lines. Nothing is written before you confirm. If one file fails, the page names it
-and the others stay on. Each account also has its own **Alerts** switch, which opens the same window.
-Afterwards each account says **Alerts are on**, or what is missing.
+opens. **Show details** names the settings file, the Kivori lines that would be written and where
+its copy would go. If the file already has the lines, the window says so. Nothing is written before
+you confirm. If one file fails, the page names it and continues with the other accounts. Each account
+also has its own **Alerts** switch. The page shows whether alerts are on, whether a check or update
+is needed, or whether the installed tool is too old. The last event only shows that one hook ran.
 
 Kivori saves a copy of each file before it changes it. Your other hooks and your status line stay.
 The lines only report that work started, finished or needs you: they cannot approve, deny or block
@@ -285,23 +286,26 @@ settings file and cannot put the old one back, it shows where the copy is; copy 
 settings file if they are gone.
 
 **What Kivori changes in Codex.** Codex runs a hook only once it is trusted, so Kivori has Codex
-trust its lines for you. It asks the installed `codex app-server` which hooks it sees, marks only
-the lines Kivori wrote for that account as trusted, and asks again to see that it holds. Codex
-records this in its own `config.toml`; Kivori never opens or edits that file.
+trust its lines for you. It asks the installed `codex app-server` which hooks it sees and verifies
+that the settings file and hook groups still match the ones you approved. It asks Codex to trust
+only its own enabled lines and checks the result. Codex records this in its own `config.toml`.
 
-- Your other Codex hooks keep their state, untrusted ones included.
-- A Kivori line you switched off in Codex stays off, and the account says that some alerts will not
-  arrive.
-- If Codex cannot do it (an old version, an error, a rule that forbids it), the lines stay and the
-  account shows the step to do yourself: open Codex, type `/hooks` and trust the Kivori entries.
+- Codex keeps the trust and off settings for existing hooks during an update. A Kivori line you
+  switched off in Codex stays off, and the account says that some alerts will not arrive.
+- If Codex cannot confirm trust, the account shows how to check it. Open Codex, type `/hooks` and
+  trust the Kivori entries you want to run.
 - While **Read usage** is on, each reading also checks that Codex still trusts the lines. With it
   off, Kivori checks only when you turn alerts on or update the lines, and after a restart it says
-  that it has not checked.
+  that it has not checked. If checking trust takes too long, Kivori shows the usage numbers and
+  leaves trust unknown.
 - After you turn alerts off, Codex still keeps its note that it trusted the lines. Without the lines
   the note does nothing.
-- Codex remembers a hook by its place among the hooks of one event. Updated lines keep their place.
-  If you added your own hooks after Kivori's, turning alerts off moves yours up, and Codex may ask
-  you to trust them again.
+- Codex remembers each hook's position. Kivori updates its lines in place. If a hook shares a group
+  with a Kivori line and the group has a different matcher, Kivori leaves the file alone. Turn alerts
+  off and on again, or move your hook to its own group.
+- Turning alerts off can leave an empty group so later groups keep their positions. A later install
+  can reuse it. If your hook follows Kivori's inside the same group, it moves up when Kivori's is
+  removed and Codex may ask to trust it again.
 
 - Alerts need Claude Code 2.1.78 or newer. With an older one the page says so, failed turns are not
   reported, and it may warn about lines it does not know.
