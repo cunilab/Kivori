@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use super::model::{HookState, Provider};
 use super::providers::{tool, HookSpec, Version};
 
-/// The forwarder's subcommand. Its presence is also how Kivori recognises its own lines.
+/// The forwarder's subcommand.
 pub const SUBCOMMAND: &str = "kivori-agent-hook";
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const BOM: &[u8] = b"\xef\xbb\xbf";
@@ -176,16 +176,113 @@ fn group(target: &Target, spec: &HookSpec) -> Value {
     Value::Object(group)
 }
 
-fn is_ours(handler: &Value) -> bool {
-    let marked = |value: &Value| value.as_str().is_some_and(|text| text.contains(SUBCOMMAND));
-    marked(&handler["command"])
-        || handler["args"]
-            .as_array()
-            .is_some_and(|args| args.iter().any(marked))
+/// Reads exactly one literal in the quoting form used by `guard` and `handler`.
+fn unquote(text: &str) -> Option<(String, &str)> {
+    let mut rest = text.strip_prefix('\'')?;
+    let mut value = String::new();
+    loop {
+        let at = rest.find(|c| {
+            c == '\''
+                || (cfg!(windows) && matches!(c, '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}'))
+        })?;
+        value.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if cfg!(windows) {
+            let quote = rest.chars().next()?;
+            rest = &rest[quote.len_utf8()..];
+            if let Some(after) = rest.strip_prefix(quote) {
+                value.push(quote);
+                rest = after;
+            } else {
+                return (quote == '\'').then_some((value, rest));
+            }
+        } else if let Some(after) = rest.strip_prefix("'\\''") {
+            value.push('\'');
+            rest = after;
+        } else {
+            return Some((value, &rest[1..]));
+        }
+    }
+}
+
+fn own_guard(text: &str, provider: Provider) -> Option<()> {
+    let (prefix, middle, suffix) = if cfg!(windows) {
+        (
+            "if (Test-Path -LiteralPath ",
+            " -PathType Leaf) { & ",
+            " | Out-Null }; exit 0",
+        )
+    } else {
+        ("if [ -x ", " ]; then ", " >/dev/null 2>&1; fi; exit 0")
+    };
+    let (program, rest) = unquote(text.strip_prefix(prefix)?)?;
+    let (invoked, rest) = unquote(rest.strip_prefix(middle)?)?;
+    let rest = rest
+        .strip_prefix(' ')?
+        .strip_prefix(SUBCOMMAND)?
+        .strip_prefix(' ')?;
+    let rest = rest.strip_prefix(provider.token())?.strip_prefix(' ')?;
+    let (account, endpoint) = rest.split_once(' ')?;
+    let (endpoint, rest) = unquote(endpoint)?;
+    (!program.is_empty()
+        && program == invoked
+        && super::store::valid_id(account)
+        && !endpoint.is_empty()
+        && rest == suffix)
+        .then_some(())
+}
+
+fn is_ours(handler: &Value, provider: Provider) -> bool {
+    let Some(fields) = handler.as_object() else {
+        return false;
+    };
+    if handler["type"] != "command"
+        || !handler["timeout"].is_u64()
+        || fields.get("async").is_some_and(|value| !value.is_boolean())
+        || fields.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "type" | "command" | "timeout" | "async" | "args"
+            )
+        })
+    {
+        return false;
+    }
+    let Some(command) = handler["command"].as_str() else {
+        return false;
+    };
+    let decoded;
+    let guard = match provider {
+        Provider::Claude => {
+            let Some(args) = handler["args"].as_array() else {
+                return false;
+            };
+            match (cfg!(windows), command, args.as_slice()) {
+                (true, "powershell.exe", [profile, interactive, option, guard])
+                    if profile == "-NoProfile"
+                        && interactive == "-NonInteractive"
+                        && option == "-Command" =>
+                {
+                    guard.as_str()
+                }
+                (false, "/bin/sh", [option, guard]) if option == "-c" => guard.as_str(),
+                _ => None,
+            }
+        }
+        Provider::Codex if fields.contains_key("args") => None,
+        Provider::Codex if cfg!(windows) => Some(command),
+        Provider::Codex => {
+            decoded = command.strip_prefix("/bin/sh -c ").and_then(unquote);
+            decoded
+                .as_ref()
+                .and_then(|(value, rest)| rest.is_empty().then_some(value.as_str()))
+        }
+    };
+    guard.and_then(|line| own_guard(line, provider)).is_some()
 }
 
 /// Every one of Kivori's handlers in the document, as `(event, group holding just it)`.
-fn installed(document: &Value) -> Vec<(String, Value)> {
+fn installed(document: &Value, provider: Provider) -> Vec<(String, Value)> {
     let mut found = Vec::new();
     let Some(hooks) = document["hooks"].as_object() else {
         return found;
@@ -193,7 +290,7 @@ fn installed(document: &Value) -> Vec<(String, Value)> {
     for (event, groups) in hooks {
         for group in groups.as_array().into_iter().flatten() {
             for handler in group["hooks"].as_array().into_iter().flatten() {
-                if is_ours(handler) {
+                if is_ours(handler, provider) {
                     let mut single = group.clone();
                     single["hooks"] = json!([handler]);
                     found.push((event.clone(), single));
@@ -205,7 +302,7 @@ fn installed(document: &Value) -> Vec<(String, Value)> {
 }
 
 /// Takes Kivori's handlers out, with any group or event that held nothing else.
-fn strip(document: &mut Value) {
+fn strip(document: &mut Value, provider: Provider) {
     let Some(root) = document.as_object_mut() else {
         return;
     };
@@ -224,7 +321,7 @@ fn strip(document: &mut Value) {
                 return true;
             };
             let before = handlers.len();
-            handlers.retain(|handler| !is_ours(handler));
+            handlers.retain(|handler| !is_ours(handler, provider));
             let changed = handlers.len() != before;
             touched |= changed;
             !(changed && handlers.is_empty())
@@ -243,11 +340,11 @@ fn strip(document: &mut Value) {
 }
 
 /// Where Kivori's own group stands among each event's groups.
-fn places(document: &Value) -> HashMap<String, usize> {
+fn places(document: &Value, provider: Provider) -> HashMap<String, usize> {
     let ours = |group: &Value| {
-        group["hooks"]
-            .as_array()
-            .is_some_and(|handlers| !handlers.is_empty() && handlers.iter().all(is_ours))
+        group["hooks"].as_array().is_some_and(|handlers| {
+            !handlers.is_empty() && handlers.iter().all(|h| is_ours(h, provider))
+        })
     };
     document["hooks"]
         .as_object()
@@ -263,8 +360,8 @@ fn places(document: &Value) -> HashMap<String, usize> {
 /// Puts the current lines in the place of Kivori's earlier ones. A tool may remember a line by its
 /// place among an event's lines, so no other line moves.
 fn renew(document: &mut Value, target: &Target) -> Result<(), HookError> {
-    let places = places(document);
-    strip(document);
+    let places = places(document, target.provider);
+    strip(document, target.provider);
     add(document, target, &places)
 }
 
@@ -398,7 +495,7 @@ pub fn state(target: &Target) -> HookState {
     let Ok(loaded) = load(&target.file) else {
         return HookState::Unreadable;
     };
-    let mut found = installed(&loaded.document);
+    let mut found = installed(&loaded.document, target.provider);
     if found.is_empty() {
         return HookState::NotInstalled;
     }
@@ -468,11 +565,11 @@ pub fn install(target: &Target, seen: &str) -> Result<(), HookError> {
 /// Removes Kivori's lines and nothing else.
 pub fn remove(target: &Target) -> Result<(), HookError> {
     let loaded = load(&target.file)?;
-    if installed(&loaded.document).is_empty() {
+    if installed(&loaded.document, target.provider).is_empty() {
         return Ok(());
     }
     let mut next = loaded.document.clone();
-    strip(&mut next);
+    strip(&mut next, target.provider);
     write(&target.file, &loaded, &next)
 }
 
@@ -757,6 +854,49 @@ mod tests {
     }
 
     #[test]
+    fn only_complete_kivori_commands_are_updated_and_removed() {
+        for &provider in Provider::ALL {
+            let dir = tempfile::tempdir().unwrap();
+            let target = target(dir.path(), provider);
+            let mut moved = target.clone();
+            moved.program = dir.path().join("old 'program’");
+            moved.endpoint = dir.path().join("old 'endpoint’");
+            moved.account_id = "fedcba9876543210".into();
+            let stop = tool(provider)
+                .hooks()
+                .iter()
+                .find(|s| s.event == "Stop")
+                .unwrap();
+            let mut extended = handler(&moved, stop);
+            if let Some(args) = extended["args"].as_array_mut() {
+                let guard = args.last_mut().unwrap();
+                *guard = format!("{}; echo extra", guard.as_str().unwrap()).into();
+            } else {
+                extended["command"] =
+                    format!("{}; echo extra", extended["command"].as_str().unwrap()).into();
+            }
+            let foreign = json!({"hooks": [
+                {"type": "command", "command": "echo kivori-agent-hook"},
+                {"type": "command", "command": "foreign-script", "args": [SUBCOMMAND]},
+                extended
+            ]});
+            let original = json!({"hooks": {"Stop": [foreign.clone()]}});
+            fs::write(&target.file, original.to_string()).unwrap();
+            assert_eq!(state(&target), HookState::NotInstalled);
+            let old = json!({"hooks": {"Stop": [foreign, group(&moved, stop)]}});
+            fs::write(&target.file, old.to_string()).unwrap();
+            assert_eq!(state(&target), HookState::Outdated);
+            add_lines(&target);
+            assert_eq!(
+                read(&target.file)["hooks"]["Stop"],
+                json!([foreign, group(&target, stop)])
+            );
+            remove(&target).unwrap();
+            assert_eq!(read(&target.file), original);
+        }
+    }
+
+    #[test]
     fn a_missing_file_is_created_and_emptied_again() {
         let dir = tempfile::tempdir().unwrap();
         let target = target(dir.path(), Provider::Codex);
@@ -774,12 +914,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut target = target(dir.path(), Provider::Claude);
         add_lines(&target);
-        let count = installed(&read(&target.file)).len();
+        let count = installed(&read(&target.file), target.provider).len();
         target.program = dir.path().join("moved").join("kivori-desktop.exe");
         assert_eq!(state(&target), HookState::Outdated);
         add_lines(&target);
         assert_eq!(state(&target), HookState::Installed);
-        assert_eq!(installed(&read(&target.file)).len(), count);
+        assert_eq!(installed(&read(&target.file), target.provider).len(), count);
         // A line the person deleted is put back.
         let mut document = read(&target.file);
         document["hooks"]
@@ -789,7 +929,7 @@ mod tests {
         fs::write(&target.file, document.to_string()).unwrap();
         assert_eq!(state(&target), HookState::Outdated);
         add_lines(&target);
-        assert_eq!(installed(&read(&target.file)).len(), count);
+        assert_eq!(installed(&read(&target.file), target.provider).len(), count);
     }
 
     /// A tool may remember a line by its place among an event's lines, Codex among them.
