@@ -480,18 +480,61 @@ fn add(
     Ok(())
 }
 
-/// Each line [`install`] writes for this account, as its event and command.
-#[must_use]
-pub fn commands(target: &Target) -> Vec<(&'static str, String)> {
-    tool(target.provider)
+#[derive(Debug, PartialEq, Eq)]
+pub struct Approval {
+    pub path: PathBuf,
+    pub lines: Vec<ApprovedLine>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ApprovedLine {
+    pub event: &'static str,
+    pub group_index: usize,
+    pub handler_index: usize,
+    pub command: String,
+    pub matcher: Option<&'static str>,
+    pub timeout_s: u32,
+    pub background: bool,
+}
+
+fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval> {
+    if target.provider != Provider::Codex || state_in(document, target) != HookState::Installed {
+        return None;
+    }
+    let lines = tool(target.provider)
         .hooks()
         .iter()
-        .filter(|spec| target.knows(spec))
-        .filter_map(|spec| {
-            let command = handler(target, spec)["command"].as_str()?.to_string();
-            Some((spec.event, command))
+        .map(|spec| {
+            let expected = handler(target, spec);
+            let (group_index, handler_index) = document["hooks"][spec.event]
+                .as_array()?
+                .iter()
+                .enumerate()
+                .find_map(|(at, group)| {
+                    let index = group["hooks"]
+                        .as_array()?
+                        .iter()
+                        .position(|line| line == &expected)?;
+                    Some((at, index))
+                })?;
+            Some(ApprovedLine {
+                event: spec.event,
+                group_index,
+                handler_index,
+                command: expected["command"].as_str()?.to_string(),
+                matcher: spec.matcher,
+                timeout_s: spec.timeout_s,
+                background: spec.background,
+            })
         })
-        .collect()
+        .collect::<Option<Vec<_>>>()?;
+    Some(Approval { path, lines })
+}
+
+/// Reads the complete current Kivori lines and the positions Codex uses for trust.
+pub fn approval(target: &Target) -> Option<Approval> {
+    let loaded = load(&target.file).ok()?;
+    approved(&loaded.document, loaded.path, target)
 }
 
 struct Loaded {
@@ -557,7 +600,7 @@ fn load(file: &Path) -> Result<Loaded, HookError> {
 }
 
 /// Drops the `\\?\` prefix `canonicalize` adds on Windows, which only clutters what is shown.
-fn plain(path: PathBuf) -> PathBuf {
+pub(super) fn plain(path: PathBuf) -> PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
         _ => path,
@@ -581,7 +624,11 @@ pub fn state(target: &Target) -> HookState {
     let Ok(loaded) = load(&target.file) else {
         return HookState::Unreadable;
     };
-    let mut found = installed(&loaded.document, target.provider);
+    state_in(&loaded.document, target)
+}
+
+fn state_in(document: &Value, target: &Target) -> HookState {
+    let mut found = installed(document, target.provider);
     if found.is_empty() {
         return HookState::NotInstalled;
     }
@@ -635,17 +682,22 @@ pub fn preview(target: &Target) -> Result<Preview, HookError> {
 }
 
 /// Adds the lines the person saw. Doing it again changes nothing.
-pub fn install(target: &Target, seen: &str) -> Result<(), HookError> {
-    if state(target) == HookState::Installed {
-        return Ok(());
-    }
+pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookError> {
     let loaded = load(&target.file)?;
+    let installed = state_in(&loaded.document, target) == HookState::Installed;
+    if installed && target.provider != Provider::Codex {
+        return Ok(None);
+    }
     if fingerprint(&loaded, &lines(target)?) != seen {
         return Err(HookError::SettingsChanged);
     }
+    if installed {
+        return Ok(approved(&loaded.document, loaded.path, target));
+    }
     let mut next = loaded.document.clone();
     renew(&mut next, target, &loaded.path)?;
-    write(&target.file, &loaded, &next)
+    write(&target.file, &loaded, &next)?;
+    Ok(approved(&next, loaded.path, target))
 }
 
 /// Removes Kivori's lines and nothing else.
@@ -924,9 +976,15 @@ mod tests {
             let backup = shown.backup.unwrap();
             assert_eq!(fs::read_to_string(&backup).unwrap(), original);
 
-            // Again, with the old or a new preview: nothing changes, not even a backup.
+            // Codex needs a current preview even for already installed lines, so trust uses the
+            // file the person saw. Repeating a current preview changes nothing.
             let installed = fs::read(&target.file).unwrap();
-            install(&target, &shown.fingerprint).unwrap();
+            let repeated = install(&target, &shown.fingerprint);
+            if provider == Provider::Codex {
+                assert_eq!(repeated, Err(HookError::SettingsChanged));
+            } else {
+                repeated.unwrap();
+            }
             add_lines(&target);
             assert_eq!(fs::read(&target.file).unwrap(), installed);
             assert_eq!(backups(dir.path()).len(), 1);

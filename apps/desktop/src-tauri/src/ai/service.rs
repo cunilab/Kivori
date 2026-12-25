@@ -357,10 +357,10 @@ fn or_if_panicked<T>(failed: T, check: impl FnOnce() -> T) -> T {
 }
 
 /// An account's lines, as the tool is to know them.
-fn alerts_of(target: &Target) -> Alerts {
+fn alerts_of(target: Target, approved: hooks::Approval) -> Alerts {
     Alerts {
-        file: target.file.clone(),
-        lines: hooks::commands(target),
+        target,
+        approved,
         seen: Cell::default(),
     }
 }
@@ -1040,8 +1040,12 @@ impl AiService {
             .iter()
             .find_map(|id| state.store.get(id).filter(|a| a.alerts_enabled))?;
         let target = self.target(&state, account);
-        (hooks::state(&target) == HookState::Installed)
-            .then(|| (account.id.clone(), state.trust_turn, alerts_of(&target)))
+        let approved = hooks::approval(&target)?;
+        Some((
+            account.id.clone(),
+            state.trust_turn,
+            alerts_of(target, approved),
+        ))
     }
 
     fn finish_read(
@@ -1220,16 +1224,17 @@ impl AiService {
         let to_trust = {
             let mut state = lock(&self.shared.state);
             let target = self.account_target(&state, id)?;
-            hooks::install(&target, fingerprint).map_err(|error| error.report())?;
+            let approved = hooks::install(&target, fingerprint).map_err(|error| error.report())?;
             state
                 .store
                 .set_alerts(id, true)
                 .map_err(|error| error.code())?;
             state.forget_trust(id);
             let folder = state.store.get(id).and_then(|a| a.folder.clone());
-            tool(target.provider)
-                .needs_trust()
-                .then(|| (target.provider, folder, alerts_of(&target)))
+            if approved.is_none() && tool(target.provider).needs_trust() {
+                state.take_trust(id, HookTrust::Needed);
+            }
+            approved.map(|approved| (target.provider, folder, alerts_of(target, approved)))
         };
         if let Some((provider, folder, alerts)) = to_trust {
             // Never under the lock: the tool takes its time.
@@ -1360,7 +1365,13 @@ mod tests {
         let truster: Box<Truster> = Box::new(move |_, folder, alerts| {
             let folder = folder.map(Path::to_path_buf);
             let no = folder.as_ref().is_some_and(|f| lock(&refusing).contains(f));
-            lock(&trusting).push((folder, alerts.lines.clone()));
+            let lines = alerts
+                .approved
+                .lines
+                .iter()
+                .map(|line| (line.event, line.command.clone()))
+                .collect();
+            lock(&trusting).push((folder, lines));
             if no {
                 HookTrust::Needed
             } else {

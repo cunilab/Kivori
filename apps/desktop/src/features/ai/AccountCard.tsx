@@ -133,7 +133,7 @@ function Alerts({
         : hooks === 'unreadable'
           ? t.hooks.unreadable
           : t.hooks.missing;
-  const untrusted = alertsEnabled && hooks === 'installed' && hookTrust === 'needed';
+  const untrusted = alertsEnabled && provider === 'codex' && hookTrust === 'needed';
   const heard =
     lastEventAt === null
       ? t.hooks.noEvent

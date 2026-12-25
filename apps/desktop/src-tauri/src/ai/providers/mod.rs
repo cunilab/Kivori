@@ -77,10 +77,8 @@ pub struct BackgroundTask {
 /// Kivori's own alert lines in one account's settings, for a tool that runs a line only once it is
 /// trusted.
 pub struct Alerts {
-    /// The file they are in.
-    pub file: PathBuf,
-    /// Each line as Kivori writes it: its event and its command.
-    pub lines: Vec<(&'static str, String)>,
+    pub target: super::hooks::Target,
+    pub approved: super::hooks::Approval,
     /// What a usage read saw of them. Stays empty when it could not tell.
     pub seen: Cell<Option<HookTrust>>,
 }
@@ -271,6 +269,10 @@ mod tests {
                  $n = 0\n\
                  while ($null -ne ($line = [Console]::In.ReadLine())) {\n\
                  [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'sent.jsonl'), \"$line`n\")\n\
+                 $replacement = Join-Path $PSScriptRoot 'replace-hooks.json'\n\
+                 if ($line.Contains('\"hooks/list\"') -and (Test-Path -LiteralPath $replacement)) {\n\
+                     Copy-Item -LiteralPath $replacement -Destination (Join-Path $PSScriptRoot 'hooks.json') -Force\n\
+                 }\n\
                  if ($line.Contains('\"id\":')) { [Console]::Out.WriteLine($replies[$n]); $n++ }\n\
                  }\n",
             )
@@ -281,19 +283,29 @@ mod tests {
             "@echo off\npowershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
              -File \"%~dp0server.ps1\"\n",
             "n=0\nwhile IFS= read -r line; do\nprintf '%s\\n' \"$line\" >> sent.jsonl\n\
+             case $line in *'\"hooks/list\"'*) if [ -f replace-hooks.json ]; then cp replace-hooks.json hooks.json; fi;; esac\n\
              case $line in *'\"id\":'*) n=$((n+1)); sed -n \"${n}p\" replies.jsonl;; esac\ndone\n",
         )
     }
 
-    const LINE: &str = "run kivori-agent-hook codex 0123456789abcdef";
-
-    /// Two lines in a hooks file in `dir`.
+    /// The generated lines in a temporary hooks file.
     fn alerts(dir: &Path) -> Alerts {
-        let file = dir.join("hooks.json");
-        std::fs::write(&file, "{}").unwrap();
+        use crate::ai::hooks;
+        let target = hooks::Target {
+            provider: Provider::Codex,
+            account_id: "0123456789abcdef".into(),
+            file: dir.join("hooks.json"),
+            program: dir.join("kivori"),
+            endpoint: dir.join("endpoint.json"),
+            version: None,
+        };
+        let preview = hooks::preview(&target).unwrap();
+        let approved = hooks::install(&target, &preview.fingerprint)
+            .unwrap()
+            .unwrap();
         Alerts {
-            file,
-            lines: vec![("Stop", LINE.into()), ("SessionEnd", LINE.into())],
+            target,
+            approved,
             seen: Cell::default(),
         }
     }
@@ -315,12 +327,31 @@ mod tests {
         json!({"id": id, "result": {"data": [{"hooks": hooks}]}}).to_string()
     }
 
-    /// Kivori's two lines, both with this status.
-    fn both(file: &Path, status: &str) -> Vec<Value> {
-        vec![
-            listed(file, "stop", "stop", LINE, status, true),
-            listed(file, "end", "sessionEnd", LINE, status, true),
-        ]
+    fn listed_lines(alerts: &Alerts, status: &str) -> Vec<Value> {
+        let file = &alerts.approved.path;
+        alerts
+            .approved
+            .lines
+            .iter()
+            .zip([
+                "user_prompt_submit",
+                "permission_request",
+                "post_tool_use",
+                "post_model_request",
+                "stop",
+                "interrupt",
+                "session_end",
+            ])
+            .map(|(line, label)| {
+                let key = format!("{}:{label}:0:0", file.display());
+                let mut hook = listed(file, &key, line.event, &line.command, status, true);
+                hook["handlerType"] = json!("command");
+                hook["async"] = json!(line.background);
+                hook["matcher"] = Value::Null;
+                hook["timeoutSec"] = json!(line.timeout_s);
+                hook
+            })
+            .collect()
     }
 
     const GREETING: &str = r#"{"id":1,"result":{}}"#;
@@ -350,12 +381,13 @@ mod tests {
         tool(Provider::Codex).trust_hooks(&context(&program, dir, Some(alerts)))
     }
 
-    fn trusted_hashes(keys: &[&str]) -> Value {
-        let value: serde_json::Map<String, Value> = keys
+    fn trusted_hashes(hooks: &[Value]) -> Value {
+        let value: serde_json::Map<String, Value> = hooks
             .iter()
-            .map(|key| {
-                let state = json!({"trusted_hash": format!("sha256:{key}")});
-                (key.to_string(), state)
+            .filter(|hook| hook["enabled"] == true && hook["trustStatus"] == "untrusted")
+            .map(|hook| {
+                let state = json!({"trusted_hash": hook["currentHash"]});
+                (hook["key"].as_str().unwrap().to_string(), state)
             })
             .collect();
         json!({
@@ -373,16 +405,23 @@ mod tests {
         let elsewhere = root.join("other.json");
         std::fs::write(&elsewhere, "{}").unwrap();
         let hooks = |status: &str| {
-            let mut hooks = both(&alerts.file, status);
+            let mut hooks = listed_lines(&alerts, status);
             hooks.push(listed(
-                &alerts.file,
+                &alerts.target.file,
                 "theirs",
                 "stop",
                 "echo theirs",
                 "untrusted",
                 true,
             ));
-            hooks.push(listed(&elsewhere, "away", "stop", LINE, "untrusted", true));
+            hooks.push(listed(
+                &elsewhere,
+                "away",
+                "stop",
+                &alerts.approved.lines[0].command,
+                "untrusted",
+                true,
+            ));
             hooks
         };
         let replies = [
@@ -391,7 +430,10 @@ mod tests {
             list(12, &hooks("trusted")),
         ];
         assert_eq!(trust(root, &alerts, &replies), HookTrust::Trusted);
-        assert_eq!(written(root), Some(trusted_hashes(&["stop", "end"])));
+        assert_eq!(
+            written(root),
+            Some(trusted_hashes(&listed_lines(&alerts, "untrusted")))
+        );
         assert_eq!(sent(root)[2]["params"], json!({"cwds": [root]}));
     }
 
@@ -401,10 +443,11 @@ mod tests {
         let root = dir.path();
         let alerts = alerts(root);
         let hooks = |end: &str| {
-            [
-                listed(&alerts.file, "stop", "stop", LINE, "modified", false),
-                listed(&alerts.file, "end", "sessionEnd", LINE, end, true),
-            ]
+            let mut hooks = listed_lines(&alerts, "trusted");
+            hooks[4]["trustStatus"] = json!("modified");
+            hooks[4]["enabled"] = json!(false);
+            hooks[6]["trustStatus"] = json!(end);
+            hooks
         };
         let replies = [
             list(10, &hooks("modified")),
@@ -412,7 +455,7 @@ mod tests {
             list(12, &hooks("trusted")),
         ];
         assert_eq!(trust(root, &alerts, &replies), HookTrust::Off);
-        assert_eq!(written(root), Some(trusted_hashes(&["end"])));
+        assert_eq!(written(root), Some(trusted_hashes(&hooks("untrusted"))));
     }
 
     #[test]
@@ -420,10 +463,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let alerts = alerts(root);
-        let hooks = [
-            listed(&alerts.file, "stop", "stop", LINE, "trusted", true),
-            listed(&alerts.file, "end", "sessionEnd", LINE, "managed", true),
-        ];
+        let mut hooks = listed_lines(&alerts, "trusted");
+        hooks[6]["trustStatus"] = json!("managed");
         assert_eq!(
             trust(root, &alerts, &[list(10, &hooks)]),
             HookTrust::Trusted
@@ -446,7 +487,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path();
             let alerts = alerts(root);
-            let mut hooks = both(&alerts.file, "untrusted");
+            let mut hooks = listed_lines(&alerts, "untrusted");
             let replies = match case {
                 "an old version" => {
                     for hook in &mut hooks {
@@ -460,10 +501,10 @@ mod tests {
                 "a line missing" => vec![list(10, &hooks[..1])],
                 "a line twice" => {
                     hooks.push(listed(
-                        &alerts.file,
+                        &alerts.target.file,
                         "copy",
                         "stop",
-                        LINE,
+                        &alerts.approved.lines[0].command,
                         "untrusted",
                         true,
                     ));
@@ -471,10 +512,10 @@ mod tests {
                 }
                 "a line under another event" => {
                     let moved = listed(
-                        &alerts.file,
+                        &alerts.target.file,
                         "moved",
                         "postToolUse",
-                        LINE,
+                        &alerts.approved.lines[0].command,
                         "untrusted",
                         true,
                     );
@@ -489,6 +530,46 @@ mod tests {
     }
 
     #[test]
+    fn codex_does_not_trust_hooks_changed_while_it_lists_them() {
+        for field in [
+            "timeout",
+            "async",
+            "matcher",
+            "listed timeout",
+            "listed index",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let alerts = alerts(root);
+            let mut replies = listed_lines(&alerts, "untrusted");
+            if field == "listed timeout" {
+                replies[4]["timeoutSec"] = json!(20);
+            } else if field == "listed index" {
+                replies[4]["key"] = json!(format!("{}:stop:1:0", alerts.approved.path.display()));
+            } else {
+                let mut changed: Value =
+                    serde_json::from_slice(&std::fs::read(&alerts.target.file).unwrap()).unwrap();
+                let group = &mut changed["hooks"]["Stop"][0];
+                match field {
+                    "timeout" => group["hooks"][0]["timeout"] = json!(20),
+                    "async" => group["hooks"][0]["async"] = json!(false),
+                    _ => group["matcher"] = json!("changed"),
+                }
+                std::fs::write(root.join("replace-hooks.json"), changed.to_string()).unwrap();
+            }
+            assert_eq!(
+                trust(
+                    root,
+                    &alerts,
+                    &[list(10, &replies), WRITTEN.to_string(), list(12, &replies)]
+                ),
+                HookTrust::Needed
+            );
+            assert_eq!(written(root), None, "{field}");
+        }
+    }
+
+    #[test]
     fn a_codex_usage_read_also_sees_how_the_lines_stand() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -499,11 +580,11 @@ mod tests {
         let lines = alerts(root);
         for (stand, seen) in [
             (
-                list(10, &both(&lines.file, "modified")),
+                list(10, &listed_lines(&lines, "modified")),
                 Some(HookTrust::Needed),
             ),
             (
-                list(10, &both(&lines.file, "trusted")),
+                list(10, &listed_lines(&lines, "trusted")),
                 Some(HookTrust::Trusted),
             ),
             (r#"{"id":10,"error":{"message":"no"}}"#.to_string(), None),

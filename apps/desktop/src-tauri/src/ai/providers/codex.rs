@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::{percent, Alerts, HookInput, HookSpec, ReadContext, Tool};
+use crate::ai::hooks::{self, ApprovedLine};
 use crate::ai::model::{HookTrust, UsageProblem, UsageWindow, WindowKind};
 use crate::ai::process::Run;
 use crate::ai::sessions::AgentEvent;
@@ -172,9 +173,9 @@ impl Listed {
 /// Kivori's own entries in Codex's list: those with a command it wrote, from this account's own
 /// file. `None` unless they are exactly the lines written, each once and under its event.
 fn own_lines(listed: &Value, alerts: &Alerts) -> Option<Vec<Listed>> {
-    let file = std::fs::canonicalize(&alerts.file).ok()?;
+    let file = &alerts.approved.path;
     let mut keys = std::collections::HashSet::new();
-    let mut found: Vec<(&str, &str, Listed)> = Vec::new();
+    let mut found: Vec<(&str, Listed)> = Vec::new();
     for folder in listed["data"].as_array()? {
         for hook in folder["hooks"].as_array()? {
             let (Some(command), Some(source)) =
@@ -182,12 +183,28 @@ fn own_lines(listed: &Value, alerts: &Alerts) -> Option<Vec<Listed>> {
             else {
                 continue;
             };
-            if !alerts.lines.iter().any(|(_, ours)| ours == command)
-                || std::fs::canonicalize(source).ok().as_ref() != Some(&file)
+            if !alerts
+                .approved
+                .lines
+                .iter()
+                .any(|line| line.command == command)
+                || std::fs::canonicalize(source)
+                    .ok()
+                    .map(hooks::plain)
+                    .as_ref()
+                    != Some(file)
             {
                 continue;
             }
             let key = hook["key"].as_str()?;
+            let event = hook["eventName"].as_str()?;
+            let expected =
+                alerts.approved.lines.iter().find(|line| {
+                    line.event.eq_ignore_ascii_case(event) && line.command == command
+                })?;
+            if !matches_listed(hook, key, file, expected) {
+                return None;
+            }
             // The same entry is listed again for each folder asked about.
             if !keys.insert(key.to_string()) {
                 continue;
@@ -198,17 +215,50 @@ fn own_lines(listed: &Value, alerts: &Alerts) -> Option<Vec<Listed>> {
                 status: hook["trustStatus"].as_str().map(str::to_string),
                 enabled: hook["enabled"].as_bool()?,
             };
-            found.push((hook["eventName"].as_str()?, command, entry));
+            found.push((event, entry));
         }
     }
-    let exact = found.len() == alerts.lines.len()
-        && alerts.lines.iter().all(|(event, ours)| {
-            let same = |listed: &&(&str, &str, Listed)| {
-                listed.0.eq_ignore_ascii_case(event) && listed.1 == ours
-            };
-            found.iter().filter(same).count() == 1
+    let exact = found.len() == alerts.approved.lines.len()
+        && alerts.approved.lines.iter().all(|expected| {
+            found
+                .iter()
+                .filter(|(event, _)| expected.event.eq_ignore_ascii_case(event))
+                .count()
+                == 1
         });
-    exact.then(|| found.into_iter().map(|(_, _, entry)| entry).collect())
+    exact.then(|| found.into_iter().map(|(_, entry)| entry).collect())
+}
+
+fn matches_listed(hook: &Value, key: &str, file: &Path, expected: &ApprovedLine) -> bool {
+    let label = match expected.event {
+        "UserPromptSubmit" => "user_prompt_submit",
+        "PermissionRequest" => "permission_request",
+        "PostToolUse" => "post_tool_use",
+        "PostModelRequest" => "post_model_request",
+        "Stop" => "stop",
+        "Interrupt" => "interrupt",
+        "SessionEnd" => "session_end",
+        _ => return false,
+    };
+    let suffix = format!(
+        ":{label}:{}:{}",
+        expected.group_index, expected.handler_index
+    );
+    let source = key
+        .strip_suffix(&suffix)
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .map(hooks::plain);
+    source.as_deref() == Some(file)
+        && [
+            ("handlerType", json!("command")),
+            ("async", json!(expected.background)),
+            ("matcher", json!(expected.matcher)),
+            ("timeoutSec", json!(expected.timeout_s)),
+            ("statusMessage", Value::Null),
+            ("additionalContextLimit", Value::Null),
+        ]
+        .into_iter()
+        .all(|(field, value)| hook.get(field).is_none_or(|listed| *listed == value))
 }
 
 fn list_hooks(run: &mut Run, id: u64, folder: &Path) -> Option<Value> {
@@ -220,9 +270,15 @@ fn list_hooks(run: &mut Run, id: u64, folder: &Path) -> Option<Value> {
 /// How Kivori's lines stand, after trusting those that wait for it when `trust` is set. A line the
 /// person switched off is left as it is. `None`: Codex gave no list.
 fn check_lines(run: &mut Run, folder: &Path, alerts: &Alerts, trust: bool) -> Option<HookTrust> {
+    if trust && hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved) {
+        return Some(HookTrust::Needed);
+    }
     let Some(mut lines) = own_lines(&list_hooks(run, LIST, folder)?, alerts) else {
         return Some(HookTrust::Needed);
     };
+    if hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved) {
+        return Some(HookTrust::Needed);
+    }
     // A version that gives no hash or status cannot be told to trust a line.
     if lines.iter().any(|l| l.hash.is_none() || l.status.is_none()) {
         return Some(HookTrust::Needed);
@@ -240,6 +296,9 @@ fn check_lines(run: &mut Run, folder: &Path, alerts: &Alerts, trust: bool) -> Op
         match own_lines(&list_hooks(run, LIST_AGAIN, folder)?, alerts) {
             Some(after) => lines = after,
             None => return Some(HookTrust::Needed),
+        }
+        if hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved) {
+            return Some(HookTrust::Needed);
         }
     }
     Some(if lines.iter().any(Listed::waits) {
