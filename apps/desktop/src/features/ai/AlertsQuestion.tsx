@@ -13,20 +13,15 @@ import {
 import { Button } from '@kivori/ui/components/button';
 import { Card, CardContent } from '@kivori/ui/components/card';
 import { format, strings } from '@/lib/i18n/strings';
-import { installAiHooks, previewAiHooks, updateAiAccount } from '@/lib/ipc';
+import { installAiHooks, previewAiHooks } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
 import { AlertDetails, AlertLines } from './AlertDetails';
 import { errorText, lostFile, namesSettingsFile, needsRecovery } from './errors';
 
 const t = strings.ai;
 
-/**
- * What the one yes does for one account: `lines` is `null` when its file already has them and there
- * is nothing left to do but turn alerts on. Codex is asked to trust them even then.
- */
 type Step =
-  | { account: AiAccountDto; lines: AiHookPreviewDto | null }
-  | { account: AiAccountDto; problem: string };
+  { account: AiAccountDto; preview: AiHookPreviewDto } | { account: AiAccountDto; problem: string };
 
 const problemOf = (account: AiAccountDto, error: unknown): string => {
   if (namesSettingsFile(error)) return errorText(error);
@@ -37,24 +32,11 @@ const problemOf = (account: AiAccountDto, error: unknown): string => {
 };
 
 async function look(account: AiAccountDto): Promise<Step> {
-  if (account.hooks === 'installed' && account.provider !== 'codex') {
-    return { account, lines: null };
-  }
   try {
-    return { account, lines: await previewAiHooks(account.id) };
+    return { account, preview: await previewAiHooks(account.id) };
   } catch (error) {
     return { account, problem: problemOf(account, error) };
   }
-}
-
-/** Turns alerts on for one account, adding the lines the person saw. */
-async function turnOn(account: AiAccountDto, lines: AiHookPreviewDto | null): Promise<void> {
-  if (lines) {
-    await installAiHooks(account.id, lines.fingerprint);
-    return;
-  }
-  const { id, name, usageEnabled } = account;
-  await updateAiAccount({ id, name, usageEnabled, alertsEnabled: true });
 }
 
 /** The one question about alerts for the accounts Kivori found. Nothing changes without the yes. */
@@ -82,7 +64,7 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
         continue;
       }
       try {
-        await turnOn(step.account, step.lines);
+        await installAiHooks(step.account.id, step.preview.fingerprint);
       } catch (error) {
         failed.push(problemOf(step.account, error));
       }
@@ -93,7 +75,7 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
 
   const names = accounts.map((account) => account.name).join(', ');
   const ready = steps?.some((step) => !('problem' in step)) ?? false;
-  const codex = steps?.some((step) => 'lines' in step && step.account.provider === 'codex');
+  const codex = steps?.some((step) => 'preview' in step && step.account.provider === 'codex');
   const titleOf = ({ provider, name }: AiAccountDto): string =>
     format(t.accountTitle, { tool: t.tool[provider], name });
 
@@ -150,19 +132,19 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
                   className="space-y-2"
                 >
                   <h3 className="font-medium">{titleOf(step.account)}</h3>
-                  {step.account.hooks === 'installed' ? (
+                  {step.preview.lines ? (
+                    <AlertLines
+                      preview={step.preview}
+                      label={`${t.lines.label}: ${titleOf(step.account)}`}
+                    />
+                  ) : (
                     <p className="wrap-anywhere text-muted-foreground">
                       {format(t.ask.installed, {
                         account: step.account.name,
-                        file: step.account.hookFile,
+                        file: step.preview.file,
                       })}
                     </p>
-                  ) : step.lines ? (
-                    <AlertLines
-                      preview={step.lines}
-                      label={`${t.lines.label}: ${titleOf(step.account)}`}
-                    />
-                  ) : null}
+                  )}
                 </section>
               ),
             )}

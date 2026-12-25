@@ -117,7 +117,7 @@ export const strings = {
     turnOn: {
       button: 'Turn on alerts',
       title: 'Turn on alerts?',
-      what: 'Kivori adds a few lines to your settings, so it hears when work finishes or needs you.',
+      what: 'Kivori uses a few lines in your settings to hear when work finishes or needs you.',
       codex: 'In Codex it also marks its own lines, and no others, as trusted.',
       safe: 'Everything already there stays.',
       details: 'Show details',
@@ -207,6 +207,7 @@ export const strings = {
       body: 'Kivori will add these lines to {file}. Everything already there stays.',
       backup: 'A copy of the file is saved first as {backup}.',
       newFile: 'The file does not exist yet, so Kivori creates it.',
+      present: 'The lines are already in {file}.',
       what: 'They report that work started, finished or needs you. They cannot approve, deny or block anything, and do nothing if Kivori is removed.',
       label: 'Lines to be added',
     },

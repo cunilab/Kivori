@@ -290,6 +290,9 @@ export function mockRefreshAiUsage(id: string): AiSnapshotDto {
 
 export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
   const value = find(id);
+  if (value.hooks === 'installed') {
+    return { accountId: id, file: value.hookFile, backup: null, lines: '', fingerprint: 'mock' };
+  }
   const script = `if (Test-Path -LiteralPath 'C:\\Program Files\\Kivori\\kivori-desktop.exe' -PathType Leaf) { & 'C:\\Program Files\\Kivori\\kivori-desktop.exe' kivori-agent-hook ${value.provider} ${value.id} | Out-Null }; exit 0`;
   const handler =
     value.provider === 'claude'

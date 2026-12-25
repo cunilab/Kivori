@@ -100,7 +100,7 @@ describe('AI accounts', () => {
     await user.click(await screen.findByRole('button', { name: 'Turn on alerts' }));
     let dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveAccessibleDescription(
-      'Kivori adds a few lines to your settings, so it hears when work finishes or needs you. In Codex it also marks its own lines, and no others, as trusted.',
+      'Kivori uses a few lines in your settings to hear when work finishes or needs you. In Codex it also marks its own lines, and no others, as trusted.',
     );
     const lines = within(dialog).getByLabelText('Lines to be added: Claude Code · Claude');
     expect(lines).toHaveTextContent('kivori-agent-hook claude f-claude');
@@ -164,7 +164,9 @@ describe('AI accounts', () => {
     expect(await card('Codex · Off')).not.toHaveTextContent('Alerts are on');
     expect(await card('Codex · Unknown')).toHaveTextContent('has not checked them with Codex');
     expect(await card('Codex · Unknown')).not.toHaveTextContent('Alerts are on');
-    expect(await card('Codex · Heard')).toHaveTextContent('Alerts are on.');
+    const heard = await card('Codex · Heard');
+    expect(heard).not.toHaveTextContent('Alerts are on');
+    expect(heard).toHaveTextContent('Last event');
     expect(await card('Codex · Unread')).not.toHaveTextContent('next usage reading');
   });
 
@@ -182,6 +184,31 @@ describe('AI accounts', () => {
     expect(installAiHooks).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
     expect(installAiHooks).toHaveBeenLastCalledWith('a3', 'mock');
+  });
+
+  it('shows the fresh preview when Codex was previously listed as installed', async () => {
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [
+        account('cached', [], { provider: 'codex', hooks: 'installed', asksAlerts: true }),
+      ],
+      sessions: [],
+      search: DONE,
+    });
+    vi.mocked(previewAiHooks).mockResolvedValueOnce({
+      accountId: 'cached',
+      file: 'current-hooks.json',
+      backup: 'original-hooks.json.kivori-backup',
+      lines: 'new Kivori hook',
+      fingerprint: 'preview',
+    });
+    const user = open();
+    render(<AiPage />);
+    await user.click(await screen.findByRole('button', { name: 'Turn on alerts' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByText('Show details'));
+    expect(dialog).toHaveTextContent('new Kivori hook');
+    expect(dialog).toHaveTextContent('original-hooks.json.kivori-backup');
+    expect(dialog).not.toHaveTextContent('the lines are already in');
   });
 
   it('names the file that failed and keeps the others on', async () => {
@@ -235,7 +262,14 @@ describe('AI accounts', () => {
       sessions: [],
       search: DONE,
     });
-    vi.mocked(updateAiAccount).mockResolvedValueOnce({
+    vi.mocked(previewAiHooks).mockResolvedValueOnce({
+      accountId: 'Claude',
+      file: 'settings.json',
+      backup: null,
+      lines: '',
+      fingerprint: 'current',
+    });
+    vi.mocked(installAiHooks).mockResolvedValueOnce({
       accounts: [],
       sessions: [],
       search: DONE,
@@ -247,13 +281,7 @@ describe('AI accounts', () => {
     expect(dialog).toHaveTextContent('Claude: the lines are already in settings.json.');
     expect(dialog).not.toHaveTextContent('Codex');
     await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
-    expect(updateAiAccount).toHaveBeenLastCalledWith({
-      id: 'Claude',
-      name: 'Claude',
-      usageEnabled: true,
-      alertsEnabled: true,
-    });
-    expect(installAiHooks).not.toHaveBeenCalled();
+    expect(installAiHooks).toHaveBeenCalledExactlyOnceWith('Claude', 'current');
   });
 
   it('adds two accounts of one tool and refuses a second use of a folder', async () => {
@@ -385,6 +413,7 @@ describe('AI accounts', () => {
     for (const name of ['On', 'Off']) {
       expect(await card(`Claude Code · ${name}`)).toHaveTextContent(note);
     }
+    expect(await card('Claude Code · On')).not.toHaveTextContent('Alerts are on');
     expect(await card('Claude Code · New')).not.toHaveTextContent('Alerts need');
   });
 

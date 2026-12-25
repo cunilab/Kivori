@@ -994,9 +994,9 @@ export interface AiSnapshotDto {
 export interface AiHookPreviewDto {
   accountId: string;
   file: string;
-  /** Where the untouched original is copied; `null` when there is no file yet. */
+  /** Where the untouched original is copied, or `null` if no copy will be made. */
   backup: string | null;
-  /** Only the lines Kivori adds, never what the file already holds. */
+  /** The lines Kivori would write. Empty when the file is current. */
   lines: string;
   /** Identifies the file as previewed; installing is refused if it changed since. */
   fingerprint: string;

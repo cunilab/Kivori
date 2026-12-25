@@ -53,7 +53,7 @@ impl Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview {
     pub file: PathBuf,
-    /// `None` when there is no file yet.
+    /// `None` when there is no file to back up or nothing will be written.
     pub backup: Option<PathBuf>,
     /// Only the lines being added.
     pub lines: String,
@@ -670,14 +670,19 @@ fn lines(target: &Target) -> Result<String, HookError> {
 
 pub fn preview(target: &Target) -> Result<Preview, HookError> {
     let loaded = load(&target.file)?;
-    // Fail now, not after the person agreed, if the lines cannot be added.
-    renew(&mut loaded.document.clone(), target, &loaded.path)?;
     let lines = lines(target)?;
+    let fingerprint = fingerprint(&loaded, &lines);
+    let mut next = loaded.document.clone();
+    if state_in(&loaded.document, target) != HookState::Installed {
+        // Fail now, not after the person agreed, if the lines cannot be added.
+        renew(&mut next, target, &loaded.path)?;
+    }
+    let writes = next != loaded.document;
     Ok(Preview {
-        backup: loaded.bytes.as_ref().map(|_| backup_path(&loaded.path)),
-        fingerprint: fingerprint(&loaded, &lines),
+        backup: (writes && loaded.bytes.is_some()).then(|| backup_path(&loaded.path)),
+        fingerprint,
         file: loaded.path,
-        lines,
+        lines: if writes { lines } else { String::new() },
     })
 }
 
@@ -696,7 +701,9 @@ pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookErro
     }
     let mut next = loaded.document.clone();
     renew(&mut next, target, &loaded.path)?;
-    write(&target.file, &loaded, &next)?;
+    if next != loaded.document {
+        write(&target.file, &loaded, &next)?;
+    }
     Ok(approved(&next, loaded.path, target))
 }
 

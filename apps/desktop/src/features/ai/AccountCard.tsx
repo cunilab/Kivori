@@ -117,13 +117,14 @@ function Alerts({
     return <div className="text-sm text-muted-foreground">{oldTool}</div>;
   }
   /** What stands between these lines and an alert, or that nothing does. */
-  const working = (): string => {
+  const working = (): string | null => {
     if (!alertsEnabled) return t.hooks.installed;
-    if (provider !== 'codex') return t.hooks.on;
-    if (hookTrust === 'needed') return t.hooks.untrusted;
-    if (hookTrust === 'off') return t.hooks.switchedOff;
-    // An event that arrived is proof too.
-    return hookTrust === 'trusted' || lastEventAt !== null ? t.hooks.on : t.hooks.unchecked;
+    if (provider === 'codex') {
+      if (hookTrust === 'needed') return t.hooks.untrusted;
+      if (hookTrust === 'off') return t.hooks.switchedOff;
+      if (hookTrust !== 'trusted') return t.hooks.unchecked;
+    }
+    return alertsNeedVersion === null ? t.hooks.on : null;
   };
   const message =
     hooks === 'installed'

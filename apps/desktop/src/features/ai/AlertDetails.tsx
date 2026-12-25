@@ -25,6 +25,13 @@ export function AlertLines({
   preview: AiHookPreviewDto;
   label: string;
 }): ReactElement {
+  if (!preview.lines) {
+    return (
+      <p className="wrap-anywhere text-muted-foreground">
+        {format(t.lines.present, { file: preview.file })}
+      </p>
+    );
+  }
   return (
     <>
       <p className="wrap-anywhere text-muted-foreground">
