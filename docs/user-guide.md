@@ -301,8 +301,9 @@ only its own enabled lines and checks the result. Codex records this in its own 
 - After you turn alerts off, Codex still keeps its note that it trusted the lines. Without the lines
   the note does nothing.
 - Codex remembers each hook's position. Kivori updates its lines in place. If a hook shares a group
-  with a Kivori line and the group has a different matcher, Kivori leaves the file alone. Turn alerts
-  off and on again, or move your hook to its own group.
+  with a Kivori line and the group has a different matcher, Kivori leaves the file alone. It also
+  leaves the file alone if removing a duplicate Kivori line would move your hook. Turn alerts off
+  and on again, or move your hook to its own group.
 - Turning alerts off can leave an empty group so later groups keep their positions. A later install
   can reuse it. If your hook follows Kivori's inside the same group, it moves up when Kivori's is
   removed and Codex may ask to trust it again.

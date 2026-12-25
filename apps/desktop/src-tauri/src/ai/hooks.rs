@@ -66,6 +66,7 @@ pub enum HookError {
     SettingsChanged,
     SettingsUnreadable,
     SharedMatcher(PathBuf),
+    SharedPosition(PathBuf),
     /// The settings file is a link to a file that is not there.
     SettingsLinkBroken,
     /// Writing failed and the old file could not be put back. `backup` has its contents and `file`
@@ -84,6 +85,7 @@ impl HookError {
             Self::SettingsChanged => "settingsChanged",
             Self::SettingsUnreadable => "settingsUnreadable",
             Self::SharedMatcher(_) => "settingsSharedMatcher",
+            Self::SharedPosition(_) => "settingsSharedPosition",
             Self::SettingsLinkBroken => "settingsLinkBroken",
             Self::NotRestored { .. } => "settingsNotRestored",
             Self::Failed => "failed",
@@ -98,7 +100,9 @@ impl HookError {
             Self::NotRestored { file, backup } => {
                 format!("{}:{}\n{}", self.code(), backup.display(), file.display())
             }
-            Self::SharedMatcher(file) => format!("{}:{}", self.code(), file.display()),
+            Self::SharedMatcher(file) | Self::SharedPosition(file) => {
+                format!("{}:{}", self.code(), file.display())
+            }
             other => other.code().to_string(),
         }
     }
@@ -293,9 +297,19 @@ fn installed(document: &Value, provider: Provider) -> Vec<(String, Value)> {
     };
     for (event, groups) in hooks {
         for group in groups.as_array().into_iter().flatten() {
-            for handler in group["hooks"].as_array().into_iter().flatten() {
+            let Some(handlers) = group["hooks"].as_array() else {
+                continue;
+            };
+            for handler in handlers {
                 if is_ours(handler, provider) {
                     let mut single = group.clone();
+                    // Extra fields can belong to the other handlers in a shared Codex group.
+                    // The approval still compares the original group in full.
+                    if provider == Provider::Codex && handlers.len() > 1 {
+                        if let Some(fields) = single.as_object_mut() {
+                            fields.retain(|key, _| matches!(key.as_str(), "hooks" | "matcher"));
+                        }
+                    }
                     single["hooks"] = json!([handler]);
                     found.push((event.clone(), single));
                 }
@@ -315,6 +329,14 @@ fn is_empty_place(group: &Value) -> bool {
             && group[EMPTY_GROUP] == true
             && group["hooks"].as_array().is_some_and(Vec::is_empty)
     })
+}
+
+fn trim_empty_places(groups: &mut Vec<Value>) -> bool {
+    let before = groups.len();
+    while groups.last().is_some_and(is_empty_place) {
+        groups.pop();
+    }
+    groups.len() != before
 }
 
 /// Takes Kivori's handlers out. Codex keys trust by group index, so only trailing empty places go.
@@ -350,10 +372,7 @@ fn strip(document: &mut Value, provider: Provider) {
             false
         });
         if provider == Provider::Codex {
-            while groups.last().is_some_and(is_empty_place) {
-                groups.pop();
-                touched = true;
-            }
+            touched |= trim_empty_places(groups);
         }
         removed |= touched;
         if touched && groups.is_empty() {
@@ -399,44 +418,74 @@ fn renew(document: &mut Value, target: &Target, file: &Path) -> Result<(), HookE
 
 fn renew_codex(document: &mut Value, target: &Target, file: &Path) -> Result<(), HookError> {
     let hooks = hooks_mut(document)?;
-    for spec in tool(target.provider).hooks() {
-        let groups = event_groups(hooks, spec.event)?;
-        let wanted = group(target, spec);
+    let specs = tool(target.provider)
+        .hooks()
+        .iter()
+        .filter(|spec| target.knows(spec));
+    for spec in specs.clone() {
+        event_groups(hooks, spec.event)?;
+    }
+    let mut emptied = Vec::new();
+    for (event, groups) in hooks.iter_mut() {
+        let Some(groups) = groups.as_array_mut() else {
+            continue;
+        };
+        let wanted = specs
+            .clone()
+            .find(|spec| spec.event == event)
+            .map(|spec| group(target, spec));
         let mut found = false;
         for existing in groups.iter_mut() {
             let Some(handlers) = existing["hooks"].as_array() else {
                 continue;
             };
-            let own: Vec<_> = handlers
-                .iter()
-                .enumerate()
-                .filter_map(|(at, line)| is_ours(line, target.provider).then_some(at))
-                .collect();
-            if own.is_empty() {
-                continue;
+            let mut keep = None;
+            let mut surplus = None;
+            let mut shared = false;
+            for (at, line) in handlers.iter().enumerate() {
+                if is_ours(line, Provider::Codex) {
+                    if !found && wanted.is_some() {
+                        keep = Some(at);
+                        found = true;
+                    } else {
+                        surplus.get_or_insert(at);
+                    }
+                } else {
+                    shared = true;
+                    if surplus.is_some() {
+                        return Err(HookError::SharedPosition(file.to_path_buf()));
+                    }
+                }
             }
-            if existing.get("matcher") != wanted.get("matcher") {
-                if own.len() != handlers.len() {
+            if let (Some(at), Some(wanted)) = (keep, &wanted) {
+                if !shared {
+                    *existing = wanted.clone();
+                    continue;
+                }
+                if existing.get("matcher") != wanted.get("matcher") {
                     return Err(HookError::SharedMatcher(file.to_path_buf()));
                 }
-                if let Some(matcher) = wanted.get("matcher") {
-                    existing["matcher"] = matcher.clone();
-                } else if let Some(fields) = existing.as_object_mut() {
-                    fields.shift_remove("matcher");
-                }
-            }
-            for at in own {
                 existing["hooks"][at] = wanted["hooks"][0].clone();
             }
-            found = true;
+            if surplus == Some(0) {
+                *existing = empty_place();
+            } else if let Some((at, handlers)) = surplus.zip(existing["hooks"].as_array_mut()) {
+                handlers.truncate(at);
+            }
         }
-        if !found {
+        let trimmed = trim_empty_places(groups);
+        if let Some(wanted) = wanted.filter(|_| !found) {
             if let Some(place) = groups.iter_mut().find(|group| is_empty_place(group)) {
                 *place = wanted;
             } else {
                 groups.push(wanted);
             }
+        } else if trimmed && groups.is_empty() {
+            emptied.push(event.clone());
         }
+    }
+    for event in emptied {
+        hooks.shift_remove(&event);
     }
     Ok(())
 }
@@ -1197,6 +1246,106 @@ mod tests {
             add_lines(&target);
             assert_eq!(read(&target.file)["hooks"]["Stop"], installed);
         }
+    }
+
+    #[test]
+    fn codex_update_cleans_old_lines_without_moving_other_groups() {
+        let foreign = json!({"hooks": [{"type": "command", "command": "echo theirs"}]});
+        for case in [
+            "duplicates",
+            "unused event",
+            "extra fields",
+            "shared extra fields",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let target = target(dir.path(), Provider::Codex);
+            add_lines(&target);
+            let mut document = read(&target.file);
+            let original = document["hooks"]["Stop"][0].clone();
+            let line = original["hooks"][0].clone();
+            let (event, expected, removed) = match case {
+                "duplicates" => {
+                    let mixed = json!({"hooks": [foreign["hooks"][0], line]});
+                    document["hooks"]["Stop"] = json!([original, original, mixed, original]);
+                    (
+                        "Stop",
+                        json!([original, empty_place(), foreign]),
+                        json!([empty_place(), empty_place(), foreign]),
+                    )
+                }
+                "unused event" => {
+                    document["hooks"]["RetiredEvent"] = json!([original, foreign, original]);
+                    (
+                        "RetiredEvent",
+                        json!([empty_place(), foreign]),
+                        json!([empty_place(), foreign]),
+                    )
+                }
+                "extra fields" => {
+                    document["hooks"]["Stop"][0]["extra"] = json!(true);
+                    ("Stop", json!([original]), Value::Null)
+                }
+                _ => {
+                    let shared = json!({"extra": true, "hooks": [foreign["hooks"][0], line]});
+                    document["hooks"]["Stop"][0] = shared.clone();
+                    document["hooks"]["Stop"][0]["hooks"][1]["timeout"] = json!(20);
+                    (
+                        "Stop",
+                        json!([shared]),
+                        json!([{ "extra": true, "hooks": foreign["hooks"] }]),
+                    )
+                }
+            };
+            fs::write(&target.file, document.to_string()).unwrap();
+            assert_eq!(state(&target), HookState::Outdated, "{case}");
+            let shown = preview(&target).unwrap();
+            assert!(!shown.lines.is_empty(), "{case}");
+            assert!(
+                install(&target, &shown.fingerprint).unwrap().is_some(),
+                "{case}"
+            );
+            assert_eq!(state(&target), HookState::Installed, "{case}");
+            assert_eq!(read(&target.file)["hooks"][event], expected, "{case}");
+            remove(&target).unwrap();
+            assert_eq!(state(&target), HookState::NotInstalled, "{case}");
+            assert_eq!(
+                read(&target.file)["hooks"]
+                    .get(event)
+                    .unwrap_or(&Value::Null),
+                &removed,
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn codex_refuses_to_move_a_foreign_handler_when_cleaning_surplus_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Codex);
+        add_lines(&target);
+        let mut document = read(&target.file);
+        let line = document["hooks"]["Stop"][0]["hooks"][0].clone();
+        let foreign = json!({"type": "command", "command": "echo theirs"});
+        document["hooks"]["Stop"][0]["hooks"] = json!([line, line, foreign]);
+        let before = document.to_string();
+        fs::write(&target.file, &before).unwrap();
+        assert_eq!(
+            preview(&target),
+            Err(HookError::SharedPosition(resolve(&target.file)))
+        );
+        assert_eq!(fs::read_to_string(&target.file).unwrap(), before);
+        assert!(backups(dir.path()).is_empty());
+        remove(&target).unwrap();
+        assert_eq!(
+            read(&target.file)["hooks"]["Stop"][0]["hooks"],
+            json!([foreign])
+        );
+        add_lines(&target);
+        assert_eq!(state(&target), HookState::Installed);
+        assert_eq!(
+            read(&target.file)["hooks"]["Stop"][0]["hooks"],
+            json!([foreign])
+        );
     }
 
     #[test]

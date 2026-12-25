@@ -12,7 +12,8 @@ export function needsRecovery(error: unknown): boolean {
 }
 
 export function namesSettingsFile(error: unknown): boolean {
-  return answer(error).startsWith('settingsSharedMatcher:');
+  const code = answer(error).split(':', 1)[0];
+  return code === 'settingsSharedMatcher' || code === 'settingsSharedPosition';
 }
 
 /** The native side answers with a short code; anything else reads as a plain failure. */
