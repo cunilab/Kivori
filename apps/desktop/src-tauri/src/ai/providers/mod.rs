@@ -293,7 +293,7 @@ mod tests {
             "n=0\nwhile IFS= read -r line; do\nprintf '%s\\n' \"$line\" >> sent.jsonl\n\
              case $line in *'\"hooks/list\"'*) if [ -f stall-list ]; then sleep 10; fi;; *'\"initialize\"'*) if [ -f stall-init ]; then sleep 10; fi;; esac\n\
              case $line in *'\"hooks/list\"'*) if [ -f replace-hooks.json ]; then cp replace-hooks.json hooks.json; fi;; esac\n\
-             case $line in *'\"id\":'*) n=$((n+1)); sed -n \"${n}p\" replies.jsonl;; esac\ndone\n",
+             case $line in *'\"id\":'*) n=$((n+1)); printf '%s\\n' \"$(sed -n \"${n}p\" replies.jsonl)\";; esac\ndone\n",
         )
     }
 
