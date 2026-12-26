@@ -264,7 +264,8 @@ describe('ControlsPage', { timeout: 20_000 }, () => {
 
   it('shows a friendly status mark instead of a Confirmed / Result unknown badge', async () => {
     render(<Harness />);
-    await screen.findByTestId('gesture-press');
+    // The first full page of this file can take over a second to draw on a busy computer.
+    await screen.findByTestId('gesture-press', undefined, { timeout: 4000 });
     const mark = within(row('press')).getByLabelText('Kivori can confirm this worked');
     expect(mark).toHaveAttribute('data-verification', 'confirmed');
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Left button' }));

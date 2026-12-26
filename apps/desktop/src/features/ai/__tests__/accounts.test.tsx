@@ -517,7 +517,7 @@ describe('AI accounts', () => {
   it.each(['Turn off', 'Remove account'])(
     'holds the %s dialog while it works, then closes it on an ordinary error',
     async (action) => {
-      let fail = (_: string): void => {};
+      let fail: (code: string) => void = () => {};
       const pending = new Promise<never>((_, reject) => (fail = reject));
       vi.mocked(action === 'Turn off' ? removeAiHooks : removeAiAccount).mockReturnValueOnce(
         pending,
