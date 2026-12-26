@@ -604,7 +604,7 @@ mod tests {
             list(10, &listed_lines(&alerts, "trusted")),
         ];
         std::fs::write(root.join("replies.jsonl"), replies.join("\n")).unwrap();
-        for (total, upper_bound) in [(15, 8), (2, 4)] {
+        for (total, upper_bound) in [(15, 8), (4, 5)] {
             let context = ReadContext {
                 timeout: Duration::from_secs(total),
                 ..context(&program, root, Some(&alerts))
