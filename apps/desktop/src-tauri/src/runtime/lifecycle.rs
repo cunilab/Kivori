@@ -273,6 +273,22 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// Buoy needs an observed outcome, even on a platform that declines a focus request.
+pub fn show_main_for_buoy(app: &AppHandle) -> kivori_protocol::buoy::ResultKind {
+    use kivori_protocol::buoy::ResultKind;
+
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return ResultKind::Unavailable;
+    };
+    let _ = window.unminimize();
+    show_main(app);
+    if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
+        ResultKind::KivoriOpened
+    } else {
+        ResultKind::Unavailable
+    }
+}
+
 fn quit_app(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         window.state::<AppState>().shutdown();

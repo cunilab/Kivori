@@ -263,6 +263,19 @@ struct Search {
 }
 
 impl State {
+    fn usage_dto(&self, account: &Account, now: u64) -> UsageDto {
+        let usage = self.usage.get(&account.id);
+        let billed = account.usage_billed.then_some(UsageProblem::CostReported);
+        let read_at = usage.and_then(|usage| usage.read_at);
+        UsageDto {
+            windows: usage.map(|usage| usage.windows.clone()).unwrap_or_default(),
+            read_at: read_at.map(|at| self.wall(at)),
+            problem: billed.or_else(|| usage.and_then(|usage| usage.problem)),
+            stale: read_at.is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
+            reading: usage.is_some_and(|usage| usage.reading),
+        }
+    }
+
     /// Call before the sessions are looked at, so a sleep never makes one expire. Returns whether
     /// there was one: numbers may have grown old in it.
     fn wake(&mut self, now: u64) -> bool {
@@ -583,9 +596,6 @@ impl AiService {
             .iter()
             .map(|account| {
                 let target = self.target(&state, account);
-                let usage = state.usage.get(&account.id);
-                let billed = account.usage_billed.then_some(UsageProblem::CostReported);
-                let read_at = usage.and_then(|u| u.read_at);
                 AccountDto {
                     id: account.id.clone(),
                     provider: account.provider,
@@ -593,13 +603,7 @@ impl AiService {
                     folder: account.folder.as_deref().map(text),
                     usage_enabled: account.usage_enabled,
                     alerts_enabled: account.alerts_enabled,
-                    usage: UsageDto {
-                        windows: usage.map(|u| u.windows.clone()).unwrap_or_default(),
-                        read_at: read_at.map(|at| state.wall(at)),
-                        problem: billed.or_else(|| usage.and_then(|u| u.problem)),
-                        stale: read_at.is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
-                        reading: usage.is_some_and(|u| u.reading),
-                    },
+                    usage: state.usage_dto(account, now),
                     hooks: hooks::state(&target),
                     hook_trust: state.trust.get(&account.id).copied(),
                     alerts_need_version: tool(account.provider)
@@ -645,6 +649,47 @@ impl AiService {
             sessions,
             search,
         }
+    }
+
+    /// The native device only needs in-memory data. This read never looks up hook files or tools.
+    pub fn buoy_snapshot(&self) -> super::buoy::Snapshot {
+        use super::buoy::{AgentKey, AgentReading, Reading, Snapshot};
+
+        let now = (self.shared.clock)().up;
+        let state = lock(&self.shared.state);
+        let accounts = state
+            .store
+            .accounts()
+            .iter()
+            .map(|account| Reading {
+                id: account.id.clone(),
+                name: account.name.clone(),
+                provider: account.provider,
+                enabled: account.usage_enabled,
+                usage: state.usage_dto(account, now),
+            })
+            .collect();
+        let sessions = state
+            .sessions
+            .list()
+            .iter()
+            .filter(|session| {
+                state
+                    .store
+                    .get(&session.account_id)
+                    .is_some_and(|account| account.alerts_enabled)
+            })
+            .map(|session| AgentReading {
+                key: AgentKey {
+                    account: session.account_id.clone(),
+                    session: session.id.clone(),
+                },
+                state: session.state,
+                since: session.since,
+                started_at: session.started_at,
+            })
+            .collect();
+        Snapshot { accounts, sessions }
     }
 
     /// Looks for sign-ins of the installed tools and adds those it finds. Without `again` only the

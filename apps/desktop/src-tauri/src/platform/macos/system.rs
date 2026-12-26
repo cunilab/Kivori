@@ -163,23 +163,7 @@ impl SystemProbe for MacSystemProbe {
 
 /// Local wall-clock time of day, via `time` + `localtime_r` (honours the user's time zone).
 pub fn local_time() -> Option<ClockTime> {
-    // SAFETY: `time(NULL)` only returns the current time.
-    let now = unsafe { libc::time(std::ptr::null_mut()) };
-    if now == -1 {
-        return None;
-    }
-    // SAFETY: all-zero is a valid `tm` (integers plus a null `tm_zone` pointer).
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the call; `localtime_r` is the thread-safe variant.
-    if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
-        return None;
-    }
-    Some(ClockTime {
-        hour: u8::try_from(tm.tm_hour).ok()?,
-        minute: u8::try_from(tm.tm_min).ok()?,
-        // `tm_sec` can be 60 on a leap second; the device clock is 0..=59.
-        second: u8::try_from(tm.tm_sec).ok()?.min(59),
-    })
+    crate::platform::system::unix_local_date_time().map(|local| local.time)
 }
 
 #[cfg(test)]

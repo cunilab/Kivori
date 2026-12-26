@@ -25,7 +25,7 @@ pub mod system;
 pub use foreground::WindowsForeground;
 pub use media::WindowsMediaObserver;
 pub use mic::WindowsMicBackend;
-pub use system::{local_time, WindowsSystemProbe};
+pub use system::{local_date_time, local_time, WindowsSystemProbe};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};

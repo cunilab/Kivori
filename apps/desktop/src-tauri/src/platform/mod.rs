@@ -843,6 +843,17 @@ pub struct OsServices {
 /// Runs a closure on the app's main thread (Tauri's `run_on_main_thread`).
 pub type MainThread = std::sync::Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
+/// Host wall time including the calendar information used by Buoy's Digital clock.
+#[must_use]
+pub fn local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
+    #[cfg(windows)]
+    return windows::local_date_time();
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return system::unix_local_date_time();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    None
+}
+
 /// Builds [`OsServices`] for this OS. Spawns the audio and media threads.
 ///
 /// `main` is how macOS key synthesis reaches the main thread: since macOS 15 the keyboard-layout

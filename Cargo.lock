@@ -2218,6 +2218,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kivori-buoy"
+version = "0.1.0"
+dependencies = [
+ "heapless 0.9.3",
+ "kivori-model",
+ "kivori-protocol",
+]
+
+[[package]]
 name = "kivori-desktop"
 version = "0.3.1"
 dependencies = [
@@ -2256,6 +2265,7 @@ dependencies = [
 name = "kivori-e2e-host-sim"
 version = "0.3.1"
 dependencies = [
+ "kivori-buoy",
  "kivori-desktop",
  "kivori-firmware",
  "kivori-model",

@@ -16,13 +16,14 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::action::gesture_value::{GestureValue, ValueUpdate};
 use crate::activity::{
     ActivityEventKind, ActivityLog, ActivityMetadata, RuntimeActivityPlanner,
     RuntimeActivityRequest, SessionActivity,
 };
+use crate::ai::{buoy, clock::Now as AiNow, service::AiService};
 use crate::catalog::Catalog;
 use crate::companion::CompanionDirector;
 use crate::config::ResolvedConfig;
@@ -227,6 +228,7 @@ fn device_loop(
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
+    let mut buoy = buoy::Host::default();
 
     let mut last = connection_status(
         &manager,
@@ -713,6 +715,14 @@ fn device_loop(
                 session.set_host_instant(Instant::now());
                 let pump_error = session
                     .pump(open_link, &mut manager, &mut orchestrator)
+                    .and_then(|()| {
+                        if manager.state().can_drive_device() && !flash.is_busy() {
+                            drive_buoy(&app, open_link, &mut session, &mut buoy)
+                        } else {
+                            buoy.disconnect();
+                            Ok(())
+                        }
+                    })
                     .err();
                 let now = started.elapsed();
                 let event = if let Some(error) = pump_error {
@@ -1185,6 +1195,43 @@ fn device_loop(
     if let Some(open_link) = link.as_mut() {
         let _ = session.close(open_link, ByeReason::Shutdown);
     }
+}
+
+fn drive_buoy<L: SerialLink>(
+    app: &AppHandle,
+    link: &mut L,
+    session: &mut Session,
+    host: &mut buoy::Host,
+) -> Result<(), SessionError<L::Error>> {
+    use kivori_protocol::{buoy::ActionKind, Message};
+
+    let Some(nonce) = session
+        .current_session()
+        .filter(|_| session.supports_buoy())
+    else {
+        host.disconnect();
+        return Ok(());
+    };
+    let now = AiNow::read();
+    let actions = session.take_buoy_actions();
+    if host.due(nonce, now.up)
+        || actions
+            .iter()
+            .any(|action| !matches!(action.kind, ActionKind::Seen(_)))
+    {
+        if let Some(ai) = app.try_state::<AiService>() {
+            let snapshot = ai.buoy_snapshot();
+            for message in host.refresh(nonce, &snapshot, now, platform::local_date_time()) {
+                session.send_buoy(link, &message)?;
+            }
+        }
+    }
+    for action in actions {
+        if let Some(result) = host.action(action, now.up, || lifecycle::show_main_for_buoy(app)) {
+            session.send_buoy(link, &Message::BuoyResult(result))?;
+        }
+    }
+    Ok(())
 }
 
 /// Writes the device its goodbye before the host sleeps or hands the port away. A device that

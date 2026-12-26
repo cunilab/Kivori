@@ -1,0 +1,370 @@
+//! Part 1 acceptance over the real framed link, with a deterministic clock and no OS actions.
+
+use super::{ConnectionManager, HostEnd, ManagerEvent, Orchestrator, Session, SessionConfig, Wire};
+use kivori_buoy::app::{App, LinkState, Screen, Sign};
+use kivori_buoy::link::Link;
+use kivori_buoy::melody::Buzz;
+use kivori_desktop::ai::buoy::{AgentKey, AgentReading, Host, Reading, Snapshot};
+use kivori_desktop::ai::clock::Now;
+use kivori_desktop::ai::model::{Provider, SessionState, UsageWindow, WindowKind};
+use kivori_desktop::ai::service::UsageDto;
+use kivori_desktop::device::nonce::FixedNonceSource;
+use kivori_model::desk::ClockTime;
+use kivori_model::{Capabilities, ProtocolVersion};
+use kivori_protocol::buoy::{AlertKind, LocalTime, ResultKind};
+use kivori_protocol::{ByeReason, Message, PROTOCOL_MAJOR};
+
+struct Rig {
+    wire: Wire,
+    session: Session,
+    manager: ConnectionManager,
+    orch: Orchestrator,
+    link: Link,
+    buoy: App,
+    host: Host,
+    now: u64,
+    host_offset: u64,
+    opened: usize,
+    lose_result: bool,
+    tones: Vec<Buzz>,
+}
+
+impl Rig {
+    fn new(config: SessionConfig) -> Self {
+        Self {
+            wire: Wire::default(),
+            session: Session::with_nonce_source(
+                config,
+                Box::new(FixedNonceSource::new(vec![41, 42, 43, 44])),
+            ),
+            manager: ConnectionManager::new(),
+            orch: Orchestrator::new(),
+            link: Link::new([7; 16]),
+            buoy: App::new(),
+            host: Host::default(),
+            now: 0,
+            host_offset: 0,
+            opened: 0,
+            lose_result: false,
+            tones: Vec::new(),
+        }
+    }
+
+    fn connect(&mut self) {
+        self.session
+            .open(&mut HostEnd(&mut self.wire), &mut self.manager)
+            .unwrap();
+        self.exchange();
+    }
+
+    fn close(&mut self, reason: ByeReason) {
+        self.session
+            .close(&mut HostEnd(&mut self.wire), reason)
+            .unwrap();
+        self.exchange();
+        self.manager.apply(ManagerEvent::PortRemoved);
+        self.host.disconnect();
+    }
+
+    fn exchange(&mut self) {
+        for _ in 0..16 {
+            while let Some(byte) = self.wire.desktop_to_device.pop_front() {
+                if let Some(event) = self.link.push(byte, self.now) {
+                    self.buoy.receive(event, self.now);
+                }
+            }
+            if let Some(event) = self.link.tick(self.now) {
+                self.buoy.receive(event, self.now);
+            }
+            if let Some(action) = self.buoy.action(self.now) {
+                self.link.send_action(action);
+            }
+            while !self.link.outgoing().is_empty() {
+                self.wire.device_to_desktop.extend(self.link.outgoing());
+                self.link.consume(self.link.outgoing().len());
+            }
+            self.session.set_host_ms(self.now as u32);
+            self.session
+                .pump(
+                    &mut HostEnd(&mut self.wire),
+                    &mut self.manager,
+                    &mut self.orch,
+                )
+                .unwrap();
+            for action in self.session.take_buoy_actions() {
+                let result = self.host.action(action, self.now + self.host_offset, || {
+                    self.opened += 1;
+                    ResultKind::KivoriOpened
+                });
+                if let Some(result) = result {
+                    if !std::mem::take(&mut self.lose_result) {
+                        self.session
+                            .send_buoy(&mut HostEnd(&mut self.wire), &Message::BuoyResult(result))
+                            .unwrap();
+                    }
+                }
+            }
+            if self.wire.desktop_to_device.is_empty() && self.wire.device_to_desktop.is_empty() {
+                return;
+            }
+        }
+        panic!("wire never drained");
+    }
+
+    fn publish(&mut self, snapshot: &Snapshot, wall: u64) {
+        let nonce = self.session.current_session().unwrap();
+        let clock = LocalTime {
+            time: ClockTime {
+                hour: 17,
+                minute: 30,
+                second: 0,
+            },
+            month: 12,
+            day: 26,
+            weekday: 6,
+        };
+        for message in self.host.refresh(
+            nonce,
+            snapshot,
+            Now {
+                up: self.now + self.host_offset,
+                wall,
+            },
+            Some(clock),
+        ) {
+            self.session
+                .send_buoy(&mut HostEnd(&mut self.wire), &message)
+                .unwrap();
+        }
+        self.exchange();
+    }
+
+    fn sample(&mut self, touched: bool, duration: u64) {
+        for _ in 0..duration {
+            self.now += 1;
+            if self.now.is_multiple_of(1_000) && self.session.current_session().is_some() {
+                self.session
+                    .send_ping(&mut HostEnd(&mut self.wire), self.now as u32)
+                    .unwrap();
+            }
+            if let Some(buzz) = self.buoy.sample(touched, self.now) {
+                self.tones.push(buzz);
+            }
+            self.exchange();
+        }
+    }
+
+    fn tap(&mut self) {
+        self.sample(true, 60);
+        self.sample(false, 42);
+    }
+
+    fn picture(&self) -> kivori_buoy::app::Picture {
+        self.buoy.picture(self.now)
+    }
+}
+
+fn sample_data() -> Snapshot {
+    let usage = |used_percent| UsageDto {
+        read_at: Some(1),
+        windows: vec![UsageWindow {
+            kind: WindowKind::Weekly,
+            label: None,
+            used_percent,
+            resets_at: Some(20_000),
+            window_minutes: Some(10_080),
+        }],
+        problem: None,
+        stale: false,
+        reading: false,
+    };
+    Snapshot {
+        accounts: vec![
+            Reading {
+                id: "host-a".into(),
+                name: "Claude".into(),
+                provider: Provider::Claude,
+                enabled: true,
+                usage: usage(38.0),
+            },
+            Reading {
+                id: "host-b".into(),
+                name: "Codex".into(),
+                provider: Provider::Codex,
+                enabled: true,
+                usage: usage(66.0),
+            },
+        ],
+        sessions: vec![AgentReading {
+            key: AgentKey {
+                account: "host-a".into(),
+                session: "private-tool-id".into(),
+            },
+            state: SessionState::Working,
+            since: 0,
+            started_at: Some(0),
+        }],
+    }
+}
+
+#[test]
+fn actual_buoy_firmware_gets_usage_agents_and_time_and_reconnects_after_link_loss() {
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.connect();
+    assert!(rig.session.supports_buoy());
+    assert_eq!(rig.session.identity().unwrap().product, 2);
+    assert_eq!(rig.picture().usage.count, 0);
+    let snapshot = sample_data();
+    rig.publish(&snapshot, 1_000);
+    assert_eq!(rig.picture().usage.accounts[0].week.left(), Some(62));
+    assert_eq!(
+        rig.picture().agents.unwrap().agents[0].state,
+        kivori_protocol::buoy::AgentState::Working
+    );
+    assert_eq!(rig.picture().time.unwrap().time.hour, 17);
+
+    rig.tap();
+    assert_eq!(
+        rig.picture().screen,
+        Screen::AllAccounts,
+        "tap reacts within 42ms of the lift"
+    );
+    rig.tap();
+    assert_eq!(rig.picture().screen, Screen::LivingSea);
+    assert_eq!(
+        rig.picture().account,
+        1,
+        "local double tap reacts on the second lift"
+    );
+    rig.tap();
+    assert_eq!(rig.picture().sign, Some(Sign::Tickle));
+    rig.sample(false, 350);
+    rig.tap();
+    rig.sample(false, 350);
+    rig.tap();
+    assert_eq!(rig.picture().screen, Screen::Clock);
+    rig.sample(false, 350);
+    rig.tap();
+    rig.tap();
+    assert!(rig.picture().show_date);
+    rig.sample(true, 1_002);
+    assert_eq!(rig.picture().sign, Some(Sign::Quiet));
+
+    rig.close(ByeReason::Shutdown);
+    assert_eq!(rig.picture().link, LinkState::Closed);
+    assert_eq!(rig.picture().usage.count, 0);
+    rig.connect();
+    assert_eq!(rig.picture().link, LinkState::Connected(42));
+    rig.publish(&snapshot, 2_000);
+    rig.close(ByeReason::HostSleeping);
+    assert_eq!(rig.picture().link, LinkState::Sleeping);
+    assert!(rig.picture().time.is_none());
+    rig.connect();
+    rig.now += 4_001;
+    rig.exchange();
+    assert_eq!(rig.picture().link, LinkState::Waiting);
+    rig.manager.apply(ManagerEvent::PortRemoved);
+    rig.connect();
+    rig.publish(&snapshot, 3_000);
+    assert_eq!(rig.picture().link, LinkState::Connected(44));
+    assert_eq!(rig.picture().usage.accounts[0].week.left(), Some(62));
+}
+
+#[test]
+fn actual_buoy_receives_each_alert_and_a_lost_open_reply_does_not_repeat_focus() {
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.connect();
+    let mut snapshot = sample_data();
+    rig.publish(&snapshot, 1_000);
+
+    snapshot.sessions[0].state = SessionState::Finished;
+    rig.publish(&snapshot, 1_100);
+    assert_eq!(rig.picture().alert.unwrap().kind, AlertKind::Finished);
+    rig.sample(false, 100);
+    assert!(rig.tones.contains(&Buzz::Tone(1397)));
+    // The serial snapshots and the melody are active while the sensor is pressed.
+    rig.sample(true, 60);
+    rig.publish(&snapshot, 1_200);
+    rig.sample(false, 19);
+    assert!(rig.picture().alert.is_some());
+    rig.sample(false, 23);
+    assert!(rig.picture().alert.is_none());
+    assert!(rig.tones.contains(&Buzz::Low));
+    rig.sample(false, 4_100);
+
+    snapshot.accounts[0].usage.windows[0].used_percent = 91.0;
+    rig.publish(&snapshot, 5_300);
+    assert_eq!(rig.picture().alert.unwrap().kind, AlertKind::UsageLow);
+    rig.sample(false, 100);
+    assert!(rig.tones.contains(&Buzz::Tone(3520)));
+    rig.sample(false, 4_100);
+
+    let window = &mut snapshot.accounts[0].usage.windows[0];
+    window.used_percent = 5.0;
+    window.resets_at = Some(40_000);
+    rig.publish(&snapshot, 20_100);
+    assert_eq!(rig.picture().alert.unwrap().kind, AlertKind::LimitReset);
+    rig.sample(false, 100);
+    assert!(rig.tones.contains(&Buzz::Tone(1175)));
+
+    snapshot.sessions[0].state = SessionState::NeedsYou;
+    snapshot.sessions[0].since = rig.now;
+    rig.publish(&snapshot, 20_200);
+    assert_eq!(rig.picture().alert.unwrap().kind, AlertKind::NeedsYou);
+    rig.sample(false, 10);
+    assert!(rig.tones.contains(&Buzz::Tone(3136)));
+    rig.sample(true, 1_002);
+    assert_eq!(
+        rig.picture().sign,
+        Some(Sign::Result(ResultKind::RemindLater))
+    );
+    rig.sample(false, 500);
+    rig.publish(&snapshot, 20_500);
+    assert!(rig.picture().alert.is_none());
+
+    rig.host_offset = 600_000;
+    rig.publish(&snapshot, 30_000);
+    assert_eq!(rig.picture().alert.unwrap().kind, AlertKind::NeedsYou);
+    rig.lose_result = true;
+    rig.tap();
+    rig.sample(false, 350);
+    assert_eq!(rig.opened, 1);
+    assert_eq!(rig.picture().sign, Some(Sign::Pending));
+    rig.sample(false, 550);
+    assert_eq!(rig.opened, 1);
+    assert_eq!(
+        rig.picture().sign,
+        Some(Sign::Result(ResultKind::KivoriOpened))
+    );
+}
+
+#[test]
+fn older_apps_never_get_a_buoy_data_message_or_read_a_buoy_as_legacy_pip() {
+    for identity in [Capabilities::NONE, Capabilities::PRODUCT_IDENTITY_V1] {
+        let mut rig = Rig::new(SessionConfig {
+            capabilities: identity,
+            protocol_version: ProtocolVersion::new(PROTOCOL_MAJOR, 5),
+            ..SessionConfig::default()
+        });
+        rig.connect();
+        assert_eq!(rig.picture().link, LinkState::UpdateApp);
+        assert!(!rig.session.supports_buoy());
+        assert_eq!(
+            rig.session.identity().map(|identity| identity.product),
+            if identity.is_empty() { None } else { Some(2) }
+        );
+    }
+}
+
+#[test]
+fn a_recognizable_hello_on_a_newer_major_displays_update_buoy() {
+    let mut rig = Rig::new(SessionConfig {
+        protocol_version: ProtocolVersion::new(PROTOCOL_MAJOR + 1, 0),
+        supported_majors: vec![PROTOCOL_MAJOR + 1],
+        ..SessionConfig::default()
+    });
+    rig.connect();
+    assert_eq!(rig.picture().link, LinkState::UpdateBuoy);
+    assert!(rig.picture().time.is_none());
+    assert_eq!(rig.picture().usage.count, 0);
+}

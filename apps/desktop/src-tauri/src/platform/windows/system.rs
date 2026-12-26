@@ -2,6 +2,7 @@
 //! never a guessed 0.
 
 use kivori_model::desk::ClockTime;
+use kivori_protocol::buoy::LocalTime;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -55,9 +56,23 @@ impl SystemProbe for WindowsSystemProbe {
 
 /// The local wall-clock time of day.
 pub fn local_time() -> Option<ClockTime> {
+    local_date_time().map(|local| local.time)
+}
+
+/// Local date and clock time sampled together.
+pub fn local_date_time() -> Option<LocalTime> {
     // SAFETY: `GetLocalTime` takes no arguments and cannot fail.
     let t = unsafe { GetLocalTime() };
-    clock_from_parts(t.wHour, t.wMinute, t.wSecond)
+    Some(LocalTime {
+        time: clock_from_parts(t.wHour, t.wMinute, t.wSecond)?,
+        month: t.wMonth.try_into().ok()?,
+        day: t.wDay.try_into().ok()?,
+        weekday: if t.wDayOfWeek == 0 {
+            7
+        } else {
+            t.wDayOfWeek.try_into().ok()?
+        },
+    })
 }
 
 fn clock_from_parts(hour: u16, minute: u16, second: u16) -> Option<ClockTime> {

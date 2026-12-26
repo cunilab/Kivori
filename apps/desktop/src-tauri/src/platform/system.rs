@@ -1,6 +1,37 @@
 //! CPU and RAM monitoring: OS probes supply raw counters, the math here turns them into the
 //! percentages and the high-load cue the device shows.
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn unix_local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
+    use kivori_model::desk::ClockTime;
+    use kivori_protocol::buoy::LocalTime;
+
+    // SAFETY: `time(NULL)` returns the current time. `localtime_r` writes a valid, local `tm`.
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    if now == -1 {
+        return None;
+    }
+    // SAFETY: all-zero is valid for the integers and null pointer in `tm`.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+        return None;
+    }
+    Some(LocalTime {
+        time: ClockTime {
+            hour: tm.tm_hour.try_into().ok()?,
+            minute: tm.tm_min.try_into().ok()?,
+            second: u8::try_from(tm.tm_sec).ok()?.min(59),
+        },
+        month: (tm.tm_mon + 1).try_into().ok()?,
+        day: tm.tm_mday.try_into().ok()?,
+        weekday: if tm.tm_wday == 0 {
+            7
+        } else {
+            tm.tm_wday.try_into().ok()?
+        },
+    })
+}
+
 /// Cumulative CPU time counters since boot, in any unit, as long as both samples use the same one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CpuTimes {

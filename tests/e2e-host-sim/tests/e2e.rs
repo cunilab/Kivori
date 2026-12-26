@@ -18,6 +18,9 @@ use kivori_model::{Capabilities, CompanionState, ConnectionState, SendableState}
 use kivori_protocol::message::Presentation;
 use kivori_protocol::{ControlId, FirmwareVersion, InputEvent, InputKind};
 
+#[path = "buoy/scenarios.rs"]
+mod buoy;
+
 /// A shared in-memory duplex link: two byte queues between the desktop and the firmware.
 #[derive(Default)]
 struct Wire {
