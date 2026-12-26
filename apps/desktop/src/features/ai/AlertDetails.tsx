@@ -1,8 +1,35 @@
 import type { ReactElement, ReactNode } from 'react';
+import { Button } from '@kivori/ui/components/button';
 import { format, strings } from '@/lib/i18n/strings';
 import type { AiHookPreviewDto } from '@/lib/ipc/types';
 
 const t = strings.ai;
+
+export function AlertRefusal({
+  title,
+  message,
+  onClose,
+}: {
+  title: string;
+  message: string;
+  onClose: () => void;
+}): ReactElement {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <p role="alert" className="text-sm wrap-anywhere text-destructive">
+        {message}
+      </p>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`${t.recovery.close}: ${title}`}
+        onClick={onClose}
+      >
+        {t.recovery.close}
+      </Button>
+    </div>
+  );
+}
 
 /** The exact files, copies and lines, for whoever wants them. Closed until asked for. */
 export function AlertDetails({ children }: { children: ReactNode }): ReactElement {

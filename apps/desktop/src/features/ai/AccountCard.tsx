@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { toast } from 'sonner';
 import {
@@ -32,7 +32,7 @@ import {
   updateAiAccount,
 } from '@/lib/ipc';
 import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
-import { AlertDetails, AlertLines } from './AlertDetails';
+import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
 import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
 import { errorText, lostFile, movesAnotherHook, needsRecovery } from './errors';
@@ -99,10 +99,12 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
 
 function Alerts({
   account,
+  busy,
   now,
   onAdd,
 }: {
   account: AiAccountDto;
+  busy: boolean;
   now: number;
   onAdd: () => void;
 }): ReactElement | null {
@@ -153,7 +155,7 @@ function Alerts({
         </p>
       ) : null}
       {hooks === 'outdated' || hooks === 'notInstalled' ? (
-        <Button size="sm" variant="outline" onClick={onAdd}>
+        <Button size="sm" variant="outline" disabled={busy} onClick={onAdd}>
           {hooks === 'outdated' ? t.actions.updateLines : t.actions.addLines}
         </Button>
       ) : null}
@@ -194,9 +196,15 @@ function TestResult({ account, now }: { account: AiAccountDto; now: number }): R
 export function AccountCard({
   account,
   now,
+  refusal,
+  onTryAlerts,
+  onCloseRefusal,
 }: {
   account: AiAccountDto;
   now: number;
+  refusal: string | null;
+  onTryAlerts: () => (message: string) => void;
+  onCloseRefusal: () => void;
 }): ReactElement {
   const { id, name, provider, folder, usageEnabled, alertsEnabled, hooks, usage } = account;
   const tool = t.tool[provider];
@@ -209,11 +217,12 @@ export function AccountCard({
   const [recovery, setRecovery] = useState<{ message: string; file: string } | null>(null);
   const [tested, setTested] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Kept with what the switch said then: once that changes, the refusal is no longer true.
-  const [refusal, setRefusal] = useState<{ message: string; alertsEnabled: boolean } | null>(null);
-  if (refusal && refusal.alertsEnabled !== alertsEnabled) setRefusal(null);
+  // Lock before React has rendered the disabled controls.
+  const running = useRef(false);
 
   const run = (action: () => Promise<unknown>, say: (text: string) => void = toast.error): void => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     action()
       .catch((error: unknown) => {
@@ -221,20 +230,24 @@ export function AccountCard({
         if (needsRecovery(error)) setRecovery({ message: errorText(error), file: lostFile(error) });
         else say(errorText(error, alertsEnabled));
       })
-      .finally(() => setBusy(false));
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
   };
   /** Switching alerts on and "Update lines": a refusal stays on the card. */
   const tryAlerts = (action: () => Promise<unknown>): void => {
-    setRefusal(null);
-    run(action, (message) => setRefusal({ message, alertsEnabled }));
+    if (!running.current) run(action, onTryAlerts());
   };
   const change = (next: Partial<{ name: string; usageEnabled: boolean; alertsEnabled: boolean }>) =>
     updateAiAccount({ id, name, usageEnabled, alertsEnabled, ...next });
-  const showLines = (): void => tryAlerts(async () => setPreview(await previewAiHooks(id)));
+  const showLines = (): void => {
+    if (!preview) tryAlerts(async () => setPreview(await previewAiHooks(id)));
+  };
 
   const removeFromDialog = (action: () => Promise<unknown>, close: () => void): void => {
-    setRemovalProblem(null);
     run(async () => {
+      setRemovalProblem(null);
       try {
         await action();
       } catch (error) {
@@ -288,6 +301,7 @@ export function AccountCard({
               checked={alertsEnabled}
               disabled={busy}
               onCheckedChange={(checked) => {
+                if (running.current) return;
                 if (checked) {
                   // Codex has to be asked to trust the lines, even ones that are already there.
                   if (hooks === 'installed' && provider !== 'codex') {
@@ -304,22 +318,8 @@ export function AccountCard({
           <p className="text-sm text-muted-foreground">{t.usage.cost}</p>
         ) : null}
 
-        <Alerts account={account} now={now} onAdd={showLines} />
-        {refusal ? (
-          <div className="flex items-start justify-between gap-2">
-            <p role="alert" className="text-sm wrap-anywhere text-destructive">
-              {refusal.message}
-            </p>
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`${t.recovery.close}: ${title}`}
-              onClick={() => setRefusal(null)}
-            >
-              {t.recovery.close}
-            </Button>
-          </div>
-        ) : null}
+        <Alerts account={account} busy={busy} now={now} onAdd={showLines} />
+        {refusal ? <AlertRefusal title={title} message={refusal} onClose={onCloseRefusal} /> : null}
 
         {renaming === null ? (
           <div className="flex flex-wrap gap-2">
@@ -339,6 +339,7 @@ export function AccountCard({
               size="sm"
               variant="ghost"
               aria-label={`${t.actions.rename}: ${title}`}
+              disabled={busy}
               onClick={() => setRenaming(name)}
             >
               {t.actions.rename}
@@ -392,10 +393,13 @@ export function AccountCard({
           <AlertDialogFooter>
             <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
             <AlertDialogAction
+              disabled={busy}
               onClick={() => {
-                const shown = preview;
-                setPreview(null);
-                if (shown) tryAlerts(() => installAiHooks(id, shown.fingerprint));
+                if (!preview) return;
+                tryAlerts(async () => {
+                  setPreview(null);
+                  await installAiHooks(id, preview.fingerprint);
+                });
               }}
             >
               {hooks === 'outdated' ? t.actions.updateLines : t.turnOn.button}

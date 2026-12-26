@@ -15,13 +15,14 @@ import { Card, CardContent } from '@kivori/ui/components/card';
 import { format, strings } from '@/lib/i18n/strings';
 import { installAiHooks, previewAiHooks } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
-import { AlertDetails, AlertLines } from './AlertDetails';
+import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
 import { errorText, lostFile, namesSettingsFile, needsRecovery } from './errors';
 
 const t = strings.ai;
 
-type Step =
-  { account: AiAccountDto; preview: AiHookPreviewDto } | { account: AiAccountDto; problem: string };
+type Step = { account: AiAccountDto; refuse: (problem: string) => void } & (
+  { preview: AiHookPreviewDto } | { problem: string }
+);
 
 const problemOf = (account: AiAccountDto, error: unknown): string => {
   if (namesSettingsFile(error)) return errorText(error, account.alertsEnabled);
@@ -31,25 +32,33 @@ const problemOf = (account: AiAccountDto, error: unknown): string => {
     : said;
 };
 
-async function look(account: AiAccountDto): Promise<Step> {
+async function look(account: AiAccountDto, refuse: Step['refuse']): Promise<Step> {
   try {
-    return { account, preview: await previewAiHooks(account.id) };
+    return { account, refuse, preview: await previewAiHooks(account.id) };
   } catch (error) {
-    return { account, problem: problemOf(account, error) };
+    return { account, refuse, problem: problemOf(account, error) };
   }
 }
 
 /** The one question about alerts for the accounts Kivori found. Nothing changes without the yes. */
-export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): ReactElement | null {
+export function AlertsQuestion({
+  accounts,
+  problems,
+  onTryAlerts,
+  onCloseRefusal,
+}: {
+  accounts: AiAccountDto[];
+  problems: { account: AiAccountDto; problem: string }[];
+  onTryAlerts: (account: AiAccountDto) => Step['refuse'];
+  onCloseRefusal: (id: string) => void;
+}): ReactElement | null {
   const [steps, setSteps] = useState<Step[] | null>(null);
-  const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   if (!accounts.length && !problems.length) return null;
 
   const see = (): void => {
     setBusy(true);
-    setProblems([]);
-    void Promise.all(accounts.map(look))
+    void Promise.all(accounts.map((account) => look(account, onTryAlerts(account))))
       .then(setSteps)
       .finally(() => setBusy(false));
   };
@@ -57,19 +66,17 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
   // One file at a time, and a failed one does not stop the others.
   const yes = async (shown: Step[]): Promise<void> => {
     setBusy(true);
-    const failed: string[] = [];
     for (const step of shown) {
       if ('problem' in step) {
-        failed.push(step.problem);
+        step.refuse(step.problem);
         continue;
       }
       try {
         await installAiHooks(step.account.id, step.preview.fingerprint);
       } catch (error) {
-        failed.push(problemOf(step.account, error));
+        step.refuse(problemOf(step.account, error));
       }
     }
-    setProblems(failed);
     setBusy(false);
   };
 
@@ -91,13 +98,14 @@ export function AlertsQuestion({ accounts }: { accounts: AiAccountDto[] }): Reac
             </Button>
           </>
         ) : null}
-        {problems.length ? (
-          <ul role="alert" className="space-y-1 text-sm wrap-anywhere text-destructive">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        ) : null}
+        {problems.map(({ account, problem }) => (
+          <AlertRefusal
+            key={account.id}
+            title={titleOf(account)}
+            message={problem}
+            onClose={() => onCloseRefusal(account.id)}
+          />
+        ))}
       </CardContent>
 
       <AlertDialog open={steps !== null} onOpenChange={(open) => !open && setSteps(null)}>

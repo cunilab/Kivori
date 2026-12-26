@@ -16,7 +16,7 @@ import { PageTabs } from '@/components/kivori/page-tabs';
 import { useAiSnapshot } from '@/hooks/use-kivori';
 import { format, strings } from '@/lib/i18n/strings';
 import { searchAiAccounts } from '@/lib/ipc';
-import { AI_ACCOUNTS_MAX, type AiSnapshotDto } from '@/lib/ipc/types';
+import { AI_ACCOUNTS_MAX, type AiAccountDto, type AiSnapshotDto } from '@/lib/ipc/types';
 import { AccountCard } from './AccountCard';
 import { AddAccount } from './AddAccount';
 import { AlertsQuestion } from './AlertsQuestion';
@@ -77,8 +77,40 @@ function Search({ snapshot }: { snapshot: AiSnapshotDto }): ReactElement {
   );
 }
 
+type AlertAttempt = Pick<AiAccountDto, 'id' | 'alertsEnabled'> & {
+  source: 'card' | 'question';
+  problem: string | null;
+};
+
 function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): ReactElement {
+  const { accounts } = snapshot;
   const [byHand, setByHand] = useState(false);
+  const [attempts, setAttempts] = useState<AlertAttempt[]>([]);
+  // Remove old refusals when the account goes away or its switch changes.
+  const current = attempts.filter((attempt) =>
+    accounts.some(
+      ({ id, alertsEnabled }) => id === attempt.id && alertsEnabled === attempt.alertsEnabled,
+    ),
+  );
+  if (current.length !== attempts.length) setAttempts(current);
+
+  const clearAttempt = (id: string): void => {
+    setAttempts((previous) => previous.filter((attempt) => attempt.id !== id));
+  };
+  const beginAttempt = (
+    { id, alertsEnabled }: AiAccountDto,
+    source: AlertAttempt['source'],
+  ): ((problem: string) => void) => {
+    const started: AlertAttempt = { id, alertsEnabled, source, problem: null };
+    setAttempts((previous) => [...previous.filter((attempt) => attempt.id !== id), started]);
+    return (problem) => {
+      // A retry from either place replaces this attempt, so its late answer is dropped.
+      setAttempts((previous) =>
+        previous.map((attempt) => (attempt === started ? { ...started, problem } : attempt)),
+      );
+    };
+  };
+
   return (
     <>
       <Card size="sm">
@@ -88,11 +120,31 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
         </CardHeader>
       </Card>
       <Search snapshot={snapshot} />
-      <AlertsQuestion accounts={snapshot.accounts.filter((account) => account.asksAlerts)} />
-      {snapshot.accounts.length ? (
+      <AlertsQuestion
+        accounts={accounts.filter((account) => account.asksAlerts)}
+        problems={accounts.flatMap((account) => {
+          const problem = current.find(
+            ({ id, source }) => id === account.id && source === 'question',
+          )?.problem;
+          return problem ? [{ account, problem }] : [];
+        })}
+        onTryAlerts={(account) => beginAttempt(account, 'question')}
+        onCloseRefusal={clearAttempt}
+      />
+      {accounts.length ? (
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          {snapshot.accounts.map((account) => (
-            <AccountCard key={account.id} account={account} now={now} />
+          {accounts.map((account) => (
+            <AccountCard
+              key={account.id}
+              account={account}
+              now={now}
+              refusal={
+                current.find(({ id, source }) => id === account.id && source === 'card')?.problem ??
+                null
+              }
+              onTryAlerts={() => beginAttempt(account, 'card')}
+              onCloseRefusal={() => clearAttempt(account.id)}
+            />
           ))}
         </div>
       ) : null}

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { toast } from 'sonner';
@@ -15,7 +15,12 @@ import {
   updateAiAccount,
 } from '../../../lib/ipc';
 import type { AiSearchDto } from '../../../lib/ipc/types';
-import { mockAiSnapshot, mockResetAi } from '../../../lib/ipc/mock-ai';
+import {
+  mockAiSnapshot,
+  mockInstallAiHooks,
+  mockPreviewAiHooks,
+  mockResetAi,
+} from '../../../lib/ipc/mock-ai';
 import { AiPage } from '../AiPage';
 import { account } from './fixtures';
 
@@ -236,6 +241,97 @@ describe('AI accounts', () => {
     vi.mocked(installAiHooks).mockImplementation(actual.installAiHooks);
   });
 
+  it('keeps one alert refusal for an account that is tried from both routes', async () => {
+    const user = open('?ai=found');
+    render(<AiPage />);
+    const codex = await card('Codex · Codex');
+    const question = screen.getByTestId('ai-alerts-question');
+    const fail = 'settingsSharedMatcher:D:\\settings\\hooks.json';
+    const confirm = async (): Promise<void> => {
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
+    };
+    const turnOn = within(question).getByRole('button', { name: 'Turn on alerts' });
+    const alerts = within(codex).getByRole('switch', { name: 'Alerts: Codex · Codex' });
+    // Leave Claude's preview ready so the batch can confirm its other account.
+    await vi.mocked(previewAiHooks).withImplementation(
+      async (id) => {
+        if (id === 'f-codex') throw fail;
+        return mockPreviewAiHooks(id);
+      },
+      async () => {
+        await user.click(turnOn);
+        await confirm();
+      },
+    );
+    expect(await within(question).findByRole('alert')).toHaveTextContent('shares a group');
+
+    vi.mocked(previewAiHooks).mockRejectedValueOnce(fail);
+    await user.click(alerts);
+    expect(await within(codex).findByRole('alert')).toHaveTextContent('shares a group');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+    vi.mocked(installAiHooks).mockRejectedValueOnce(fail);
+    await user.click(turnOn);
+    expect(within(codex).queryByRole('alert', { hidden: true })).not.toBeInTheDocument();
+    await confirm();
+    expect(await within(question).findByRole('alert')).toHaveTextContent('shares a group');
+
+    await user.click(alerts);
+    await confirm();
+    await waitFor(() => expect(alerts).toBeChecked());
+    expect(question).not.toBeInTheDocument();
+  });
+
+  it('closes or removes only the batch refusal for the chosen account', async () => {
+    const user = open('?ai=found');
+    render(<AiPage />);
+    const codex = await card('Codex · Codex');
+    const question = screen.getByTestId('ai-alerts-question');
+    vi.mocked(installAiHooks)
+      .mockRejectedValueOnce('settingsUnreadable')
+      .mockRejectedValueOnce('settingsUnreadable');
+    await user.click(within(question).getByRole('button', { name: 'Turn on alerts' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
+    const closeClaude = await within(question).findByRole('button', {
+      name: 'Close: Claude Code · Claude',
+    });
+    expect(question).toHaveTextContent('.claude\\settings.json');
+    expect(question).toHaveTextContent('.codex\\hooks.json');
+    await user.click(closeClaude);
+    expect(question).not.toHaveTextContent('.claude\\settings.json');
+    expect(question).toHaveTextContent('.codex\\hooks.json');
+
+    await user.click(within(codex).getByRole('button', { name: 'Remove: Codex · Codex' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Remove account',
+      }),
+    );
+    await waitFor(() => expect(codex).not.toBeInTheDocument());
+    expect(question).not.toHaveTextContent('.codex\\hooks.json');
+    expect(question).toHaveTextContent('For Claude.');
+  });
+
+  it('drops a batch refusal when an updated snapshot says the account has alerts on', async () => {
+    const user = open('?ai=found');
+    render(<AiPage />);
+    const question = await screen.findByTestId('ai-alerts-question');
+    vi.mocked(installAiHooks)
+      .mockRejectedValueOnce('settingsUnreadable')
+      .mockRejectedValueOnce('settingsChanged');
+    await user.click(within(question).getByRole('button', { name: 'Turn on alerts' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
+    expect(await within(question).findByText(/changed since you looked/)).toBeVisible();
+    await act(async () => {
+      mockInstallAiHooks('f-codex', 'mock');
+    });
+    expect(question).not.toHaveTextContent('changed since you looked');
+    expect(question).toHaveTextContent('could not be read');
+  });
+
   it('shows a shared group before confirmation and still turns on the other account', async () => {
     const user = open('?ai=found');
     render(<AiPage />);
@@ -252,10 +348,10 @@ describe('AI accounts', () => {
           'Another hook shares a group with a Kivori line in D:\\settings\\hooks.json',
         );
         expect(dialog).toHaveTextContent(
-          'Move the other hook to a new group at the end of the same event, with the same matcher if there is one',
+          'Move that hook to a new group at the end of the same event, keeping any matcher',
         );
         expect(dialog).toHaveTextContent(
-          'Codex treats a moved hook as new. Check it there with /hooks.',
+          'Codex treats it as new, so it can turn back on if you switched it off. Check with /hooks.',
         );
         expect(dialog).not.toHaveTextContent('Turn alerts off and on again');
         await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
@@ -403,10 +499,10 @@ describe('AI accounts', () => {
       const problem = await within(dialog).findByRole('alert');
       expect(problem).toHaveTextContent('D:\\settings\\hooks.json');
       expect(problem).toHaveTextContent(
-        'Move the other hook to a new group at the end of the same event, with the same matcher if there is one',
+        'Move that hook to a new group at the end of the same event, keeping any matcher',
       );
       expect(problem).toHaveTextContent(
-        'Codex treats a moved hook as new. Check it there with /hooks.',
+        'Codex treats it as new, so it can turn back on if you switched it off. Check with /hooks.',
       );
       expect(problem).toHaveTextContent('The Alerts switch stays on.');
       expect(problem).not.toHaveTextContent('Turn alerts off and on again');
@@ -475,6 +571,74 @@ describe('AI accounts', () => {
     await waitFor(() => expect(remove).toBeEnabled());
     await user.click(remove);
     expect(await screen.findByRole('alertdialog')).toBeVisible();
+  });
+
+  it.each(['Add lines', 'Update lines'])(
+    'blocks repeat %s while a preview is pending',
+    async (label) => {
+      const user = open('?ai=sample');
+      mockAiSnapshot().accounts[2].hooks = label === 'Add lines' ? 'notInstalled' : 'outdated';
+      const reply = mockPreviewAiHooks('a3');
+      let finish = (): void => {};
+      const pending = new Promise<void>((resolve) => (finish = resolve));
+      vi.mocked(previewAiHooks)
+        .mockClear()
+        .mockImplementationOnce(async () => {
+          await pending;
+          return reply;
+        });
+      render(<AiPage />);
+      const personal = await card('Codex · Personal');
+      const lines = within(personal).getByRole('button', { name: label });
+      const alerts = within(personal).getByRole('switch', { name: 'Alerts: Codex · Personal' });
+      const usage = within(personal).getByRole('switch', { name: 'Read usage: Codex · Personal' });
+      const rename = within(personal).getByRole('button', { name: 'Rename: Codex · Personal' });
+      const remove = within(personal).getByRole('button', { name: 'Remove: Codex · Personal' });
+      await user.click(lines);
+      await user.click(lines);
+      expect(previewAiHooks).toHaveBeenCalledExactlyOnceWith('a3');
+      for (const button of [lines, rename, remove]) expect(button).toBeDisabled();
+      for (const toggle of [alerts, usage]) expect(toggle).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+      await act(async () => finish());
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      expect(lines).toBeEnabled();
+      expect(installAiHooks).not.toHaveBeenCalled();
+    },
+  );
+
+  it('holds the card busy until its single confirmed install finishes', async () => {
+    const user = open('?ai=sample');
+    mockAiSnapshot().accounts[2].hooks = 'outdated';
+    let finish = (): void => {};
+    const pending = new Promise<void>((resolve) => (finish = resolve));
+    vi.mocked(installAiHooks).mockImplementationOnce(async () => {
+      await pending;
+      return mockAiSnapshot();
+    });
+    render(<AiPage />);
+    const personal = await card('Codex · Personal');
+    const lines = within(personal).getByRole('button', { name: 'Update lines' });
+    const remove = within(personal).getByRole('button', { name: 'Remove: Codex · Personal' });
+    await user.click(lines);
+    const dialog = await screen.findByRole('alertdialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Update lines' });
+    act(() => {
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+    });
+    await user.click(lines);
+    expect(installAiHooks).toHaveBeenCalledExactlyOnceWith('a3', 'mock');
+    expect(lines).toBeDisabled();
+    expect(remove).toBeDisabled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await act(async () => finish());
+    await waitFor(() => expect(remove).toBeEnabled());
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('keeps a refused Update lines on the card until it is closed or tried again', async () => {
