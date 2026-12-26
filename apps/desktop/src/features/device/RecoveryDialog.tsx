@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useRef, type ReactElement } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,14 +29,20 @@ export function RecoveryDialog({
   disabled?: boolean;
 }): ReactElement {
   const t = strings.recovery;
+  const cancel = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent initialFocus={cancel}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t.title}</AlertDialogTitle>
           <AlertDialogDescription>{t.description}</AlertDialogDescription>
         </AlertDialogHeader>
-        {target ? <p className="text-sm font-medium">{format(t.target, { target })}</p> : null}
+        {target ? (
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">{format(t.target, { target })}</p>
+            <p>{format(t.matchTarget, { target })}</p>
+          </div>
+        ) : null}
         <ol className="space-y-2 text-sm">
           {t.steps.map((step, index) => (
             <li key={step} className="flex items-start gap-3">
@@ -51,7 +57,7 @@ export function RecoveryDialog({
           ))}
         </ol>
         <AlertDialogFooter>
-          <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
+          <AlertDialogCancel ref={cancel}>{t.cancel}</AlertDialogCancel>
           <AlertDialogAction disabled={disabled} onClick={onRestore}>
             {t.confirm}
           </AlertDialogAction>

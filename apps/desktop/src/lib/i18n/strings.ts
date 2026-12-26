@@ -1375,6 +1375,7 @@ export const strings = {
   },
   recovery: {
     target: 'Restore firmware for {target}.',
+    matchTarget: 'Only continue if your board is a {target}.',
     title: 'Restore your Kivori',
     description:
       'This puts the firmware bundled with this app back on your Kivori. Connect only one Kivori.',

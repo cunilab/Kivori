@@ -226,7 +226,7 @@ pub enum RecoveryDecision {
         /// Board wire number.
         board: u16,
     },
-    /// More than one catalog pair could be on this port: the user must pick, then confirm again.
+    /// The user must pick a catalog pair and confirm it before recovery can continue.
     Choose(Vec<RestoreOption>),
     /// Recovery cannot establish a supported, matching product/board target.
     Refuse(RecoveryRefusal),
@@ -313,22 +313,23 @@ pub fn decide_recovery(
     if candidates.is_empty() {
         return RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate);
     }
-    let [(product, board)] = candidates.as_slice() else {
-        return RecoveryDecision::Choose(
-            candidates
-                .iter()
-                .map(|(product, board)| RestoreOption {
-                    id: product.id.clone(),
-                    name: product.display_name.clone(),
-                    board: board.id.clone(),
-                    board_name: board.display_name.clone(),
-                })
-                .collect(),
-        );
-    };
+    let confirm_bare_drive = usb.is_none() && chosen_board.is_none();
+    if candidates.len() != 1 || confirm_bare_drive {
+        return RecoveryDecision::Choose(candidates.into_iter().map(restore_option).collect());
+    }
+    let (product, board) = candidates[0];
     RecoveryDecision::Proceed {
         product: product.number,
         board: board.number,
+    }
+}
+
+fn restore_option((product, board): (&Product, &Board)) -> RestoreOption {
+    RestoreOption {
+        id: product.id.clone(),
+        name: product.display_name.clone(),
+        board: board.id.clone(),
+        board_name: board.display_name.clone(),
     }
 }
 
@@ -437,6 +438,23 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn bare_boot_drive_needs_an_exact_pair_even_when_a_product_has_one_board() {
+        let catalog = Catalog::embedded();
+        assert!(matches!(
+            decide_recovery(catalog, None, Some("buoy"), None, None),
+            RecoveryDecision::Choose(options) if options.len() == 1 && options[0].id == "buoy"
+        ));
+        let (product, board) = catalog.by_wire(2, 2).unwrap();
+        assert_eq!(
+            decide_recovery(catalog, None, Some(&product.id), Some(&board.id), None),
+            RecoveryDecision::Proceed {
+                product: 2,
+                board: 2
+            }
+        );
     }
 
     #[test]

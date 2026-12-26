@@ -290,7 +290,10 @@ describe('firmware update', () => {
     const user = userEvent.setup();
     render(<FirmwareUpdate connected={false} />);
     await user.click(await screen.findByRole('button', { name: 'Choose Fixture on Board A' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(screen.getByText(/only continue if your board is a Fixture/i)).toBeInTheDocument();
+    await waitFor(() => expect(cancel).toHaveFocus());
+    await user.keyboard('{Enter}');
     expect(bridge.restore).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Choose Fixture on Board B' }));
     expect(await screen.findByText('Restore firmware for Fixture / Board B.')).toBeInTheDocument();
