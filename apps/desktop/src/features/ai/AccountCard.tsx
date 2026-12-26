@@ -209,20 +209,28 @@ export function AccountCard({
   const [recovery, setRecovery] = useState<{ message: string; file: string } | null>(null);
   const [tested, setTested] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Kept with what the switch said then: once that changes, the refusal is no longer true.
+  const [refusal, setRefusal] = useState<{ message: string; alertsEnabled: boolean } | null>(null);
+  if (refusal && refusal.alertsEnabled !== alertsEnabled) setRefusal(null);
 
-  const run = (action: () => Promise<unknown>): void => {
+  const run = (action: () => Promise<unknown>, say: (text: string) => void = toast.error): void => {
     setBusy(true);
     action()
       .catch((error: unknown) => {
         // Stays until it is read: a passing message would take the copy's path with it.
         if (needsRecovery(error)) setRecovery({ message: errorText(error), file: lostFile(error) });
-        else toast.error(errorText(error, alertsEnabled));
+        else say(errorText(error, alertsEnabled));
       })
       .finally(() => setBusy(false));
   };
+  /** Switching alerts on and "Update lines": a refusal stays on the card. */
+  const tryAlerts = (action: () => Promise<unknown>): void => {
+    setRefusal(null);
+    run(action, (message) => setRefusal({ message, alertsEnabled }));
+  };
   const change = (next: Partial<{ name: string; usageEnabled: boolean; alertsEnabled: boolean }>) =>
     updateAiAccount({ id, name, usageEnabled, alertsEnabled, ...next });
-  const showLines = (): void => run(async () => setPreview(await previewAiHooks(id)));
+  const showLines = (): void => tryAlerts(async () => setPreview(await previewAiHooks(id)));
 
   const removeFromDialog = (action: () => Promise<unknown>, close: () => void): void => {
     setRemovalProblem(null);
@@ -283,7 +291,7 @@ export function AccountCard({
                 if (checked) {
                   // Codex has to be asked to trust the lines, even ones that are already there.
                   if (hooks === 'installed' && provider !== 'codex') {
-                    run(() => change({ alertsEnabled: true }));
+                    tryAlerts(() => change({ alertsEnabled: true }));
                   } else showLines();
                 } else if (hooks === 'notInstalled') run(() => change({ alertsEnabled: false }));
                 else setTurningOff(true);
@@ -297,6 +305,21 @@ export function AccountCard({
         ) : null}
 
         <Alerts account={account} now={now} onAdd={showLines} />
+        {refusal ? (
+          <div className="flex items-start justify-between gap-2">
+            <p role="alert" className="text-sm wrap-anywhere text-destructive">
+              {refusal.message}
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`${t.recovery.close}: ${title}`}
+              onClick={() => setRefusal(null)}
+            >
+              {t.recovery.close}
+            </Button>
+          </div>
+        ) : null}
 
         {renaming === null ? (
           <div className="flex flex-wrap gap-2">
@@ -324,6 +347,7 @@ export function AccountCard({
               size="sm"
               variant="ghost"
               aria-label={`${t.actions.remove}: ${title}`}
+              disabled={busy}
               onClick={() => setRemoving(true)}
             >
               {t.actions.remove}
@@ -371,7 +395,7 @@ export function AccountCard({
               onClick={() => {
                 const shown = preview;
                 setPreview(null);
-                if (shown) run(() => installAiHooks(id, shown.fingerprint));
+                if (shown) tryAlerts(() => installAiHooks(id, shown.fingerprint));
               }}
             >
               {hooks === 'outdated' ? t.actions.updateLines : t.turnOn.button}

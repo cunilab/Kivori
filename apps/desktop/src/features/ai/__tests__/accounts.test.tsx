@@ -1,12 +1,14 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getAiSnapshot,
   installAiHooks,
   previewAiHooks,
+  refreshAiUsage,
   removeAiAccount,
   removeAiHooks,
   searchAiAccounts,
@@ -24,6 +26,7 @@ vi.mock('../../../lib/ipc', async (original) => {
     getAiSnapshot: vi.fn(actual.getAiSnapshot),
     installAiHooks: vi.fn(actual.installAiHooks),
     previewAiHooks: vi.fn(actual.previewAiHooks),
+    refreshAiUsage: vi.fn(actual.refreshAiUsage),
     removeAiAccount: vi.fn(actual.removeAiAccount),
     removeAiHooks: vi.fn(actual.removeAiHooks),
     searchAiAccounts: vi.fn(actual.searchAiAccounts),
@@ -248,7 +251,12 @@ describe('AI accounts', () => {
         expect(dialog).toHaveTextContent(
           'Another hook shares a group with a Kivori line in D:\\settings\\hooks.json',
         );
-        expect(dialog).toHaveTextContent('Move the other hook to its own group');
+        expect(dialog).toHaveTextContent(
+          'Move the other hook to a new group at the end of the same event, with the same matcher if there is one',
+        );
+        expect(dialog).toHaveTextContent(
+          'Codex treats a moved hook as new. Check it there with /hooks.',
+        );
         expect(dialog).not.toHaveTextContent('Turn alerts off and on again');
         await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
         await waitFor(() => expect(installAiHooks).toHaveBeenCalledTimes(1));
@@ -394,8 +402,13 @@ describe('AI accounts', () => {
       await user.click(within(dialog).getByRole('button', { name: action }));
       const problem = await within(dialog).findByRole('alert');
       expect(problem).toHaveTextContent('D:\\settings\\hooks.json');
-      expect(problem).toHaveTextContent('Move the other hook to its own group');
-      expect(problem).toHaveTextContent('Alerts are still on.');
+      expect(problem).toHaveTextContent(
+        'Move the other hook to a new group at the end of the same event, with the same matcher if there is one',
+      );
+      expect(problem).toHaveTextContent(
+        'Codex treats a moved hook as new. Check it there with /hooks.',
+      );
+      expect(problem).toHaveTextContent('The Alerts switch stays on.');
       expect(problem).not.toHaveTextContent('Turn alerts off and on again');
       if (action === 'Remove account') {
         expect(vi.mocked(removeAiAccount).mock.lastCall?.[1]).toBe(false);
@@ -404,6 +417,183 @@ describe('AI accounts', () => {
       expect(alerts).toBeChecked();
     },
   );
+
+  it.each(['Turn off', 'Remove account'])(
+    'holds the %s dialog while it works, then closes it on an ordinary error',
+    async (action) => {
+      let fail = (_: string): void => {};
+      const pending = new Promise<never>((_, reject) => (fail = reject));
+      vi.mocked(action === 'Turn off' ? removeAiHooks : removeAiAccount).mockReturnValueOnce(
+        pending,
+      );
+      const said = vi.spyOn(toast, 'error');
+      const user = open('?ai=sample');
+      render(<AiPage />);
+      const personal = await card('Codex · Personal');
+      const alerts = within(personal).getByRole('switch', { name: 'Alerts: Codex · Personal' });
+      await user.click(
+        action === 'Turn off'
+          ? alerts
+          : within(personal).getByRole('button', { name: 'Remove: Codex · Personal' }),
+      );
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: action }));
+      expect(within(dialog).getByRole('button', { name: action })).toBeDisabled();
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(dialog).toBeInTheDocument();
+
+      fail('settingsUnreadable');
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      expect(said).toHaveBeenCalledExactlyOnceWith(
+        'The settings file could not be read, so Kivori left it alone.',
+      );
+      expect(alerts).toBeChecked();
+      said.mockRestore();
+    },
+  );
+
+  it('keeps Remove and Test off while the card is busy', async () => {
+    let finish = (): void => {};
+    const pending = new Promise<void>((resolve) => (finish = resolve));
+    vi.mocked(refreshAiUsage).mockImplementationOnce(async () => {
+      await pending;
+      return mockAiSnapshot();
+    });
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const home = await card('Claude Code · Home');
+    const test = within(home).getByRole('button', { name: 'Test: Claude Code · Home' });
+    const remove = within(home).getByRole('button', { name: 'Remove: Claude Code · Home' });
+    await user.click(test);
+    expect(test).toBeDisabled();
+    expect(remove).toBeDisabled();
+    await user.click(remove);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    finish();
+    await waitFor(() => expect(remove).toBeEnabled());
+    await user.click(remove);
+    expect(await screen.findByRole('alertdialog')).toBeVisible();
+  });
+
+  it('keeps a refused Update lines on the card until it is closed or tried again', async () => {
+    const user = open('?ai=sample');
+    mockAiSnapshot().accounts[2].hooks = 'outdated';
+    render(<AiPage />);
+    const personal = await card('Codex · Personal');
+    const update = within(personal).getByRole('button', { name: /^Update lines/ });
+    // Also behind an open dialog, which hides the card from the accessibility tree.
+    const refusal = (): HTMLElement | null =>
+      within(personal).queryByRole('alert', { hidden: true });
+    const confirm = async (): Promise<void> => {
+      await user.click(update);
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Update lines' }));
+    };
+
+    // Refused when Kivori looks at the file.
+    vi.mocked(previewAiHooks).mockRejectedValueOnce(
+      'settingsSharedMatcher:D:\\settings\\hooks.json',
+    );
+    await user.click(update);
+    const problem = await within(personal).findByRole('alert');
+    expect(problem).toHaveTextContent('D:\\settings\\hooks.json');
+    expect(problem).toHaveTextContent('The Alerts switch stays on.');
+    await user.click(within(personal).getByRole('button', { name: 'Close: Codex · Personal' }));
+    expect(refusal()).not.toBeInTheDocument();
+
+    // Refused after the yes, and gone as soon as it is tried again.
+    vi.mocked(installAiHooks).mockRejectedValueOnce('settingsChanged');
+    await confirm();
+    expect(await within(personal).findByRole('alert')).toHaveTextContent(
+      'changed since you looked',
+    );
+    await user.click(update);
+    expect(refusal()).not.toBeInTheDocument();
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+    );
+
+    // It goes too once alerts are off, where "stays on" would no longer be true.
+    vi.mocked(installAiHooks).mockRejectedValueOnce(
+      'settingsSharedPosition:D:\\settings\\hooks.json',
+    );
+    await confirm();
+    expect(await within(personal).findByRole('alert')).toHaveTextContent('would move another hook');
+    const alerts = within(personal).getByRole('switch', { name: 'Alerts: Codex · Personal' });
+    await user.click(alerts);
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Turn off' }),
+    );
+    await waitFor(() => expect(alerts).not.toBeChecked());
+    expect(refusal()).not.toBeInTheDocument();
+  });
+
+  it('keeps a refused Alerts switch on the card until it is tried again', async () => {
+    const user = open('?ai=sample');
+    render(<AiPage />);
+    const side = await card('Codex · Side');
+    const alerts = within(side).getByRole('switch', { name: 'Alerts: Codex · Side' });
+
+    vi.mocked(previewAiHooks).mockRejectedValueOnce('settingsUnreadable');
+    await user.click(alerts);
+    const problem = await within(side).findByRole('alert');
+    expect(problem).toHaveTextContent('could not be read');
+    expect(problem).not.toHaveTextContent('stays on');
+
+    vi.mocked(installAiHooks).mockRejectedValueOnce('settingsLinkBroken');
+    await user.click(alerts);
+    expect(within(side).queryByRole('alert', { hidden: true })).not.toBeInTheDocument();
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Turn on alerts',
+      }),
+    );
+    expect(await within(side).findByRole('alert')).toHaveTextContent(
+      'link to a file that does not exist',
+    );
+    expect(alerts).not.toBeChecked();
+  });
+
+  it('does not bring an old refusal back after alerts went on and off elsewhere', async () => {
+    const user = open('?ai=found');
+    render(<AiPage />);
+    const codex = await card('Codex · Codex');
+    const alerts = within(codex).getByRole('switch', { name: 'Alerts: Codex · Codex' });
+    const confirm = async (button: string): Promise<void> => {
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: button }));
+    };
+    vi.mocked(previewAiHooks).mockRejectedValueOnce('settingsUnreadable');
+    await user.click(alerts);
+    await within(codex).findByRole('alert');
+
+    // On from the question above the cards, then off again.
+    await user.click(screen.getByRole('button', { name: 'Turn on alerts' }));
+    await confirm('Turn on alerts');
+    await waitFor(() => expect(alerts).toBeChecked());
+    await user.click(alerts);
+    await confirm('Turn off');
+    await waitFor(() => expect(alerts).not.toBeChecked());
+    expect(within(codex).queryByRole('alert', { hidden: true })).not.toBeInTheDocument();
+  });
+
+  it('keeps a refusal on the card when the lines are already there', async () => {
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [account('Claude', [], { hooks: 'installed' })],
+      sessions: [],
+      search: DONE,
+    });
+    vi.mocked(updateAiAccount).mockRejectedValueOnce('failed');
+    const user = open();
+    render(<AiPage />);
+    const claude = await card('Claude Code · Claude');
+    await user.click(within(claude).getByRole('switch', { name: 'Alerts: Claude Code · Claude' }));
+    expect(await within(claude).findByRole('alert')).toHaveTextContent(
+      'That did not work. Try again.',
+    );
+  });
 
   it('keeps the path of the copy on screen when the settings file could not be put back', async () => {
     vi.mocked(removeAiHooks).mockRejectedValueOnce(
