@@ -83,7 +83,8 @@ impl Default for SessionConfig {
                 .union(Capabilities::PROFILE_PICKER_V1)
                 .union(Capabilities::HOLD_RING_V1)
                 .union(Capabilities::KNOB_HOLD_V1)
-                .union(Capabilities::HELD_TURN_MODE_V1),
+                .union(Capabilities::HELD_TURN_MODE_V1)
+                .union(Capabilities::BUOY_LINK_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -145,6 +146,7 @@ pub struct Session {
     pending_inputs: Vec<InputEvent>,
     /// Picks the device made in its profile picker since the last [`Self::take_profile_picks`].
     pending_picks: Vec<ProfilePick>,
+    pending_buoy_actions: heapless::Vec<kivori_protocol::buoy::Action, 8>,
     last_mascot_action_applied: Option<MascotActionApplied>,
     connection_generation: u32,
     activity: Vec<SessionActivity>,
@@ -196,6 +198,7 @@ impl Session {
             negotiated_caps: Capabilities::NONE,
             pending_inputs: Vec::new(),
             pending_picks: Vec::new(),
+            pending_buoy_actions: heapless::Vec::new(),
             last_mascot_action_applied: None,
             connection_generation: 0,
             activity: Vec::new(),
@@ -293,9 +296,50 @@ impl Session {
     /// Baseline state synchronization is unavailable until identity resolves, or in recovery-only firmware.
     #[must_use]
     pub fn can_sync_state(&self) -> bool {
-        self.identity()
-            .is_some_and(|identity| identity.resolve().is_some())
-            && self.effective_caps() != Capabilities::PRODUCT_IDENTITY_V1
+        let Some((product, _)) = self.identity().and_then(|identity| identity.resolve()) else {
+            return false;
+        };
+        self.negotiated_caps != Capabilities::PRODUCT_IDENTITY_V1
+            && (!product
+                .required_capabilities
+                .iter()
+                .any(|cap| cap == "BUOY_LINK_V1")
+                || self
+                    .negotiated_caps
+                    .contains(Capabilities::MASCOT_INTERACTION))
+    }
+
+    /// A confirmed session that can exchange Buoy data, including action results.
+    #[must_use]
+    pub fn supports_buoy(&self) -> bool {
+        self.effective_caps()
+            .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
+    }
+
+    /// Sends a desktop-to-Buoy message for the confirmed session. Periodic data uses the same
+    /// silent send path as heartbeat and desk status.
+    pub fn send_buoy<L: SerialLink>(
+        &mut self,
+        link: &mut L,
+        message: &Message,
+    ) -> Result<(), SessionError<L::Error>> {
+        let nonce = match message {
+            Message::BuoyUsage(msg) => msg.session,
+            Message::BuoyAgents(msg) => msg.session,
+            Message::BuoyTime(msg) => msg.session,
+            Message::BuoyAlert(msg) => msg.session,
+            Message::BuoyResult(msg) => msg.session,
+            _ => return Ok(()),
+        };
+        if self.supports_buoy() && self.current_session == Some(nonce) {
+            self.send(link, message)?;
+        }
+        Ok(())
+    }
+
+    /// Takes the current connection's requests. A full queue relies on the device's bounded retry.
+    pub fn take_buoy_actions(&mut self) -> heapless::Vec<kivori_protocol::buoy::Action, 8> {
+        std::mem::take(&mut self.pending_buoy_actions)
     }
 
     /// Which product and board the connected device is. `None` with no session, and while a device
@@ -1107,6 +1151,11 @@ impl Session {
             {
                 self.build = Some(report);
             }
+            Message::BuoyAction(action)
+                if self.current_session == Some(action.session) && self.supports_buoy() =>
+            {
+                let _ = self.pending_buoy_actions.push(action);
+            }
             // The device is ending the session: no connection, no session identity.
             Message::Bye(_) => {
                 self.clear_session_identity();
@@ -1201,6 +1250,7 @@ impl Session {
         self.negotiated_caps = Capabilities::NONE;
         self.pending_inputs.clear();
         self.pending_picks.clear();
+        self.pending_buoy_actions.clear();
         self.rx.clear();
         self.discard_rx = false;
         self.reported = None;

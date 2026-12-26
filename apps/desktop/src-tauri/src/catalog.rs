@@ -452,7 +452,12 @@ mod tests {
         assert_eq!(legacy.id, "c3-supermini");
         assert!(legacy.flash.is_none() && legacy.firmware.is_none());
         // Both boards' USB ids stay allowlisted: C3 units and the v1 virtual device still connect.
-        assert_eq!(catalog.usb_ids(), vec![(0x303A, 0x1001), (0x2E8A, 0x000A)]);
+        let mut usb = catalog.usb_ids();
+        usb.sort_unstable();
+        assert_eq!(usb, vec![(0x2E8A, 0x000A), (0x303A, 0x1001)]);
+        let (buoy, buoy_board) = catalog.by_wire(2, 2).expect("Buoy on rp2040-zero");
+        assert_eq!(buoy.id, "buoy");
+        assert_eq!(buoy_board.usb, board.usb);
         assert_eq!(catalog.by_wire(1, 3), None);
         assert_eq!(catalog.by_wire(0, 0), None);
         assert!(catalog.product("pip").is_some());

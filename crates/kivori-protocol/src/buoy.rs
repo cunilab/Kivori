@@ -37,7 +37,7 @@ impl Name {
     }
 }
 
-/// A reading and the time left before the reported window ends, measured from transmission.
+/// A reading and its remaining lifetime in milliseconds, capped beyond the refresh deadline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Limit {
     #[default]
@@ -46,11 +46,11 @@ pub enum Limit {
     Passed,
     Fresh {
         left: u8,
-        valid_ms: u32,
+        valid_ms: u16,
     },
     Stale {
         left: u8,
-        valid_ms: u32,
+        valid_ms: u16,
     },
 }
 
@@ -61,7 +61,7 @@ impl Limit {
         match self {
             Self::Fresh { left, .. } | Self::Stale { left, .. } if left > 100 => Self::Unknown,
             Self::Fresh { valid_ms, .. } | Self::Stale { valid_ms, .. }
-                if elapsed_ms >= valid_ms =>
+                if elapsed_ms >= valid_ms as u32 =>
             {
                 Self::Passed
             }

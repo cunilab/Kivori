@@ -50,7 +50,8 @@
     "profilePickerV1",
     "holdRingV1",
     "knobHoldV1",
-    "heldTurnModeV1"
+    "heldTurnModeV1",
+    "buoyLinkV1"
   ],
   "chipModels": ["esp32c3", "rp2040"],
   "controlLayouts": ["rotary-three-button"],

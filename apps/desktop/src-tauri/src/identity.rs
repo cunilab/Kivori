@@ -426,7 +426,7 @@ mod tests {
     #[test]
     fn the_guard_refuses_another_product_board_or_unknown_device_naming_both() {
         for (other, device_label) in [
-            (device(2, 1), "Unknown product (2) on Unknown board (1)"),
+            (device(9, 1), "Unknown product (9) on Unknown board (1)"),
             (device(1, 3), "Kivori Pip on Unknown board (3)"),
         ] {
             assert_eq!(
@@ -440,14 +440,25 @@ mod tests {
     }
 
     #[test]
-    fn recovery_uses_the_only_catalog_pair_not_a_bundled_image() {
+    fn recovery_requires_an_explicit_product_for_the_shared_rp2040_ids() {
         let expected = RecoveryDecision::Proceed {
             product: 1,
             board: 2,
         };
         for usb in [Some((0x2E8A, 0x000A)), None] {
+            let RecoveryDecision::Choose(choices) =
+                decide_recovery(Catalog::embedded(), usb, None, None, None)
+            else {
+                panic!("the USB ids cannot identify a product")
+            };
+            assert!(choices
+                .iter()
+                .any(|choice| choice.id == "pip" && choice.board == "rp2040-zero"));
+            assert!(choices
+                .iter()
+                .any(|choice| choice.id == "buoy" && choice.board == "rp2040-zero"));
             assert_eq!(
-                decide_recovery(Catalog::embedded(), usb, None, None, None),
+                decide_recovery(Catalog::embedded(), usb, Some("pip"), None, None),
                 expected
             );
         }

@@ -7,7 +7,7 @@ use kivori_protocol::{decode_message, encode_message, negotiate, Message, MAX_FR
 fn buoy_lists_fit_a_complete_frame_at_their_maximum_sizes() {
     let limit = Limit::Fresh {
         left: 100,
-        valid_ms: u32::MAX,
+        valid_ms: u16::MAX,
     };
     let name = Name::from_text("abcdefghijklmnopq");
     let usage = Message::BuoyUsage(Usage {

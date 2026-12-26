@@ -131,6 +131,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             Message::ProfilePick(_) => "ProfilePick",
                             Message::HoldActions(_) => "HoldActions",
                             Message::HeldTurnMode(_) => "HeldTurnMode",
+                            Message::BuoyUsage(_)
+                            | Message::BuoyAgents(_)
+                            | Message::BuoyTime(_) => {
+                                packet.clear();
+                                continue;
+                            }
+                            Message::BuoyAlert(_) => "BuoyAlert",
+                            Message::BuoyAction(_) => "BuoyAction",
+                            Message::BuoyResult(_) => "BuoyResult",
                         }
                     ),
                     Err(_) if !packet.is_empty() => invalid += 1,

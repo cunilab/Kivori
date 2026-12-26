@@ -235,6 +235,7 @@ export const CAPABILITY_NAMES = [
   'holdRingV1',
   'knobHoldV1',
   'heldTurnModeV1',
+  'buoyLinkV1',
 ] as const;
 export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
 
