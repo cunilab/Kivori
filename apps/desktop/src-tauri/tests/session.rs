@@ -191,6 +191,47 @@ fn buoy_data_requires_a_confirmed_identity_and_pip_state_is_never_sent_to_buoy()
 }
 
 #[test]
+fn pip_claiming_buoy_cannot_send_actions_or_receive_buoy_data() {
+    use kivori_protocol::buoy;
+
+    let caps = Capabilities::MASCOT_INTERACTION
+        .union(Capabilities::PRODUCT_IDENTITY_V1)
+        .union(Capabilities::BUOY_LINK_V1);
+    let (mut link, mut session, mut manager, mut orch) =
+        connect_with_caps(SendableState::Idle, caps);
+    let nonce = session.current_session().unwrap();
+    desktop_drain(&mut link);
+    device_push(&mut link, &identity_message(nonce, 1, 2), wire_version(), 1);
+    device_push(
+        &mut link,
+        &Message::BuoyAction(buoy::Action {
+            session: nonce,
+            id: 1,
+            kind: buoy::ActionKind::OpenAgent(1),
+        }),
+        wire_version(),
+        2,
+    );
+    session.pump(&mut link, &mut manager, &mut orch).unwrap();
+    assert_eq!(
+        set_state_desired(&desktop_drain(&mut link)),
+        Some(SendableState::Idle)
+    );
+    session
+        .send_buoy(
+            &mut link,
+            &Message::BuoyUsage(buoy::Usage {
+                session: nonce,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    assert!(!session.supports_buoy());
+    assert!(desktop_drain(&mut link).is_empty());
+    assert!(session.take_buoy_actions().is_empty());
+}
+
+#[test]
 fn pip_wire_minor_five_and_six_keep_state_sync_and_build_reports_do_not_trigger_an_offer() {
     use kivori_desktop::firmware_marker::ImageIdentity;
     use kivori_desktop::firmware_offer::{decide, FirmwareOffer, OfferDevice, OfferInputs};

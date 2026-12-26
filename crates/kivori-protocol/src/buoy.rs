@@ -172,6 +172,8 @@ pub enum ResultKind {
     KivoriOpened,
     RemindLater,
     Unavailable,
+    /// Kivori is visible in the background, where the user can find it.
+    KivoriWaiting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

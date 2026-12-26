@@ -346,6 +346,7 @@ struct Shared {
     truster: Box<Truster>,
     version: Box<VersionReader>,
     notify: Box<Notify>,
+    buoy_revision: std::sync::atomic::AtomicU64,
     /// Held while a snapshot is taken and sent, so that an older one never arrives last.
     publishing: Mutex<()>,
     clock: Box<Clock>,
@@ -497,6 +498,7 @@ impl AiService {
                 truster,
                 version,
                 notify,
+                buoy_revision: std::sync::atomic::AtomicU64::default(),
                 publishing: Mutex::new(()),
                 clock,
             }),
@@ -568,6 +570,11 @@ impl AiService {
     }
 
     fn publish(&self) -> Snapshot {
+        // Wake the native reader as soon as in-memory state changes. The webview snapshot
+        // also checks hook files and can take longer.
+        self.shared
+            .buoy_revision
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let _turn = lock(&self.shared.publishing);
         let snapshot = self.snapshot();
         (self.shared.notify)(&snapshot);
@@ -649,6 +656,14 @@ impl AiService {
             sessions,
             search,
         }
+    }
+
+    /// The native device only needs in-memory data. This read never looks up hook files or tools.
+    #[must_use]
+    pub fn buoy_revision(&self) -> u64 {
+        self.shared
+            .buoy_revision
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The native device only needs in-memory data. This read never looks up hook files or tools.

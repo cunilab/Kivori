@@ -18,10 +18,11 @@ const TRACK: Color = Color::rgb(0x2A_2A30);
 #[must_use]
 pub fn is_animated(picture: &Picture) -> bool {
     matches!(picture.link, LinkState::Connected(_))
-        && picture.sign.is_none()
-        && picture.alert.is_none()
-        && picture.screen == Screen::LivingSea
-        && picture.usage.count != 0
+        && (picture.sign == Some(Sign::Tickle)
+            || (picture.sign.is_none()
+                && picture.alert.is_none()
+                && picture.screen == Screen::LivingSea
+                && picture.usage.count != 0))
 }
 
 pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
@@ -35,13 +36,13 @@ pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
             BLUE,
         ),
         LinkState::Closed => card(canvas, "Kivori is closed", "Open it on your PC", "", BLUE),
-        LinkState::Sleeping => card(canvas, "PC is asleep", "", "", DIM),
+        LinkState::Sleeping => face_card(canvas, ("PC is asleep", "", ""), Face::Sleep),
         LinkState::UpdateApp => card(canvas, "Update Kivori", "On your PC", "", AMBER),
         LinkState::UpdateBuoy => card(canvas, "Update Buoy", "In Kivori on your PC", "", AMBER),
         LinkState::Updating => card(canvas, "Updating Buoy", "", "", BLUE),
         LinkState::Connected(_) => {
             if let Some(sign) = picture.sign {
-                draw_sign(canvas, sign);
+                draw_sign(canvas, sign, time_ms);
             } else if let Some(alert) = picture.alert {
                 draw_alert(canvas, alert);
             } else {
@@ -110,25 +111,86 @@ fn eyes(c: &mut Canvas<'_>, y: i32, worried: bool, color: Color) {
 
 fn card(c: &mut Canvas<'_>, title: &str, sub: &str, second: &str, color: Color) {
     eyes(c, 83, false, color);
+    card_text(c, (title, sub, second));
+}
+
+enum Face {
+    Happy,
+    Sleep,
+    Wide,
+}
+
+fn expression(c: &mut Canvas<'_>, face: Face, y: i32, scale: i32) {
+    match face {
+        Face::Happy => c.path_at(
+            "M68 110Q86 78 104 110M136 110Q154 78 172 110",
+            9,
+            WHITE,
+            y,
+            scale,
+        ),
+        Face::Sleep => c.path_at(
+            "M68 100Q86 112 104 100M136 100Q154 112 172 100",
+            8,
+            WHITE,
+            y,
+            scale,
+        ),
+        Face::Wide => {
+            for x in [86, 154] {
+                c.disc(x, y, 25, WHITE);
+                c.disc(x, y - 12, 9, BG);
+            }
+        }
+    }
+}
+
+fn face_card(c: &mut Canvas<'_>, text: (&str, &str, &str), face: Face) {
+    expression(c, face, 90, 100);
+    card_text(c, text);
+}
+
+fn card_text(c: &mut Canvas<'_>, (title, sub, second): (&str, &str, &str)) {
     c.text(title, 120, 141, Style::new(21, WHITE).bold());
     label(c, sub, 169, 15, DIM);
     label(c, second, 189, 14, DIM);
 }
 
-fn draw_sign(c: &mut Canvas<'_>, sign: Sign) {
+fn bob(time: u64, period: u64, height: i32) -> i32 {
+    const SINE: [i32; 16] = [0, 4, 7, 9, 10, 9, 7, 4, 0, -4, -7, -9, -10, -9, -7, -4];
+    let index = ((time % period) * SINE.len() as u64 / period) as usize;
+    SINE[index] * height / 10
+}
+
+fn draw_sign(c: &mut Canvas<'_>, sign: Sign, time: u64) {
     match sign {
-        Sign::Quiet => card(c, "Quiet mode", "Hold to wake", "", AMBER),
-        Sign::Awake => card(c, "I'm awake", "", "", BLUE),
+        Sign::Quiet => {
+            face_card(c, ("Quiet mode", "Hold to wake", ""), Face::Sleep);
+            c.disc(176, 59, 20, AMBER);
+            c.disc(187, 53, 17, BG);
+        }
+        Sign::Awake => face_card(c, ("I'm awake", "", ""), Face::Happy),
         Sign::Tickle => {
-            c.path("M68 100Q88 66 108 100M132 100Q152 66 172 100", 10, WHITE);
-            label(c, "Hee hee!", 159, 24, BLUE);
+            expression(c, Face::Happy, 94 + bob(time, 404, 5), 115);
+            // Fill the quadratic smile, from the corners to the bottom of the arc.
+            for row in 0..19_u32 {
+                let half = (28 * 28 * (19 - row) / 19).isqrt() as i32;
+                c.round_rect(120 - half, 146 + row as i32, 2 * half, 1, 0, WHITE);
+            }
         }
         Sign::Pending => card(c, "One moment", "", "", BLUE),
         Sign::NotConfirmed => card(c, "Not confirmed", "Check Kivori on your PC", "", AMBER),
         Sign::Result(result) => match result {
-            ResultKind::AgentOpened => card(c, "Agent opened", "On your PC", "", GREEN),
-            ResultKind::KivoriOpened => card(c, "Kivori opened", "On your PC", "", GREEN),
-            ResultKind::RemindLater => card(c, "OK, later", "Back in 10 min", "", BLUE),
+            ResultKind::AgentOpened => {
+                face_card(c, ("Agent opened", "On your PC", ""), Face::Happy)
+            }
+            ResultKind::KivoriOpened => {
+                face_card(c, ("Kivori opened", "On your PC", ""), Face::Happy)
+            }
+            ResultKind::KivoriWaiting => card(c, "Kivori is waiting", "Look on your PC", "", AMBER),
+            ResultKind::RemindLater => {
+                face_card(c, ("OK, later", "Back in 10 min", ""), Face::Sleep)
+            }
             ResultKind::Unavailable => {
                 card(c, "Not confirmed", "Check Kivori on your PC", "", AMBER)
             }
@@ -144,8 +206,17 @@ fn draw_alert(c: &mut Canvas<'_>, alert: Alert) {
         AlertKind::LimitReset => ("limit reset", "", BLUE),
         AlertKind::Cleared => return,
     };
-    c.ring(120, 120, 112, 10, color);
-    eyes(c, 88, alert.kind == AlertKind::UsageLow, WHITE);
+    let width = if alert.kind == AlertKind::NeedsYou {
+        14
+    } else {
+        10
+    };
+    c.ring(120, 120, 112, width, color);
+    match alert.kind {
+        AlertKind::NeedsYou => expression(c, Face::Wide, 88, 100),
+        AlertKind::Finished | AlertKind::LimitReset => expression(c, Face::Happy, 88, 100),
+        _ => eyes(c, 88, true, WHITE),
+    }
     let style = Style::new(23, WHITE).bold();
     c.text(&fit_name(alert.name.text(), style, 190), 120, 150, style);
     label(c, title, 176, 20, color);
@@ -220,6 +291,7 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
     let worried = [account.week, account.five_hours]
         .iter()
         .any(|limit| limit.left().is_some_and(|left| left <= 20));
+    let eye_y = eye_y + bob(time, 3_390, 4);
     eyes(c, eye_y, worried, WHITE);
     let readout = number(account.week);
     let name = fit_name(account.name.text(), Style::new(18, WHITE).bold(), 152);
@@ -292,7 +364,13 @@ fn clock(c: &mut Canvas<'_>, time: Option<LocalTime>, expanded: bool) {
         card(c, "Clock", "Waiting for PC time", "", BLUE);
         return;
     };
-    eyes(c, 62, false, WHITE);
+    if local.time.second.is_multiple_of(6) {
+        expression(c, Face::Sleep, 62, 60);
+    } else {
+        for x in [101, 139] {
+            c.round_rect(x - 8, 51, 16, 23, 8, WHITE);
+        }
+    }
     let mut text = String::<24>::new();
     let _ = write!(text, "{:02}:{:02}", local.time.hour, local.time.minute);
     c.text(&text, 120, 148, Style::new(52, WHITE).bold());
@@ -385,6 +463,76 @@ fn agents(c: &mut Canvas<'_>, picture: &Picture) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_laugh_bounces_and_the_clock_blinks_on_the_sixth_second() {
+        let pixels = |picture, time_ms| {
+            let mut pixels = vec![0; crate::canvas::PIXELS];
+            draw(&mut Canvas::new(&mut pixels), &picture, time_ms);
+            pixels
+        };
+        let connected = Picture {
+            link: LinkState::Connected(1),
+            ..Picture::default()
+        };
+        let laugh = Picture {
+            sign: Some(Sign::Tickle),
+            ..connected
+        };
+        assert!(is_animated(&laugh));
+        assert!(pixels(laugh, 0) != pixels(laugh, 132));
+        let digital = |second| Picture {
+            screen: Screen::Clock,
+            time: Some(LocalTime {
+                time: kivori_model::desk::ClockTime {
+                    hour: 12,
+                    minute: 34,
+                    second,
+                },
+                month: 1,
+                day: 1,
+                weekday: 1,
+            }),
+            ..connected
+        };
+        assert!(pixels(digital(0), 0) != pixels(digital(1), 0));
+        assert!(pixels(digital(1), 0) == pixels(digital(2), 0));
+        assert!(pixels(digital(0), 0) == pixels(digital(6), 0));
+    }
+
+    #[test]
+    fn alert_and_quiet_faces_have_the_draft_shapes() {
+        let mut pixels = vec![0; crate::canvas::PIXELS];
+        let mut canvas = Canvas::new(&mut pixels);
+        let at = |c: &Canvas<'_>, x: usize, y: usize| c.pixels()[y * 240 + x];
+        let connected = Picture {
+            link: LinkState::Connected(1),
+            ..Picture::default()
+        };
+        let quiet = Picture {
+            sign: Some(Sign::Quiet),
+            ..connected
+        };
+        draw(&mut canvas, &quiet, 0);
+        assert_eq!(at(&canvas, 162, 54), AMBER.0, "crescent");
+        let need = Alert {
+            session: 1,
+            id: 1,
+            kind: AlertKind::NeedsYou,
+            name: kivori_protocol::buoy::Name::from_text("Claude"),
+        };
+        draw(
+            &mut canvas,
+            &Picture {
+                alert: Some(need),
+                ..connected
+            },
+            0,
+        );
+        assert_eq!(at(&canvas, 86, 76), BG.0, "pupil");
+        assert_eq!(at(&canvas, 86, 100), WHITE.0, "wide eye");
+        assert_eq!(at(&canvas, 120, 14), AMBER.0, "14-pixel ring");
+    }
 
     #[test]
     fn a_wide_account_name_stays_inside_the_list_label_area() {

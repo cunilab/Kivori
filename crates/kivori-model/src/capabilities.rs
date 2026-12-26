@@ -127,6 +127,9 @@ impl Capabilities {
     /// Bit 22 — Buoy usage, agents, local time, alerts and action results.
     pub const BUOY_LINK_V1: Capabilities = Capabilities(1 << 22);
 
+    /// Bit 23 — Buoy understands the KivoriWaiting action outcome.
+    pub const BUOY_ATTENTION_V1: Capabilities = Capabilities(1 << 23);
+
     /// Creates a capability set from a raw bitmask.
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {

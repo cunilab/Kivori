@@ -1,6 +1,8 @@
 use kivori_buoy::app::{App, LinkState, Screen, Sign};
 use kivori_buoy::link::Event;
-use kivori_protocol::buoy::{Account, ActionKind, Alert, AlertKind, Limit, Name, Usage};
+use kivori_protocol::buoy::{
+    Account, ActionKind, Agent, AgentState, Agents, Alert, AlertKind, Limit, Name, Usage,
+};
 use kivori_protocol::Message;
 
 fn sample(app: &mut App, touched: bool, start: u64, end: u64) {
@@ -84,6 +86,37 @@ fn a_tap_still_goes_to_the_next_display_when_the_account_list_spans_pages() {
     sample(&mut app, true, 450, 520);
     sample(&mut app, false, 520, 562);
     assert_eq!(app.picture(562).screen, Screen::Clock);
+}
+
+#[test]
+fn agents_double_tap_uses_the_request_seen_on_the_first_tap() {
+    let mut app = App::new();
+    app.receive(Event::State(LinkState::Connected(42)), 0);
+    for start in [1, 450, 900] {
+        sample(&mut app, true, start, start + 60);
+        sample(&mut app, false, start + 60, start + 440);
+    }
+    assert_eq!(app.picture(1340).screen, Screen::Agents);
+    let mut rows = Agents {
+        session: 42,
+        count: 1,
+        total: 1,
+        ..Agents::default()
+    };
+    rows.agents[0] = Agent {
+        name: Name::from_text("Claude"),
+        id: 11,
+        state: AgentState::NeedsYou,
+        minutes: 0,
+    };
+    app.receive(Event::Data(Message::BuoyAgents(rows)), 1340);
+    sample(&mut app, true, 1340, 1400);
+    sample(&mut app, false, 1400, 1450);
+    rows.agents[0].id = 12;
+    app.receive(Event::Data(Message::BuoyAgents(rows)), 1450);
+    sample(&mut app, true, 1450, 1510);
+    sample(&mut app, false, 1510, 1950);
+    assert_eq!(app.action(1950).unwrap().kind, ActionKind::OpenAgent(11));
 }
 
 #[test]

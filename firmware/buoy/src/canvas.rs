@@ -379,9 +379,19 @@ impl<'a> Canvas<'a> {
 
     /// A path in the drafts' pixel coordinates (`M`, `L`, `Q`), `width` pixels thick.
     pub fn path(&mut self, data: &str, width: i32, color: Color) {
+        self.path_at(data, width, color, 100, 100);
+    }
+
+    /// Scales a draft path around (120, 100), then moves that point to (120, y).
+    pub fn path_at(&mut self, data: &str, width: i32, color: Color, y: i32, scale: i32) {
         let mut path = Path::new();
-        path.parse(data, |x, y| (x * U, y * U));
-        self.stroke(&path, width * U / 2, color);
+        path.parse(data, |x, py| {
+            (
+                120 * U + (x - 120) * U * scale / 100,
+                y * U + (py - 100) * U * scale / 100,
+            )
+        });
+        self.stroke(&path, width * U * scale / 200, color);
     }
 
     /// A straight line with round ends between two points in sub-pixels.

@@ -228,7 +228,7 @@ fn device_loop(
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
-    let mut buoy = buoy::Host::default();
+    let mut buoy = BuoyRuntime::default();
 
     let mut last = connection_status(
         &manager,
@@ -1197,11 +1197,27 @@ fn device_loop(
     }
 }
 
+#[derive(Default)]
+struct BuoyRuntime {
+    host: buoy::Host,
+    nonce: Option<u32>,
+    focus: Option<lifecycle::BuoyFocus>,
+    revision: u64,
+}
+
+impl BuoyRuntime {
+    fn disconnect(&mut self) {
+        self.host.disconnect();
+        self.focus = None;
+        self.nonce = None;
+    }
+}
+
 fn drive_buoy<L: SerialLink>(
     app: &AppHandle,
     link: &mut L,
     session: &mut Session,
-    host: &mut buoy::Host,
+    buoy: &mut BuoyRuntime,
 ) -> Result<(), SessionError<L::Error>> {
     use kivori_protocol::{buoy::ActionKind, Message};
 
@@ -1209,25 +1225,55 @@ fn drive_buoy<L: SerialLink>(
         .current_session()
         .filter(|_| session.supports_buoy())
     else {
-        host.disconnect();
+        buoy.disconnect();
         return Ok(());
     };
+    if buoy.nonce != Some(nonce) {
+        buoy.disconnect();
+        buoy.nonce = Some(nonce);
+    }
     let now = AiNow::read();
     let actions = session.take_buoy_actions();
-    if host.due(nonce, now.up)
-        || actions
-            .iter()
-            .any(|action| !matches!(action.kind, ActionKind::Seen(_)))
+
+    if let Some(kind) = buoy.focus.as_ref().and_then(lifecycle::BuoyFocus::poll) {
+        buoy.focus = None;
+        if let Some(result) = buoy.host.finish_open(kind) {
+            session.send_buoy(link, &Message::BuoyResult(result))?;
+        }
+    }
+    // A receipt starts the transient display interval, even when it shares a pump with a refresh.
+    for &action in actions
+        .iter()
+        .filter(|action| matches!(action.kind, ActionKind::Seen(_)))
     {
-        if let Some(ai) = app.try_state::<AiService>() {
+        buoy.host.action(action, now.up, || None);
+    }
+    if let Some(ai) = app.try_state::<AiService>() {
+        let revision = ai.buoy_revision();
+        if buoy.host.due(nonce, now.up)
+            || buoy.revision != revision
+            || actions
+                .iter()
+                .any(|action| !matches!(action.kind, ActionKind::Seen(_)))
+        {
+            buoy.revision = revision;
             let snapshot = ai.buoy_snapshot();
-            for message in host.refresh(nonce, &snapshot, now, platform::local_date_time()) {
+            for message in buoy
+                .host
+                .refresh(nonce, &snapshot, now, platform::local_date_time())
+            {
                 session.send_buoy(link, &message)?;
             }
         }
     }
-    for action in actions {
-        if let Some(result) = host.action(action, now.up, || lifecycle::show_main_for_buoy(app)) {
+    for action in actions
+        .into_iter()
+        .filter(|action| !matches!(action.kind, ActionKind::Seen(_)))
+    {
+        if let Some(result) = buoy.host.action(action, now.up, || {
+            buoy.focus = Some(lifecycle::show_main_for_buoy(app));
+            None
+        }) {
             session.send_buoy(link, &Message::BuoyResult(result))?;
         }
     }

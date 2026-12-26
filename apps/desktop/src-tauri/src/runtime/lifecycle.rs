@@ -2,6 +2,10 @@
 //! SC-007). The policy decides hide-vs-quit / show-on-reactivate (and is unit-tested standalone); this
 //! module only performs the resulting OS action and keeps the device thread alive across hide/close.
 
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+use kivori_protocol::buoy::ResultKind;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent, Wry};
@@ -264,28 +268,159 @@ pub fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.show();
         let _ = window.set_focus();
-        let _ = window
-            .state::<AppState>()
-            .lifecycle
-            .lock()
-            .expect("lifecycle lock")
-            .on_event(LifecycleEvent::Reactivated);
+        main_reactivated(&window);
     }
 }
 
-/// Buoy needs an observed outcome, even on a platform that declines a focus request.
-pub fn show_main_for_buoy(app: &AppHandle) -> kivori_protocol::buoy::ResultKind {
-    use kivori_protocol::buoy::ResultKind;
+fn main_reactivated(window: &tauri::WebviewWindow) {
+    let _ = window
+        .state::<AppState>()
+        .lifecycle
+        .lock()
+        .expect("lifecycle lock")
+        .on_event(LifecycleEvent::Reactivated);
+}
 
-    let Some(window) = app.get_webview_window(MAIN) else {
-        return ResultKind::Unavailable;
-    };
-    let _ = window.unminimize();
-    show_main(app);
-    if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
-        ResultKind::KivoriOpened
+const FOCUS_WAIT: Duration = Duration::from_millis(1500);
+const FOCUS_SAMPLE: Duration = Duration::from_millis(50);
+
+pub struct BuoyFocus {
+    result: Receiver<ResultKind>,
+    deadline: Instant,
+}
+
+impl BuoyFocus {
+    pub fn poll(&self) -> Option<ResultKind> {
+        match self.result.try_recv() {
+            Ok(kind) => Some(kind),
+            Err(TryRecvError::Empty) if Instant::now() < self.deadline => None,
+            Err(_) => Some(ResultKind::Unavailable),
+        }
+    }
+}
+
+/// Runs window operations and confirmation away from the serial and UI event loops.
+pub fn show_main_for_buoy(app: &AppHandle) -> BuoyFocus {
+    let (sender, result) = mpsc::channel();
+    let app = app.clone();
+    let deadline = Instant::now() + FOCUS_WAIT;
+    tauri::async_runtime::spawn_blocking(move || {
+        if Instant::now() >= deadline {
+            let _ = sender.send(ResultKind::Unavailable);
+            return;
+        }
+        let kind = app
+            .get_webview_window(MAIN)
+            .map_or(ResultKind::Unavailable, |window| {
+                let _ = window.unminimize();
+                let _ = window.show();
+                main_reactivated(&window);
+                #[cfg(windows)]
+                let focused = {
+                    use crate::platform::windows::foreground::{
+                        request_window_foreground, window_is_foreground,
+                    };
+                    let Ok(hwnd) = window.hwnd() else {
+                        return ResultKind::Unavailable;
+                    };
+                    let hwnd = windows::Win32::Foundation::HWND(hwnd.0);
+                    // Tao's Windows set_focus simulates input on denial. Use the native request once.
+                    request_window_foreground(hwnd);
+                    move || window_is_foreground(hwnd)
+                };
+                #[cfg(not(windows))]
+                let focused = {
+                    let _ = window.set_focus();
+                    || window.is_focused().unwrap_or(false)
+                };
+                let visible = || window.is_visible().unwrap_or(false);
+                observe_buoy_focus(
+                    || focused() && visible(),
+                    visible,
+                    || {
+                        let _ = window
+                            .request_user_attention(Some(tauri::UserAttentionType::Informational));
+                    },
+                    || {
+                        let left = deadline.saturating_duration_since(Instant::now());
+                        if left.is_zero() {
+                            return false;
+                        }
+                        std::thread::sleep(left.min(FOCUS_SAMPLE));
+                        true
+                    },
+                )
+            });
+        let _ = sender.send(kind);
+    });
+    // Allow the final sample and attention request to be delivered to the device loop.
+    BuoyFocus {
+        result,
+        deadline: deadline + 2 * FOCUS_SAMPLE,
+    }
+}
+
+fn observe_buoy_focus(
+    mut focused: impl FnMut() -> bool,
+    visible: impl FnOnce() -> bool,
+    attention: impl FnOnce(),
+    mut wait: impl FnMut() -> bool,
+) -> ResultKind {
+    loop {
+        if focused() {
+            return ResultKind::KivoriOpened;
+        }
+        if !wait() {
+            break;
+        }
+    }
+    if visible() {
+        attention();
+        ResultKind::KivoriWaiting
     } else {
         ResultKind::Unavailable
+    }
+}
+
+#[cfg(test)]
+mod buoy_focus_tests {
+    use super::*;
+    use kivori_protocol::buoy::ResultKind;
+    use std::cell::Cell;
+
+    #[test]
+    fn buoy_observes_late_focus_and_requests_attention_only_on_timeout() {
+        let polls = Cell::new(0);
+        let wait = || {
+            polls.set(polls.get() + 1);
+            polls.get() < 4
+        };
+        assert_eq!(
+            observe_buoy_focus(
+                || polls.get() >= 2,
+                || true,
+                || panic!("already focused"),
+                wait
+            ),
+            ResultKind::KivoriOpened
+        );
+        polls.set(0);
+        let attention = Cell::new(0);
+        assert_eq!(
+            observe_buoy_focus(
+                || false,
+                || true,
+                || attention.set(attention.get() + 1),
+                wait
+            ),
+            ResultKind::KivoriWaiting
+        );
+        assert_eq!(polls.get(), 4);
+        assert_eq!(attention.get(), 1);
+        assert_eq!(
+            observe_buoy_focus(|| false, || false, || panic!("window is hidden"), || false),
+            ResultKind::Unavailable
+        );
     }
 }
 

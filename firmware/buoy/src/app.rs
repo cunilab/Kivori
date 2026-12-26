@@ -68,6 +68,7 @@ struct Tap {
     screen: Screen,
     screen_at: u64,
     alert: Option<Alert>,
+    open_agent: Option<u16>,
 }
 
 struct Pending {
@@ -87,7 +88,8 @@ pub struct App {
     agents: Option<(Agents, u64)>,
     time: Option<(LocalTime, u64)>,
     alert: Option<(Alert, u64)>,
-    latest_alert: Option<u32>,
+    /// Latest notice and whether the host explicitly cleared it. A local dismissal only hides it.
+    latest_alert: Option<(u32, bool)>,
     seen: Option<u32>,
     quiet: bool,
     sign: Option<(Sign, u64)>,
@@ -227,23 +229,36 @@ impl App {
     }
 
     fn receive_alert(&mut self, alert: Alert, now: u64) {
+        if self.latest_alert.is_some_and(|(id, _)| alert.id < id) {
+            return;
+        }
         if alert.kind == AlertKind::Cleared {
-            if self.alert.is_some_and(|(active, _)| active.id == alert.id) {
+            self.latest_alert = Some((alert.id, true));
+            if self.alert.is_some_and(|(active, _)| active.id <= alert.id) {
                 self.alert = None;
                 self.player.stop();
             }
             return;
         }
         self.seen = Some(alert.id);
-        if self.latest_alert.is_some_and(|id| alert.id <= id) {
-            if let Some((active, at)) = self.alert.as_mut() {
-                if active.id == alert.id && active.kind == AlertKind::NeedsYou {
-                    *at = now;
+        if let Some((_, cleared)) = self.latest_alert.filter(|(id, _)| alert.id == *id) {
+            if !cleared
+                && alert.kind == AlertKind::NeedsYou
+                && !self.quiet
+                && self.pending.is_none()
+            {
+                if self.alert.is_none()
+                    && self.sign.is_some_and(|(sign, _)| {
+                        sign == Sign::NotConfirmed || sign == Sign::Result(ResultKind::Unavailable)
+                    })
+                {
+                    self.sign = None;
                 }
+                self.alert = Some((alert, now));
             }
             return;
         }
-        self.latest_alert = Some(alert.id);
+        self.latest_alert = Some((alert.id, false));
         if self.quiet {
             return;
         }
@@ -302,6 +317,11 @@ impl App {
                     screen: self.screen,
                     screen_at: self.screen_at,
                     alert,
+                    open_agent: if alert.is_none() && self.screen == Screen::Agents {
+                        self.agent_to_open(now)
+                    } else {
+                        None
+                    },
                 });
                 self.sign = None;
                 self.player.stop();
@@ -316,10 +336,13 @@ impl App {
                 }
             }
             Gesture::TapSettled => {
-                if let Some(alert) = self.tap.take().and_then(|tap| tap.alert) {
-                    if self.active(alert.id) {
-                        self.request(ActionKind::OpenAlert(alert.id), now);
-                    }
+                if let Some(alert) = self
+                    .tap
+                    .take()
+                    .and_then(|tap| tap.alert)
+                    .filter(|alert| alert.kind == AlertKind::NeedsYou)
+                {
+                    self.request(ActionKind::OpenAlert(alert.id), now);
                 }
             }
             Gesture::DoubleTap => {
@@ -327,10 +350,10 @@ impl App {
                     self.screen = tap.screen;
                     self.screen_at = tap.screen_at;
                     self.deferred = if let Some(alert) = tap.alert {
-                        self.active(alert.id)
+                        (alert.kind == AlertKind::NeedsYou)
                             .then_some(ActionKind::OpenAlert(alert.id))
                     } else {
-                        self.double_tap(now)
+                        self.double_tap(tap.open_agent)
                     };
                 }
             }
@@ -359,14 +382,13 @@ impl App {
                         self.player.stop();
                     } else {
                         self.show(Sign::Awake, now);
-                        self.latest_alert = None;
                     }
                 }
             }
         }
     }
 
-    fn double_tap(&mut self, now: u64) -> Option<ActionKind> {
+    fn double_tap(&mut self, open_agent: Option<u16>) -> Option<ActionKind> {
         match self.screen {
             Screen::LivingSea => {
                 let count = self
@@ -375,15 +397,7 @@ impl App {
                 self.account = (self.account + 1) % count;
             }
             Screen::Clock => self.show_date = !self.show_date,
-            Screen::Agents => {
-                let (agents, at) = self.agents?;
-                if now - at < DATA_MS {
-                    return agents.agents[..usize::from(agents.count)]
-                        .iter()
-                        .find(|agent| agent.state == AgentState::NeedsYou)
-                        .map(|agent| ActionKind::OpenAgent(agent.id));
-                }
-            }
+            Screen::Agents => return open_agent.map(ActionKind::OpenAgent),
             Screen::AllAccounts => {}
         }
         None
@@ -399,16 +413,23 @@ impl App {
         };
     }
 
-    fn active(&self, id: u32) -> bool {
-        self.alert
-            .is_some_and(|(alert, _)| alert.id == id && alert.kind == AlertKind::NeedsYou)
+    fn agent_to_open(&self, now: u64) -> Option<u16> {
+        let (agents, _) = self
+            .agents
+            .filter(|(_, at)| now.saturating_sub(*at) < DATA_MS)?;
+        agents.agents[..usize::from(agents.count)]
+            .iter()
+            .find(|agent| agent.state == AgentState::NeedsYou && agent.id != 0)
+            .map(|agent| agent.id)
     }
 
     fn request(&mut self, kind: ActionKind, now: u64) {
         if !matches!(self.link, LinkState::Connected(_)) || self.pending.is_some() {
             return;
         }
-        if matches!(kind, ActionKind::OpenAlert(_) | ActionKind::Later(_)) {
+        if matches!(kind, ActionKind::OpenAlert(id) | ActionKind::Later(id)
+            if self.alert.is_some_and(|(alert, _)| alert.id == id))
+        {
             self.alert = None;
             self.player.stop();
         }

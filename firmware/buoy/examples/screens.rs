@@ -18,10 +18,10 @@ const MARGIN: usize = 8;
 const OUTSIDE: [u8; 3] = [0x77, 0x77, 0x7F];
 
 /// One picture as RGB bytes, with the outside of the circle painted over.
-fn render(picture: Picture) -> Vec<u8> {
+fn render(picture: Picture, time_ms: u64) -> Vec<u8> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(&mut pixels);
-    draw(&mut canvas, &picture, 420);
+    draw(&mut canvas, &picture, time_ms);
     let mut rgb = Vec::with_capacity(PIXELS * 3);
     for (i, &p) in pixels.iter().enumerate() {
         let (dx, dy) = (2 * (i % SIDE) as i32 - 239, 2 * (i / SIDE) as i32 - 239);
@@ -116,7 +116,7 @@ fn pictures() -> Vec<(&'static str, Picture)> {
         time: ClockTime {
             hour: 5,
             minute: 8,
-            second: 0,
+            second: 1,
         },
         month: 12,
         day: 26,
@@ -264,6 +264,30 @@ fn pictures() -> Vec<(&'static str, Picture)> {
     shots.push(("last-reading", old));
     old.usage.accounts[0].week = Limit::Passed;
     shots.push(("window-passed", old));
+    let mut blink = now;
+    blink.time.second = 6;
+    shots.push((
+        "clock-blink",
+        Picture {
+            screen: Screen::Clock,
+            time: Some(blink),
+            ..main
+        },
+    ));
+    shots.push((
+        "kivori-waiting",
+        Picture {
+            sign: Some(Sign::Result(ResultKind::KivoriWaiting)),
+            ..main
+        },
+    ));
+    shots.push((
+        "tickle-bounce",
+        Picture {
+            sign: Some(Sign::Tickle),
+            ..main
+        },
+    ));
     shots
 }
 
@@ -273,7 +297,10 @@ fn main() -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
     let shots: Vec<(&str, Vec<u8>)> = pictures()
         .into_iter()
-        .map(|(name, picture)| (name, render(picture)))
+        .map(|(name, picture)| {
+            let time_ms = if name == "tickle-bounce" { 132 } else { 420 };
+            (name, render(picture, time_ms))
+        })
         .collect();
     for (i, (label, rgb)) in shots.iter().enumerate() {
         let file = format!("{:02}-{label}.png", i + 1);

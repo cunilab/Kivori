@@ -17,23 +17,27 @@ The shared handshake establishes the per-connection nonce and negotiates capabil
 `Identity` identifies the product and board. Buoy declines a handshake without identity support,
 which prevents it from appearing as legacy Pip. A host that supports identity but lacks the Buoy capability
 sees the product identity and gets no Buoy feature traffic. The existing catalog-driven firmware
-bundle and exact image match handle flashing. Recovery without identity asks which product is on
-the port. The website's catalog generator honors the `public_catalog` flag.
+bundle and exact image match handle flashing. A bare BOOT drive needs explicit confirmation of the
+product and board. The website's catalog generator honors the `public_catalog` flag.
 
 Wire revision 0.6 appends tags 29–34 for Usage, Agents, Time, Alert, Action and Result. All six
-require `BUOY_LINK_V1` on an identified session. Desktop can send up to 12 accounts, the first eight
+require both negotiated `BUOY_LINK_V1` and a live identity for a catalog product that declares it.
+Desktop can send up to 12 accounts, the first eight
 prioritized agents plus the total, and the observed local date and time. Fields are bounded and
 display strings and opaque handles are the only labels on the wire. Refreshes use the heartbeat's
-silent path through the session and occur once a second. The app's native path reads only in-memory
-AI service observations for Buoy. The firmware tracks expiry by data kind and refuses old session
-data. Each side clears session-owned state during reconnect.
+silent path through the session on service changes and at least once a second. The app's native path
+reads only in-memory AI service observations for Buoy. The firmware tracks expiry by data kind and
+refuses old session data. Each side clears session-owned state during reconnect.
 
-An outstanding Needs you alert has a renewable lease. Alert IDs suppress repeat sounds and action
-IDs make retries idempotent. Later sets a ten-minute reminder on the host for the same outstanding
-request. A focus request reports the Kivori window only if the app confirms focus. No gesture
-answers an agent. Screens, immediate local gestures and sound belong to the firmware. The host
-supplies observations and results, leaving other displays and preferences free to add their own
-negotiated messages later.
+An outstanding Needs you alert has a renewable lease. A renewal can restore a hidden popup without
+playing its tune again. Action IDs make retries idempotent. Later sets a ten-minute reminder on the
+host, and the Agents display can still open that request by hand. Queued notices are checked against
+the current service state before display.
+
+The host observes window focus for up to 1.5 seconds off the device thread. When Kivori is visible
+and still in the background it requests system attention. The appended `KivoriWaiting` result
+requires the optional `BUOY_ATTENTION_V1` bit, so older Buoy builds keep decoding action results.
+No gesture answers an agent. Screens, immediate local gestures and sound belong to the firmware.
 
 ## Consequences
 

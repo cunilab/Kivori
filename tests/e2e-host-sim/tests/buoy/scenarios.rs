@@ -26,6 +26,8 @@ struct Rig {
     host_offset: u64,
     opened: usize,
     lose_result: bool,
+    lose_requests: bool,
+    lose_renewals: bool,
     tones: Vec<Buzz>,
 }
 
@@ -46,6 +48,8 @@ impl Rig {
             host_offset: 0,
             opened: 0,
             lose_result: false,
+            lose_requests: false,
+            lose_renewals: false,
             tones: Vec::new(),
         }
     }
@@ -77,7 +81,11 @@ impl Rig {
                 self.buoy.receive(event, self.now);
             }
             if let Some(action) = self.buoy.action(self.now) {
-                self.link.send_action(action);
+                if !self.lose_requests
+                    || matches!(action.kind, kivori_protocol::buoy::ActionKind::Seen(_))
+                {
+                    self.link.send_action(action);
+                }
             }
             while !self.link.outgoing().is_empty() {
                 self.wire.device_to_desktop.extend(self.link.outgoing());
@@ -94,7 +102,7 @@ impl Rig {
             for action in self.session.take_buoy_actions() {
                 let result = self.host.action(action, self.now + self.host_offset, || {
                     self.opened += 1;
-                    ResultKind::KivoriOpened
+                    Some(ResultKind::KivoriOpened)
                 });
                 if let Some(result) = result {
                     if !std::mem::take(&mut self.lose_result) {
@@ -132,6 +140,11 @@ impl Rig {
             },
             Some(clock),
         ) {
+            if self.lose_renewals
+                && matches!(message, Message::BuoyAlert(alert) if alert.kind == AlertKind::NeedsYou)
+            {
+                continue;
+            }
             self.session
                 .send_buoy(&mut HostEnd(&mut self.wire), &message)
                 .unwrap();
@@ -162,6 +175,40 @@ impl Rig {
     fn picture(&self) -> kivori_buoy::app::Picture {
         self.buoy.picture(self.now)
     }
+}
+
+#[test]
+fn a_still_open_request_recovers_silently_after_lost_renewals_and_actions() {
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.connect();
+    let mut snapshot = sample_data();
+    snapshot.sessions[0].state = SessionState::NeedsYou;
+    rig.publish(&snapshot, 0);
+    let original = rig.picture().alert.unwrap();
+    rig.sample(false, 1);
+    assert!(rig.tones.contains(&Buzz::Tone(3136)));
+
+    rig.lose_renewals = true;
+    for second in 1..=3 {
+        rig.sample(false, 1_000);
+        rig.publish(&snapshot, second * 1_000);
+    }
+    assert!(rig.picture().alert.is_none());
+    rig.tones.clear();
+    rig.lose_renewals = false;
+    rig.publish(&snapshot, 3_001);
+    assert_eq!(rig.picture().alert, Some(original));
+
+    rig.lose_requests = true;
+    rig.tap();
+    for second in 4..=7 {
+        rig.sample(false, 1_000);
+        rig.publish(&snapshot, second * 1_000);
+    }
+    assert_eq!(rig.opened, 0);
+    assert_eq!(rig.picture().alert, Some(original));
+    assert!(rig.picture().sign.is_none());
+    assert!(!rig.tones.iter().any(|buzz| matches!(buzz, Buzz::Tone(_))));
 }
 
 fn sample_data() -> Snapshot {

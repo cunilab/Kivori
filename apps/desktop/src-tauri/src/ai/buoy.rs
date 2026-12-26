@@ -18,6 +18,7 @@ const REMIND_MS: u64 = 10 * 60_000;
 const TRANSIENT_MS: u64 = 4_000;
 const EVENT_AGE_MS: u64 = 15_000;
 const MAX_ALERTS: usize = 16;
+type Request = (AgentKey, u64);
 
 /// Native-only account projection. File paths and hook settings are omitted at the source.
 pub struct Reading {
@@ -97,14 +98,26 @@ fn headline(usage: &UsageDto, wall: u64) -> Option<&UsageWindow> {
     best(true).or_else(|| best(false))
 }
 
-fn limits(reading: &Reading, wall: u64) -> Account {
-    let usage = &reading.usage;
-    let stale = usage.stale
+fn is_stale(usage: &UsageDto, wall: u64) -> bool {
+    usage.stale
         || usage.problem.is_some()
         || usage
             .windows
             .iter()
-            .any(|window| window.resets_at.is_some_and(|at| at <= wall));
+            .any(|window| window.resets_at.is_some_and(|at| at <= wall))
+}
+
+fn alert_window(usage: &UsageDto, kind: WindowKind, wall: u64) -> Option<&UsageWindow> {
+    if kind == WindowKind::Other {
+        headline(usage, wall).filter(|window| window.kind == kind)
+    } else {
+        window_kind(usage, kind, wall).filter(|window| current(window, wall))
+    }
+}
+
+fn limits(reading: &Reading, wall: u64) -> Account {
+    let usage = &reading.usage;
+    let stale = is_stale(usage, wall);
     let limit = |window: Option<&UsageWindow>, missing| {
         let Some(window) = window.filter(|_| reading.enabled) else {
             return missing;
@@ -163,12 +176,47 @@ fn state(state: SessionState) -> (u8, AgentState) {
     }
 }
 
-#[derive(Clone)]
+enum Subject {
+    Agent(Request),
+    Usage {
+        account: String,
+        windows: Vec<(WindowKind, Option<u64>)>,
+    },
+}
+
 struct Notice {
     name: Name,
     kind: AlertKind,
-    target: Option<(AgentKey, u64)>,
-    expires: u64,
+    subject: Subject,
+}
+
+impl Notice {
+    fn still_true(&self, snapshot: &Snapshot, wall: u64) -> bool {
+        match &self.subject {
+            Subject::Agent((key, since)) => {
+                let expected = if self.kind == AlertKind::NeedsYou {
+                    SessionState::NeedsYou
+                } else {
+                    SessionState::Finished
+                };
+                snapshot.sessions.iter().any(|agent| {
+                    agent.key == *key && agent.since == *since && agent.state == expected
+                })
+            }
+            Subject::Usage { account, windows } => snapshot.accounts.iter().any(|reading| {
+                reading.id == *account
+                    && reading.enabled
+                    && !is_stale(&reading.usage, wall)
+                    && windows.iter().any(|&(kind, reset)| {
+                        alert_window(&reading.usage, kind, wall).is_some_and(|window| {
+                            window.resets_at == reset
+                                && (self.kind == AlertKind::LimitReset
+                                    || left(window).is_some_and(|left| left <= 20))
+                        })
+                    })
+            }),
+        }
+    }
 }
 
 struct Current {
@@ -200,7 +248,8 @@ struct KnownWindow {
 pub struct Host {
     session: Option<u32>,
     next_refresh: u64,
-    agent_handles: HashMap<AgentKey, u16>,
+    agent_handles: HashMap<Request, u16>,
+    alert_handles: HashMap<Request, u32>,
     next_handle: u16,
     agents: HashMap<AgentKey, (SessionState, u64)>,
     observed: bool,
@@ -210,6 +259,7 @@ pub struct Host {
     notices: VecDeque<Notice>,
     current: Option<Current>,
     next_alert: u32,
+    opening: Option<(Action, Request)>,
     last_result: Option<buoy::Result>,
 }
 
@@ -217,8 +267,10 @@ impl Host {
     pub fn disconnect(&mut self) {
         self.session = None;
         self.agent_handles.clear();
+        self.alert_handles.clear();
         self.next_handle = 0;
         self.current = None;
+        self.opening = None;
         self.last_result = None;
     }
 
@@ -276,7 +328,7 @@ impl Host {
             Message::BuoyAgents(agents),
             Message::BuoyTime(Time { session, local }),
         ];
-        self.refresh_alerts(&rows, session, now.up, &mut messages);
+        self.refresh_alerts(snapshot, &rows, session, now, &mut messages);
         messages
     }
 
@@ -295,20 +347,28 @@ impl Host {
                 && now.saturating_sub(agent.since) < EVENT_AGE_MS
                 && self.agents.get(&agent.key) != Some(&observation)
             {
-                self.queue(name, AlertKind::Finished, now);
+                self.queue(Notice {
+                    name,
+                    kind: AlertKind::Finished,
+                    subject: Subject::Agent((agent.key.clone(), agent.since)),
+                });
             }
             if let Some(row) = agents.agents.get_mut(index) {
-                let id = *self
-                    .agent_handles
-                    .entry(agent.key.clone())
-                    .or_insert_with(|| {
-                        self.next_handle = self.next_handle.saturating_add(1);
-                        if self.next_handle == u16::MAX {
-                            0
-                        } else {
-                            self.next_handle
-                        }
-                    });
+                let id = if agent.state == SessionState::NeedsYou {
+                    *self
+                        .agent_handles
+                        .entry((agent.key.clone(), agent.since))
+                        .or_insert_with(|| {
+                            self.next_handle = self.next_handle.saturating_add(1);
+                            if self.next_handle == u16::MAX {
+                                0
+                            } else {
+                                self.next_handle
+                            }
+                        })
+                } else {
+                    0
+                };
                 let minutes = now.saturating_sub(agent.started_at.unwrap_or(agent.since)) / 60_000;
                 *row = Agent {
                     name,
@@ -321,8 +381,12 @@ impl Host {
         }
         self.observed = true;
         self.agents = states;
-        self.agent_handles
-            .retain(|key, _| self.agents.contains_key(key));
+        self.agent_handles.retain(|(key, since), _| {
+            self.agents.get(key) == Some(&(SessionState::NeedsYou, *since))
+        });
+        self.alert_handles.retain(|(key, since), _| {
+            self.agents.get(key) == Some(&(SessionState::NeedsYou, *since))
+        });
         self.settled.retain(|key, (since, _)| {
             self.agents.get(key) == Some(&(SessionState::NeedsYou, *since))
         });
@@ -335,18 +399,13 @@ impl Host {
                 .retain(|(account, _), _| account != &reading.id);
             return;
         }
-        if reading.usage.stale || reading.usage.problem.is_some() {
+        if is_stale(&reading.usage, now.wall) {
             return;
         }
-        let mut reset = false;
-        let mut low = false;
+        let mut reset = Vec::new();
+        let mut low = Vec::new();
         for kind in [WindowKind::Weekly, WindowKind::FiveHour, WindowKind::Other] {
-            let window = if kind == WindowKind::Other {
-                headline(&reading.usage, now.wall).filter(|window| window.kind == kind)
-            } else {
-                window_kind(&reading.usage, kind, now.wall)
-            };
-            let Some(window) = window.filter(|window| current(window, now.wall)) else {
+            let Some(window) = alert_window(&reading.usage, kind, now.wall) else {
                 continue;
             };
             let key = (reading.id.clone(), kind);
@@ -358,27 +417,32 @@ impl Host {
             let rolled = old
                 .and_then(|old| old.resets_at)
                 .is_some_and(|at| at <= now.wall && next.resets_at.is_some_and(|next| next > at));
-            reset |= rolled;
-            low |= next.low && (rolled || !old.is_some_and(|old| old.low));
+            if rolled {
+                reset.push((kind, next.resets_at));
+            }
+            if next.low && (rolled || !old.is_some_and(|old| old.low)) {
+                low.push((kind, next.resets_at));
+            }
         }
-        if reset {
-            self.queue(name, AlertKind::LimitReset, now.up);
-        }
-        if low {
-            self.queue(name, AlertKind::UsageLow, now.up);
+        for (kind, windows) in [(AlertKind::LimitReset, reset), (AlertKind::UsageLow, low)] {
+            if !windows.is_empty() {
+                self.queue(Notice {
+                    name,
+                    kind,
+                    subject: Subject::Usage {
+                        account: reading.id.clone(),
+                        windows,
+                    },
+                });
+            }
         }
     }
 
-    fn queue(&mut self, name: Name, kind: AlertKind, now: u64) {
+    fn queue(&mut self, notice: Notice) {
         if self.notices.len() == MAX_ALERTS {
             self.notices.pop_front();
         }
-        self.notices.push_back(Notice {
-            name,
-            kind,
-            target: None,
-            expires: now + EVENT_AGE_MS,
-        });
+        self.notices.push_back(notice);
     }
 
     fn pending(&self, key: &AgentKey, since: u64, now: u64) -> bool {
@@ -390,24 +454,39 @@ impl Host {
 
     fn refresh_alerts(
         &mut self,
+        snapshot: &Snapshot,
         rows: &[(&AgentReading, Name)],
         session: u32,
-        now: u64,
+        now: Now,
         result: &mut Vec<Message>,
     ) {
         let need = rows
             .iter()
-            .find(|(agent, _)| self.pending(&agent.key, agent.since, now));
-        let end = self
-            .current
-            .as_ref()
-            .is_some_and(|current| match &current.notice.target {
-                Some((key, since)) => !self.pending(key, *since, now),
-                None => current.shown_until <= now || need.is_some(),
-            });
+            .find(|(agent, _)| self.pending(&agent.key, agent.since, now.up));
+        let end = self.current.as_ref().is_some_and(|current| {
+            if let (AlertKind::NeedsYou, Subject::Agent((key, since))) =
+                (current.notice.kind, &current.notice.subject)
+            {
+                return !self.pending(key, *since, now.up);
+            }
+            current.shown_until <= now.up
+                || need.is_some()
+                || !current.notice.still_true(snapshot, now.wall)
+        });
         if end {
             if let Some(current) = self.current.take() {
                 result.push(current.wire(session, AlertKind::Cleared));
+                if need.is_some()
+                    && !current.seen
+                    && current.notice.kind != AlertKind::NeedsYou
+                    && current.shown_until > now.up
+                    && current.notice.still_true(snapshot, now.wall)
+                {
+                    if self.notices.len() == MAX_ALERTS {
+                        self.notices.pop_back();
+                    }
+                    self.notices.push_front(current.notice);
+                }
             }
         }
         if self.current.is_none() {
@@ -415,21 +494,24 @@ impl Host {
                 Some(Notice {
                     name: *name,
                     kind: AlertKind::NeedsYou,
-                    target: Some((agent.key.clone(), agent.since)),
-                    expires: u64::MAX,
+                    subject: Subject::Agent((agent.key.clone(), agent.since)),
                 })
             } else {
-                while self.notices.front().is_some_and(|next| next.expires <= now) {
-                    self.notices.pop_front();
-                }
+                self.notices
+                    .retain(|notice| notice.still_true(snapshot, now.wall));
                 self.notices.pop_front()
             };
             if let Some(notice) = next {
                 self.next_alert = self.next_alert.wrapping_add(1).max(1);
+                if let (AlertKind::NeedsYou, Subject::Agent(request)) =
+                    (notice.kind, &notice.subject)
+                {
+                    self.alert_handles.insert(request.clone(), self.next_alert);
+                }
                 self.current = Some(Current {
                     notice,
                     id: self.next_alert,
-                    shown_until: now + TRANSIENT_MS,
+                    shown_until: now.up + TRANSIENT_MS,
                     seen: false,
                 });
             }
@@ -442,18 +524,21 @@ impl Host {
         }
     }
 
-    /// Handles one validated request. The caller supplies a focus operation without agent control.
+    /// Handles a wire action. A focus request can complete now or through `finish_open`.
     pub fn action(
         &mut self,
         action: Action,
         now: u64,
-        open: impl FnOnce() -> ResultKind,
+        open: impl FnOnce() -> Option<ResultKind>,
     ) -> Option<buoy::Result> {
         if Some(action.session) != self.session {
             return None;
         }
         if let ActionKind::Seen(id) = action.kind {
             if let Some(current) = self.current.as_mut().filter(|current| current.id == id) {
+                if !current.seen && current.notice.kind != AlertKind::NeedsYou {
+                    current.shown_until = now + TRANSIENT_MS;
+                }
                 current.seen = true;
             }
             return None;
@@ -463,48 +548,64 @@ impl Host {
                 return (action.id == result.id).then_some(result);
             }
         }
+        if self.opening.is_some() {
+            return None;
+        }
         let target = match action.kind {
-            ActionKind::OpenAlert(id) | ActionKind::Later(id) => self
+            ActionKind::Later(id) => self
                 .current
                 .as_ref()
-                .filter(|current| current.id == id)
-                .and_then(|current| current.notice.target.clone()),
-            ActionKind::OpenAgent(id) if id != 0 => {
-                self.agent_handles.iter().find_map(|(key, handle)| {
-                    if *handle != id {
-                        return None;
-                    }
-                    self.agents.get(key).map(|(_, since)| (key.clone(), *since))
-                })
-            }
+                .filter(|current| current.id == id && current.notice.kind == AlertKind::NeedsYou)
+                .and_then(|current| match &current.notice.subject {
+                    Subject::Agent(request) => Some(request.clone()),
+                    Subject::Usage { .. } => None,
+                }),
+            ActionKind::OpenAlert(id) => self
+                .alert_handles
+                .iter()
+                .find_map(|(request, handle)| (*handle == id).then(|| request.clone())),
+            ActionKind::OpenAgent(id) if id != 0 => self
+                .agent_handles
+                .iter()
+                .find_map(|(request, handle)| (*handle == id).then(|| request.clone())),
             _ => None,
         };
-        let kind = if let Some((key, since)) =
-            target.filter(|(key, since)| self.pending(key, *since, now))
-        {
-            let later = matches!(action.kind, ActionKind::Later(_));
-            let result = if later {
-                ResultKind::RemindLater
+        let later = matches!(action.kind, ActionKind::Later(_));
+        if let Some(request) = target.filter(|(key, since)| {
+            self.agents.get(key) == Some(&(SessionState::NeedsYou, *since))
+                && (!later || self.pending(key, *since, now))
+        }) {
+            if later {
+                let (key, since) = request;
+                self.settled.insert(key, (since, Some(now + REMIND_MS)));
+                self.next_refresh = 0;
+                Some(self.answer(action, ResultKind::RemindLater))
             } else {
-                open()
-            };
-            let retry = match result {
-                ResultKind::RemindLater => Some(now + REMIND_MS),
-                ResultKind::Unavailable => Some(now + TRANSIENT_MS),
-                _ => None,
-            };
-            self.settled.insert(key, (since, retry));
-            result
+                self.opening = Some((action, request));
+                open().and_then(|kind| self.finish_open(kind))
+            }
         } else {
-            ResultKind::Unavailable
-        };
+            Some(self.answer(action, ResultKind::Unavailable))
+        }
+    }
+
+    pub fn finish_open(&mut self, kind: ResultKind) -> Option<buoy::Result> {
+        let (action, (key, since)) = self.opening.take()?;
+        if kind != ResultKind::Unavailable {
+            self.settled.insert(key, (since, None));
+        }
+        self.next_refresh = 0;
+        Some(self.answer(action, kind))
+    }
+
+    fn answer(&mut self, action: Action, kind: ResultKind) -> buoy::Result {
         let result = buoy::Result {
             session: action.session,
             id: action.id,
             kind,
         };
         self.last_result = Some(result);
-        Some(result)
+        result
     }
 }
 
@@ -532,6 +633,199 @@ mod tests {
         assert_eq!(limits(&reading, 1000).five_hours, Limit::Absent);
         assert_eq!(limits(&reading, 2000).week, Limit::Passed);
         assert_eq!(limits(&reading, 2000).headline, Limit::Unknown);
+    }
+
+    #[test]
+    fn agent_open_works_after_later_and_after_opening_but_only_for_the_seen_request() {
+        let mut host = Host::default();
+        let mut snap = Snapshot {
+            accounts: vec![account()],
+            sessions: vec![agent(SessionState::NeedsYou, 1)],
+        };
+        let messages = host.refresh(1, &snap, at(1), None);
+        let alert = notice(&messages, AlertKind::NeedsYou).unwrap();
+        let handle = messages
+            .iter()
+            .find_map(|message| match message {
+                Message::BuoyAgents(rows) => Some(rows.agents[0].id),
+                _ => None,
+            })
+            .unwrap();
+        let act = |id, kind| Action {
+            session: 1,
+            id,
+            kind,
+        };
+        host.action(act(1, ActionKind::Later(alert.id)), 2, || unreachable!());
+        host.refresh(1, &snap, at(2), None);
+        for (id, kind) in [
+            (2, ActionKind::OpenAgent(handle)),
+            (3, ActionKind::OpenAgent(handle)),
+            (4, ActionKind::OpenAlert(alert.id)),
+        ] {
+            assert_eq!(
+                host.action(act(id, kind), id.into(), || Some(ResultKind::KivoriOpened))
+                    .unwrap()
+                    .kind,
+                ResultKind::KivoriOpened,
+            );
+        }
+        snap.sessions[0].since = 5;
+        host.refresh(1, &snap, at(5), None);
+        assert_eq!(
+            host.action(act(5, ActionKind::OpenAgent(handle)), 5, || panic!(
+                "stale handle opened a new request"
+            ))
+            .unwrap()
+            .kind,
+            ResultKind::Unavailable,
+        );
+    }
+
+    #[test]
+    fn pending_focus_keeps_refreshing_and_retries_return_the_same_waiting_result() {
+        let mut host = Host::default();
+        let snap = Snapshot {
+            accounts: vec![account()],
+            sessions: vec![agent(SessionState::NeedsYou, 0)],
+        };
+        let alert = notice(&host.refresh(1, &snap, at(0), None), AlertKind::NeedsYou).unwrap();
+        let open = Action {
+            session: 1,
+            id: 1,
+            kind: ActionKind::OpenAlert(alert.id),
+        };
+        assert!(host.action(open, 1, || None).is_none());
+        assert!(host
+            .action(open, 501, || panic!("focus already started"))
+            .is_none());
+        let refresh = host.refresh(1, &snap, at(1000), None);
+        assert_eq!(notice(&refresh, AlertKind::NeedsYou), Some(alert));
+        assert!(refresh
+            .iter()
+            .any(|message| matches!(message, Message::BuoyUsage(_))));
+        let result = host.finish_open(ResultKind::KivoriWaiting).unwrap();
+        assert_eq!(
+            host.action(open, 1501, || panic!("focus already completed")),
+            Some(result)
+        );
+        assert!(notice(&host.refresh(1, &snap, at(1502), None), AlertKind::NeedsYou).is_none());
+    }
+
+    #[test]
+    fn a_transient_notice_keeps_its_display_time_after_a_late_receipt() {
+        let mut host = Host::default();
+        let mut snap = Snapshot {
+            accounts: vec![account()],
+            sessions: vec![agent(SessionState::Working, 0)],
+        };
+        host.refresh(1, &snap, at(0), None);
+        snap.sessions[0].state = SessionState::Finished;
+        snap.sessions[0].since = 1;
+        let alert = notice(&host.refresh(1, &snap, at(1), None), AlertKind::Finished).unwrap();
+        host.action(
+            Action {
+                session: 1,
+                id: 0,
+                kind: ActionKind::Seen(alert.id),
+            },
+            3001,
+            || unreachable!(),
+        );
+        assert!(notice(&host.refresh(1, &snap, at(4001), None), AlertKind::Cleared).is_none());
+        assert_eq!(
+            notice(&host.refresh(1, &snap, at(7001), None), AlertKind::Cleared)
+                .unwrap()
+                .id,
+            alert.id
+        );
+    }
+
+    #[test]
+    fn low_waits_for_current_readings_and_is_checked_again_before_showing() {
+        let mut host = Host::default();
+        let mut snap = Snapshot {
+            accounts: vec![account()],
+            sessions: vec![agent(SessionState::NeedsYou, 0)],
+        };
+        snap.accounts[0].usage.windows = vec![
+            window(WindowKind::Weekly, 90.0, 100),
+            window(WindowKind::FiveHour, 30.0, 1),
+        ];
+        host.refresh(1, &snap, at(1), None);
+        snap.sessions[0].state = SessionState::Working;
+        assert!(notice(&host.refresh(1, &snap, at(2), None), AlertKind::UsageLow).is_none());
+        snap.accounts[0].usage.windows[1].resets_at = Some(200);
+        assert!(notice(&host.refresh(1, &snap, at(3), None), AlertKind::UsageLow).is_some());
+
+        let mut host = Host::default();
+        snap.sessions[0].state = SessionState::NeedsYou;
+        host.refresh(1, &snap, at(4), None);
+        snap.sessions[0].state = SessionState::Working;
+        snap.accounts[0].usage.windows[0].used_percent = 0.0;
+        snap.accounts[0].usage.windows[0].resets_at = Some(400);
+        assert!(notice(&host.refresh(1, &snap, at(120), None), AlertKind::UsageLow).is_none());
+    }
+
+    #[test]
+    fn a_finished_notice_waiting_behind_a_need_only_shows_if_still_true() {
+        for still_finished in [true, false] {
+            let mut host = Host::default();
+            let mut waiting = agent(SessionState::NeedsYou, 0);
+            waiting.key.session = "waiting".into();
+            let mut snap = Snapshot {
+                accounts: vec![account()],
+                sessions: vec![waiting, agent(SessionState::Working, 0)],
+            };
+            host.refresh(1, &snap, at(0), None);
+            snap.sessions[1].state = SessionState::Finished;
+            snap.sessions[1].since = 1;
+            host.refresh(1, &snap, at(1), None);
+            snap.sessions[0].state = SessionState::Working;
+            if !still_finished {
+                snap.sessions[1].state = SessionState::Working;
+                snap.sessions[1].since = 2;
+            }
+            let now = if still_finished { 30_000 } else { 2 };
+            let messages = host.refresh(1, &snap, at(now), None);
+            assert_eq!(
+                notice(&messages, AlertKind::Finished).is_some(),
+                still_finished
+            );
+        }
+    }
+
+    fn at(up: u64) -> Now {
+        Now { up, wall: up }
+    }
+
+    fn agent(state: SessionState, since: u64) -> AgentReading {
+        AgentReading {
+            key: AgentKey {
+                account: "a".into(),
+                session: "agent".into(),
+            },
+            state,
+            since,
+            started_at: Some(0),
+        }
+    }
+
+    fn notice(messages: &[Message], kind: AlertKind) -> Option<Alert> {
+        messages.iter().find_map(|message| match message {
+            Message::BuoyAlert(alert) if alert.kind == kind => Some(*alert),
+            _ => None,
+        })
+    }
+
+    fn window(kind: WindowKind, used_percent: f64, resets_at: u64) -> UsageWindow {
+        UsageWindow {
+            kind,
+            label: None,
+            used_percent,
+            resets_at: Some(resets_at),
+            window_minutes: None,
+        }
     }
 
     #[test]
@@ -578,7 +872,7 @@ mod tests {
             kind: ActionKind::OpenAlert(alert.id),
         };
         assert_eq!(
-            host.action(open, 600_001, || ResultKind::KivoriOpened)
+            host.action(open, 600_001, || Some(ResultKind::KivoriOpened))
                 .unwrap()
                 .kind,
             ResultKind::KivoriOpened

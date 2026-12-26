@@ -14,7 +14,8 @@ const UPDATE_MS: u64 = 120_000;
 const VERSION: ProtocolVersion = ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR);
 const CAPS: Capabilities = Capabilities::PRODUCT_IDENTITY_V1
     .union(Capabilities::HOST_TAKEOVERS_V1)
-    .union(Capabilities::BUOY_LINK_V1);
+    .union(Capabilities::BUOY_LINK_V1)
+    .union(Capabilities::BUOY_ATTENTION_V1);
 
 /// The RP2040 CDC bootloader gesture, matching Pip.
 pub const fn requests_bootloader(baud: u32, dtr: bool) -> bool {

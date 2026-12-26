@@ -84,7 +84,8 @@ impl Default for SessionConfig {
                 .union(Capabilities::HOLD_RING_V1)
                 .union(Capabilities::KNOB_HOLD_V1)
                 .union(Capabilities::HELD_TURN_MODE_V1)
-                .union(Capabilities::BUOY_LINK_V1),
+                .union(Capabilities::BUOY_LINK_V1)
+                .union(Capabilities::BUOY_ATTENTION_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -312,8 +313,17 @@ impl Session {
     /// A confirmed session that can exchange Buoy data, including action results.
     #[must_use]
     pub fn supports_buoy(&self) -> bool {
-        self.effective_caps()
-            .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
+        self.identity()
+            .and_then(|identity| identity.resolve())
+            .is_some_and(|(product, _)| {
+                product
+                    .required_capabilities
+                    .iter()
+                    .any(|cap| cap == "BUOY_LINK_V1")
+            })
+            && self
+                .negotiated_caps
+                .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
     }
 
     /// Sends a desktop-to-Buoy message for the confirmed session. Periodic data uses the same
@@ -332,6 +342,22 @@ impl Session {
             _ => return Ok(()),
         };
         if self.supports_buoy() && self.current_session == Some(nonce) {
+            if let Message::BuoyResult(result) = *message {
+                use kivori_protocol::buoy::ResultKind;
+                if result.kind == ResultKind::KivoriWaiting
+                    && !self
+                        .negotiated_caps
+                        .contains(Capabilities::BUOY_ATTENTION_V1)
+                {
+                    return self.send(
+                        link,
+                        &Message::BuoyResult(kivori_protocol::buoy::Result {
+                            kind: ResultKind::Unavailable,
+                            ..result
+                        }),
+                    );
+                }
+            }
             self.send(link, message)?;
         }
         Ok(())
