@@ -1,0 +1,235 @@
+//! Hardware-neutral device side of the CDC link, used by the board and simulator.
+
+use crate::app::LinkState;
+use heapless::{Deque, Vec};
+use kivori_model::{Capabilities, ProtocolVersion};
+use kivori_protocol::{
+    decode_frame, decode_message, encode_message, negotiate, ByeReason, DeviceId, FirmwareVersion,
+    HelloAck, Identity, IdentitySource, Message, Pong, Ready, SeqClass, SequenceTracker, MAX_FRAME,
+    MAX_WIRE, PROTOCOL_MAJOR, PROTOCOL_MINOR,
+};
+
+const SILENCE_MS: u64 = 4_000;
+const UPDATE_MS: u64 = 120_000;
+const VERSION: ProtocolVersion = ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR);
+const CAPS: Capabilities = Capabilities::PRODUCT_IDENTITY_V1
+    .union(Capabilities::HOST_TAKEOVERS_V1)
+    .union(Capabilities::BUOY_LINK_V1);
+
+/// The RP2040 CDC bootloader gesture, matching Pip.
+pub const fn requests_bootloader(baud: u32, dtr: bool) -> bool {
+    baud == 1200 && !dtr
+}
+
+include!(concat!(env!("OUT_DIR"), "/identity.rs"));
+
+#[derive(Clone, Copy, Debug)]
+#[allow(clippy::large_enum_variant)] // The embedded target has no allocator.
+pub enum Event {
+    State(LinkState),
+    Data(Message),
+}
+
+pub struct Link {
+    rx: Vec<u8, MAX_WIRE>,
+    discard_rx: bool,
+    tx: Deque<u8, 512>,
+    sequence: SequenceTracker,
+    tx_seq: u16,
+    waiting: Option<(u32, Ready)>,
+    online: Option<(u32, Capabilities)>,
+    last_rx: u64,
+    update_until: Option<u64>,
+    device_id: DeviceId,
+}
+
+impl Link {
+    pub fn new(device_id: DeviceId) -> Self {
+        Self {
+            rx: Vec::new(),
+            discard_rx: false,
+            tx: Deque::new(),
+            sequence: SequenceTracker::new(),
+            tx_seq: 0,
+            waiting: None,
+            online: None,
+            last_rx: 0,
+            update_until: None,
+            device_id,
+        }
+    }
+
+    pub fn push(&mut self, byte: u8, now: u64) -> Option<Event> {
+        if byte != 0 {
+            if !self.discard_rx && self.rx.push(byte).is_err() {
+                self.discard_rx = true;
+                self.rx.clear();
+            }
+            return None;
+        }
+        if core::mem::take(&mut self.discard_rx) || self.rx.is_empty() {
+            return None;
+        }
+        let mut scratch = Vec::<u8, MAX_FRAME>::new();
+        let decoded = decode_message(&self.rx, &mut scratch, &[PROTOCOL_MAJOR]);
+        let incompatible_hello = decoded.is_err()
+            && decode_frame(&self.rx, &mut scratch).is_ok_and(|(header, payload)| {
+                header.version.major != PROTOCOL_MAJOR && payload.first() == Some(&0)
+            });
+        self.rx.clear();
+        if incompatible_hello && self.online.is_none() {
+            return Some(Event::State(LinkState::UpdateBuoy));
+        }
+        let (header, message) = decoded.ok()?;
+
+        if let Message::Hello(hello) = message {
+            return Some(Event::State(self.begin(
+                hello,
+                header.version.minor,
+                header.seq,
+            )));
+        }
+        if self.sequence.classify(header.seq) == SeqClass::Duplicate {
+            return None;
+        }
+        if let Message::Ready(ready) = message {
+            let (nonce, expected) = self.waiting?;
+            if ready != expected {
+                return None;
+            }
+            self.waiting = None;
+            self.last_rx = now;
+            self.online = Some((nonce, ready.negotiated_caps));
+            self.send(&Message::Identity(Identity {
+                session: nonce,
+                product: PRODUCT,
+                board: BOARD,
+                hw_rev: None,
+                source: IdentitySource::Build,
+            }));
+            return Some(Event::State(
+                if ready.negotiated_caps.contains(Capabilities::BUOY_LINK_V1) {
+                    LinkState::Connected(nonce)
+                } else {
+                    LinkState::UpdateApp
+                },
+            ));
+        }
+
+        let (nonce, caps) = self.online?;
+        let for_session = match message {
+            Message::Ping(ping) => {
+                self.last_rx = now;
+                self.send(&Message::Pong(Pong {
+                    t_ms_echo: ping.t_ms,
+                    uptime_ms: now as u32,
+                }));
+                return None;
+            }
+            Message::Bye(bye) => return Some(Event::State(self.close(bye.reason, caps, now))),
+            Message::BuoyUsage(data) => data.session,
+            Message::BuoyAgents(data) => data.session,
+            Message::BuoyTime(data) => data.session,
+            Message::BuoyAlert(data) => data.session,
+            Message::BuoyResult(data) => data.session,
+            _ => return None,
+        };
+        if for_session == nonce && caps.contains(Capabilities::BUOY_LINK_V1) {
+            self.last_rx = now;
+            return Some(Event::Data(message));
+        }
+        None
+    }
+
+    fn begin(&mut self, hello: kivori_protocol::Hello, minor: u16, seq: u16) -> LinkState {
+        self.online = None;
+        self.waiting = None;
+        self.tx.clear();
+        self.update_until = None;
+        self.sequence = SequenceTracker::new();
+        self.sequence.classify(seq);
+        if !hello
+            .desktop_caps
+            .contains(Capabilities::PRODUCT_IDENTITY_V1)
+        {
+            return LinkState::UpdateApp;
+        }
+        let (negotiated_minor, negotiated_caps) =
+            negotiate(PROTOCOL_MINOR, minor, CAPS, hello.desktop_caps);
+        self.waiting = Some((
+            hello.nonce,
+            Ready {
+                negotiated_minor,
+                negotiated_caps,
+            },
+        ));
+        self.send(&Message::HelloAck(HelloAck {
+            device_caps: CAPS,
+            device_id: self.device_id,
+            firmware_version: FIRMWARE_VERSION,
+            nonce_echo: hello.nonce,
+        }));
+        if hello.desktop_caps.contains(Capabilities::BUOY_LINK_V1) {
+            LinkState::Waiting
+        } else {
+            LinkState::UpdateApp
+        }
+    }
+
+    fn close(&mut self, reason: ByeReason, caps: Capabilities, now: u64) -> LinkState {
+        self.online = None;
+        self.tx.clear();
+        let takeovers = caps.contains(Capabilities::HOST_TAKEOVERS_V1);
+        match reason {
+            ByeReason::Shutdown => LinkState::Closed,
+            ByeReason::HostSleeping if takeovers => LinkState::Sleeping,
+            ByeReason::FirmwareUpdate if takeovers => {
+                self.update_until = Some(now + UPDATE_MS);
+                LinkState::Updating
+            }
+            _ => LinkState::Waiting,
+        }
+    }
+
+    pub fn tick(&mut self, now: u64) -> Option<Event> {
+        let silence = self.online.is_some() && now.saturating_sub(self.last_rx) >= SILENCE_MS;
+        if silence || self.update_until.is_some_and(|until| now >= until) {
+            self.online = None;
+            self.tx.clear();
+            self.update_until = None;
+            return Some(Event::State(LinkState::Waiting));
+        }
+        None
+    }
+
+    pub fn send_action(&mut self, action: kivori_protocol::buoy::Action) {
+        if self.online.is_some_and(|(nonce, caps)| {
+            nonce == action.session && caps.contains(Capabilities::BUOY_LINK_V1)
+        }) {
+            self.send(&Message::BuoyAction(action));
+        }
+    }
+
+    fn send(&mut self, message: &Message) {
+        let mut wire = Vec::new();
+        if encode_message(message, VERSION, self.tx_seq, &mut wire).is_ok()
+            && wire.len() <= self.tx.capacity() - self.tx.len()
+        {
+            for byte in wire {
+                let _ = self.tx.push_back(byte);
+            }
+            self.tx_seq = self.tx_seq.wrapping_add(1);
+        }
+    }
+
+    /// Partial USB writes consume only the bytes written.
+    pub fn outgoing(&self) -> &[u8] {
+        self.tx.as_slices().0
+    }
+
+    pub fn consume(&mut self, count: usize) {
+        for _ in 0..count.min(self.tx.len()) {
+            self.tx.pop_front();
+        }
+    }
+}

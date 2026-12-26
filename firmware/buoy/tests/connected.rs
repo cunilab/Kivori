@@ -1,0 +1,97 @@
+use kivori_buoy::app::{App, LinkState, Screen, Sign};
+use kivori_buoy::link::Event;
+use kivori_protocol::buoy::{Account, ActionKind, Alert, AlertKind, Limit, Name, Usage};
+use kivori_protocol::Message;
+
+fn sample(app: &mut App, touched: bool, start: u64, end: u64) {
+    for at in start..end {
+        app.sample(touched, at);
+    }
+}
+
+#[test]
+fn a_disconnected_buoy_has_no_numbers_and_returns_to_setup_on_a_new_session() {
+    let mut app = App::new();
+    assert_eq!(app.picture(0).link, LinkState::Waiting);
+    app.receive(Event::State(LinkState::Connected(42)), 1);
+    assert_eq!(app.picture(1).usage.count, 0);
+    let mut usage = Usage {
+        session: 42,
+        count: 1,
+        ..Usage::default()
+    };
+    usage.accounts[0] = Account {
+        name: Name::from_text("Claude"),
+        week: Limit::Fresh {
+            left: 34,
+            valid_ms: 500,
+        },
+        ..Account::default()
+    };
+    app.receive(Event::Data(Message::BuoyUsage(usage)), 2);
+    assert_eq!(app.picture(501).usage.accounts[0].week.left(), Some(34));
+    assert_eq!(app.picture(502).usage.accounts[0].week, Limit::Passed);
+    app.receive(Event::State(LinkState::Closed), 600);
+    assert_eq!(app.picture(600).usage.count, 0);
+    app.receive(Event::State(LinkState::Connected(43)), 601);
+    assert_eq!(app.picture(601).screen, Screen::LivingSea);
+    assert_eq!(app.picture(601).usage.count, 0);
+}
+
+#[test]
+fn a_triple_tap_on_needs_you_never_requests_an_open_and_hold_requests_later() {
+    let mut app = App::new();
+    app.receive(Event::State(LinkState::Connected(42)), 0);
+    app.receive(
+        Event::Data(Message::BuoyAlert(Alert {
+            session: 42,
+            id: 7,
+            kind: AlertKind::NeedsYou,
+            name: Name::from_text("Claude"),
+        })),
+        0,
+    );
+    assert_eq!(app.action(0).unwrap().kind, ActionKind::Seen(7));
+
+    for (at, end) in [(100, 150), (250, 300), (400, 450)] {
+        sample(&mut app, false, at - 50, at);
+        sample(&mut app, true, at, end);
+        sample(&mut app, false, end, end + 30);
+    }
+    assert_eq!(app.picture(480).sign, Some(Sign::Tickle));
+    sample(&mut app, false, 480, 1000);
+    assert!(app.action(1000).is_none());
+
+    sample(&mut app, true, 1000, 2001);
+    assert_eq!(app.action(2001).unwrap().kind, ActionKind::Later(7));
+}
+
+#[test]
+fn a_tap_still_goes_to_the_next_display_when_the_account_list_spans_pages() {
+    let mut app = App::new();
+    app.receive(Event::State(LinkState::Connected(42)), 0);
+    app.receive(
+        Event::Data(Message::BuoyUsage(Usage {
+            session: 42,
+            count: 6,
+            ..Usage::default()
+        })),
+        0,
+    );
+    sample(&mut app, true, 1, 71);
+    sample(&mut app, false, 71, 450);
+    assert_eq!(app.picture(450).screen, Screen::AllAccounts);
+    sample(&mut app, true, 450, 520);
+    sample(&mut app, false, 520, 562);
+    assert_eq!(app.picture(562).screen, Screen::Clock);
+}
+
+#[test]
+fn only_the_1200_baud_touch_with_dtr_dropped_requests_bootloader() {
+    use kivori_buoy::link::requests_bootloader;
+
+    assert!(requests_bootloader(1200, false));
+    assert!(!requests_bootloader(1200, true));
+    assert!(!requests_bootloader(115_200, false));
+    assert!(!requests_bootloader(9600, false));
+}
