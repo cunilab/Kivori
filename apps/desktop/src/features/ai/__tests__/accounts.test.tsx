@@ -634,7 +634,8 @@ describe('AI accounts', () => {
     expect(installAiHooks).toHaveBeenCalledExactlyOnceWith('a3', 'mock');
     expect(lines).toBeDisabled();
     expect(remove).toBeDisabled();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    // The dialog may still be closing.
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 
     await act(async () => finish());
     await waitFor(() => expect(remove).toBeEnabled());
