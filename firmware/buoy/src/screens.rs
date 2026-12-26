@@ -73,6 +73,20 @@ fn label(c: &mut Canvas<'_>, text: &str, y: i32, size: i32, color: Color) {
     c.text(text, 120, y, Style::new(size, color));
 }
 
+fn fit_name(text: &str, style: Style, pixels: i32) -> String<17> {
+    let mut name = String::new();
+    let _ = name.push_str(text);
+    let width = |text: &str| crate::font::width(text, style.size, style.bold);
+    if width(text) > pixels * U {
+        let max = pixels * U - width("~ ");
+        while !name.is_empty() && width(&name) > max {
+            name.pop();
+        }
+        let _ = name.push('~');
+    }
+    name
+}
+
 fn eyes(c: &mut Canvas<'_>, y: i32, worried: bool, color: Color) {
     let height = if worried { 33 } else { 41 };
     c.round_rect(84, y - height / 2, 20, height, 10, color);
@@ -132,7 +146,8 @@ fn draw_alert(c: &mut Canvas<'_>, alert: Alert) {
     };
     c.ring(120, 120, 112, 10, color);
     eyes(c, 88, alert.kind == AlertKind::UsageLow, WHITE);
-    c.text(alert.name.text(), 120, 150, Style::new(23, WHITE).bold());
+    let style = Style::new(23, WHITE).bold();
+    c.text(&fit_name(alert.name.text(), style, 190), 120, 150, style);
     label(c, title, 176, 20, color);
     label(c, hint, 198, 16, DIM);
 }
@@ -207,10 +222,8 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         .any(|limit| limit.left().is_some_and(|left| left <= 20));
     eyes(c, eye_y, worried, WHITE);
     let readout = number(account.week);
-    for (text, y, size) in [
-        (&*readout, eye_y + 66, 42),
-        (account.name.text(), eye_y + 88, 18),
-    ] {
+    let name = fit_name(account.name.text(), Style::new(18, WHITE).bold(), 152);
+    for (text, y, size) in [(&*readout, eye_y + 66, 42), (&*name, eye_y + 88, 18)] {
         c.text(
             text,
             120,
@@ -247,7 +260,7 @@ fn accounts(c: &mut Canvas<'_>, picture: &Picture) {
         let y = 77 + row as i32 * 47;
         let mut text = Style::new(16, WHITE);
         text.align = Align::Left;
-        c.text(account.name.text(), 44, y, text);
+        c.text(&fit_name(account.name.text(), text, 102), 44, y, text);
         text.align = Align::Right;
         c.text(&number(account.headline), 195, y, text.bold());
         c.round_rect(44, y + 6, 151, 8, 4, TRACK);
@@ -344,16 +357,15 @@ fn agents(c: &mut Canvas<'_>, picture: &Picture) {
             AgentState::Idle => ("idle", DIM),
         };
         c.disc(48, y - 4, 5, color);
-        c.text(
-            agent.name.text(),
-            64,
-            y,
-            Style::new(18, WHITE).bold().aligned(Align::Left),
-        );
+        let style = Style::new(18, WHITE).bold().aligned(Align::Left);
+        c.text(&fit_name(agent.name.text(), style, 130), 64, y, style);
         let mut status = String::<24>::new();
         let _ = status.push_str(state);
         if agent.state == AgentState::Working && agent.minutes != 0 {
             let _ = write!(status, " {}m", agent.minutes);
+            if agent.minutes == u8::MAX {
+                let _ = status.push('+');
+            }
         }
         c.text(
             &status,
@@ -367,5 +379,22 @@ fn agents(c: &mut Canvas<'_>, picture: &Picture) {
         let more = usize::from(agents.total) - (picture.page + 1) * 3;
         let _ = write!(heading, "+{more} more");
         label(c, &heading, 213, 14, DIM);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_account_name_stays_inside_the_list_label_area() {
+        let style = Style::new(16, WHITE);
+        let label = fit_name("WWWWWWWWWWWWWWWW", style, 102);
+        assert!(label.ends_with('~'));
+        assert!(crate::font::width(&label, style.size, style.bold) <= 102 * U);
+        assert_eq!(
+            fit_name("Claude Studio", style, 152).as_str(),
+            "Claude Studio"
+        );
     }
 }
