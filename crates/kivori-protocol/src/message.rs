@@ -475,4 +475,16 @@ pub enum Message {
     /// Tag 28 — desktop -> device whether Hold + turn is the profile picker (capability
     /// `HELD_TURN_MODE_V1`).
     HeldTurnMode(HeldTurnModeUpdate),
+    /// Tag 29 — desktop usage readings (`BUOY_LINK_V1`).
+    BuoyUsage(crate::buoy::Usage),
+    /// Tag 30 — desktop agent states (`BUOY_LINK_V1`).
+    BuoyAgents(crate::buoy::Agents),
+    /// Tag 31 — desktop local time (`BUOY_LINK_V1`).
+    BuoyTime(crate::buoy::Time),
+    /// Tag 32 — desktop alert or cancellation (`BUOY_LINK_V1`).
+    BuoyAlert(crate::buoy::Alert),
+    /// Tag 33 — device receipt or action request (`BUOY_LINK_V1`).
+    BuoyAction(crate::buoy::Action),
+    /// Tag 34 — desktop action outcome (`BUOY_LINK_V1`).
+    BuoyResult(crate::buoy::Result),
 }

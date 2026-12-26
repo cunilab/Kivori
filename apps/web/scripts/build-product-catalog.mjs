@@ -24,6 +24,7 @@ for (const [id, wire] of Object.entries(registry.products ?? {})) {
   }
   numbers.add(wire);
   const entry = await toml(join(repoRoot, 'products', id, 'product.toml'));
+  if (entry.public_catalog === false) continue;
   if (
     typeof entry.model !== 'string' ||
     !/^[A-Z]{2}-[A-Z0-9]+$/.test(entry.model) ||

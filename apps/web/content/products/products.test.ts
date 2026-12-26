@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getProduct, getProducts } from './index';
 import { catalogProduct } from './catalog';
+import { catalog } from './catalog.generated';
 
 describe('product registry', () => {
   const products = getProducts();
@@ -48,6 +49,11 @@ describe('getProduct', () => {
     expect(catalogProduct('pip')).toMatchObject({ id: 'pip', wire: 1, model: 'KV-P1' });
     expect(getProduct('kv-p1')).toMatchObject({ id: 'pip', model: 'KV-P1' });
     expect(() => catalogProduct('unknown')).toThrow('Unknown catalog product');
+  });
+
+  it('keeps the private desktop product out of the generated website catalog', () => {
+    expect(catalog.map(({ id }) => id)).not.toContain('buoy');
+    expect(getProducts().map(({ id }) => id)).not.toContain('buoy');
   });
 
   it('returns undefined for an unknown slug, which the page turns into notFound()', () => {

@@ -163,6 +163,9 @@ struct RawProduct {
     image: String,
     #[serde(default)]
     control_layout: Option<ControlLayout>,
+    // The website generator owns this setting. Desktop uses the complete catalog.
+    #[serde(default, rename = "public_catalog")]
+    _public_catalog: Option<bool>,
     required_capabilities: Vec<String>,
     boards: BTreeMap<String, RawBoard>,
 }

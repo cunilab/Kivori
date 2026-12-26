@@ -1,0 +1,182 @@
+//! Bounded, session-scoped data and actions for `BUOY_LINK_V1`. Names on this link are labels.
+
+#![allow(missing_docs)]
+
+use kivori_model::desk::ClockTime;
+use serde::{Deserialize, Serialize};
+
+pub const ACCOUNTS: usize = 12;
+pub const AGENTS: usize = 8;
+
+/// A fixed-width label using the firmware font's printable ASCII subset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Name([u8; 16]);
+
+impl Name {
+    #[must_use]
+    pub fn from_text(text: &str) -> Self {
+        let mut out = Self::default();
+        for (index, ch) in text.chars().enumerate() {
+            if index == out.0.len() {
+                out.0[index - 1] = b'~';
+                break;
+            }
+            out.0[index] = if ch == ' ' || ch.is_ascii_graphic() {
+                ch as u8
+            } else {
+                b'?'
+            };
+        }
+        out
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        let end = self.0.iter().position(|&b| b == 0).unwrap_or(self.0.len());
+        core::str::from_utf8(&self.0[..end]).unwrap_or("?")
+    }
+}
+
+/// A reading and the time left before the reported window ends, measured from transmission.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Limit {
+    #[default]
+    Absent,
+    Unknown,
+    Passed,
+    Fresh {
+        left: u8,
+        valid_ms: u32,
+    },
+    Stale {
+        left: u8,
+        valid_ms: u32,
+    },
+}
+
+impl Limit {
+    /// Removes expired readings and invalid percentages before rendering them.
+    #[must_use]
+    pub const fn at(self, elapsed_ms: u32) -> Self {
+        match self {
+            Self::Fresh { left, .. } | Self::Stale { left, .. } if left > 100 => Self::Unknown,
+            Self::Fresh { valid_ms, .. } | Self::Stale { valid_ms, .. }
+                if elapsed_ms >= valid_ms =>
+            {
+                Self::Passed
+            }
+            _ => self,
+        }
+    }
+
+    #[must_use]
+    pub const fn left(self) -> Option<u8> {
+        match self {
+            Self::Fresh { left, .. } | Self::Stale { left, .. } => Some(left),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    pub name: Name,
+    pub week: Limit,
+    pub five_hours: Limit,
+    pub headline: Limit,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    pub session: u32,
+    pub count: u8,
+    pub accounts: [Account; ACCOUNTS],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AgentState {
+    NeedsYou,
+    Working,
+    Finished,
+    Failed,
+    #[default]
+    Idle,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agent {
+    pub name: Name,
+    pub id: u16,
+    pub state: AgentState,
+    pub minutes: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agents {
+    pub session: u32,
+    pub total: u16,
+    pub count: u8,
+    pub agents: [Agent; AGENTS],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalTime {
+    pub time: ClockTime,
+    pub month: u8,
+    pub day: u8,
+    /// Monday is 1, Sunday is 7.
+    pub weekday: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Time {
+    pub session: u32,
+    pub local: Option<LocalTime>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AlertKind {
+    NeedsYou,
+    Finished,
+    UsageLow,
+    LimitReset,
+    Cleared,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alert {
+    pub session: u32,
+    pub id: u32,
+    pub kind: AlertKind,
+    pub name: Name,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActionKind {
+    Seen(u32),
+    OpenAlert(u32),
+    Later(u32),
+    OpenAgent(u16),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Action {
+    pub session: u32,
+    pub id: u32,
+    pub kind: ActionKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResultKind {
+    AgentOpened,
+    KivoriOpened,
+    RemindLater,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Result {
+    pub session: u32,
+    pub id: u32,
+    pub kind: ResultKind,
+}

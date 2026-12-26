@@ -124,6 +124,9 @@ impl Capabilities {
     /// picker. `picker: false` forwards held detents as `PressedRotary` and opens no picker.
     pub const HELD_TURN_MODE_V1: Capabilities = Capabilities(1 << 21);
 
+    /// Bit 22 — Buoy usage, agents, local time, alerts and action results.
+    pub const BUOY_LINK_V1: Capabilities = Capabilities(1 << 22);
+
     /// Creates a capability set from a raw bitmask.
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {

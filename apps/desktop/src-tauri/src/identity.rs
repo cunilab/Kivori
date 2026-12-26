@@ -143,7 +143,9 @@ fn label(catalog: &Catalog, product: u16, board: u16) -> String {
 }
 
 /// Every capability name the catalog may require, with its flag.
-pub const CAPABILITY_NAMES: [(&str, Capabilities); 11] = [
+pub const CAPABILITY_NAMES: [(&str, Capabilities); 13] = [
+    ("PRODUCT_IDENTITY_V1", Capabilities::PRODUCT_IDENTITY_V1),
+    ("BUOY_LINK_V1", Capabilities::BUOY_LINK_V1),
     ("MASCOT_INTERACTION", Capabilities::MASCOT_INTERACTION),
     ("PHYSICAL_INPUT_V1", Capabilities::PHYSICAL_INPUT_V1),
     ("PRESENTATION_V1", Capabilities::PRESENTATION_V1),
