@@ -302,12 +302,14 @@ only its own enabled lines and checks the result. Codex records this in its own 
   the note does nothing.
 - Codex remembers each hook's position. Kivori updates its lines in place. If a hook shares a group
   with a Kivori line and the group has a different matcher, Kivori leaves the file alone. It also
-  leaves the file alone if removing a duplicate Kivori line would move your hook. Move your hook
-  to its own group, then try again.
+  leaves the file alone if removing a duplicate or no longer used Kivori line would move your hook.
 - Turning alerts off can leave an empty group so later groups keep their positions. A later install
   can reuse it. If your hook follows Kivori's inside the same group, Kivori stops before turning
-  alerts off or removing the account. Alerts stay on. The dialog names the file so you can move
-  your hook to its own group and try again.
+  alerts off or removing the account. The Alerts switch stays on.
+- When Kivori leaves a file alone for one of these reasons, it names the file. Move your hook to a
+  new group at the end of the same event, with the same matcher if the old group had one, then try
+  again. Codex treats a moved hook as new: it is not trusted, and one you had switched off is
+  switched on again. Check it in Codex with `/hooks`.
 
 - Alerts need Claude Code 2.1.78 or newer. With an older one the page says so, failed turns are not
   reported, and it may warn about lines it does not know.
