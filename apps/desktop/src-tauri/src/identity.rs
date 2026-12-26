@@ -476,10 +476,26 @@ mod tests {
                 .iter()
                 .any(|choice| choice.id == "buoy" && choice.board == "rp2040-zero"));
             assert_eq!(
-                decide_recovery(Catalog::embedded(), usb, Some("pip"), None, None),
+                decide_recovery(
+                    Catalog::embedded(),
+                    usb,
+                    Some("pip"),
+                    Some("rp2040-zero"),
+                    None
+                ),
                 expected
             );
         }
+        assert_eq!(
+            decide_recovery(
+                Catalog::embedded(),
+                Some((0x2E8A, 0x000A)),
+                Some("pip"),
+                None,
+                None
+            ),
+            expected
+        );
         // The C3 board has no firmware, so its USB id never nominates a restore target.
         assert_eq!(
             decide_recovery(

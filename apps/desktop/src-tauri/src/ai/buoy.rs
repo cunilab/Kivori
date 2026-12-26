@@ -591,7 +591,7 @@ impl Host {
 
     pub fn finish_open(&mut self, kind: ResultKind) -> Option<buoy::Result> {
         let (action, (key, since)) = self.opening.take()?;
-        if kind != ResultKind::Unavailable {
+        if matches!(kind, ResultKind::AgentOpened | ResultKind::KivoriOpened) {
             self.settled.insert(key, (since, None));
         }
         self.next_refresh = 0;
@@ -709,7 +709,10 @@ mod tests {
             host.action(open, 1501, || panic!("focus already completed")),
             Some(result)
         );
-        assert!(notice(&host.refresh(1, &snap, at(1502), None), AlertKind::NeedsYou).is_none());
+        assert_eq!(
+            notice(&host.refresh(1, &snap, at(1502), None), AlertKind::NeedsYou),
+            Some(alert)
+        );
     }
 
     #[test]

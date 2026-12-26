@@ -382,6 +382,32 @@ fn observe_buoy_focus(
     }
 }
 
+fn quit_app(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        window.state::<AppState>().shutdown();
+    }
+    app.exit(0);
+}
+
+fn perform(window: &Window, event: LifecycleEvent) {
+    let action = {
+        let state = window.state::<AppState>();
+        let mut policy = state.lifecycle.lock().expect("lifecycle lock");
+        policy.on_event(event)
+    };
+    match action {
+        LifecycleAction::HideWindow => {
+            let _ = window.hide();
+        }
+        LifecycleAction::ShowWindow => {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        LifecycleAction::Quit => quit_app(window.app_handle()),
+        LifecycleAction::None => {}
+    }
+}
+
 #[cfg(test)]
 mod buoy_focus_tests {
     use super::*;
@@ -421,31 +447,5 @@ mod buoy_focus_tests {
             observe_buoy_focus(|| false, || false, || panic!("window is hidden"), || false),
             ResultKind::Unavailable
         );
-    }
-}
-
-fn quit_app(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN) {
-        window.state::<AppState>().shutdown();
-    }
-    app.exit(0);
-}
-
-fn perform(window: &Window, event: LifecycleEvent) {
-    let action = {
-        let state = window.state::<AppState>();
-        let mut policy = state.lifecycle.lock().expect("lifecycle lock");
-        policy.on_event(event)
-    };
-    match action {
-        LifecycleAction::HideWindow => {
-            let _ = window.hide();
-        }
-        LifecycleAction::ShowWindow => {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-        LifecycleAction::Quit => quit_app(window.app_handle()),
-        LifecycleAction::None => {}
     }
 }

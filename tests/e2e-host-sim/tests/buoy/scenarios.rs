@@ -25,6 +25,7 @@ struct Rig {
     now: u64,
     host_offset: u64,
     opened: usize,
+    open_result: ResultKind,
     lose_result: bool,
     lose_requests: bool,
     lose_renewals: bool,
@@ -47,6 +48,7 @@ impl Rig {
             now: 0,
             host_offset: 0,
             opened: 0,
+            open_result: ResultKind::KivoriOpened,
             lose_result: false,
             lose_requests: false,
             lose_renewals: false,
@@ -102,7 +104,7 @@ impl Rig {
             for action in self.session.take_buoy_actions() {
                 let result = self.host.action(action, self.now + self.host_offset, || {
                     self.opened += 1;
-                    Some(ResultKind::KivoriOpened)
+                    Some(self.open_result)
                 });
                 if let Some(result) = result {
                     if !std::mem::take(&mut self.lose_result) {
@@ -175,6 +177,32 @@ impl Rig {
     fn picture(&self) -> kivori_buoy::app::Picture {
         self.buoy.picture(self.now)
     }
+}
+
+#[test]
+fn refused_focus_shows_the_waiting_result_then_restores_the_popup_silently() {
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.open_result = ResultKind::KivoriWaiting;
+    rig.connect();
+    let mut snapshot = sample_data();
+    snapshot.sessions[0].state = SessionState::NeedsYou;
+    rig.publish(&snapshot, 0);
+    let original = rig.picture().alert.unwrap();
+    rig.sample(false, 1);
+    assert!(rig.tones.contains(&Buzz::Tone(3136)));
+    rig.tap();
+    rig.sample(false, 350);
+    assert_eq!(rig.opened, 1);
+    assert_eq!(
+        rig.picture().sign,
+        Some(Sign::Result(ResultKind::KivoriWaiting))
+    );
+    rig.tones.clear();
+    rig.publish(&snapshot, 1_000);
+    rig.sample(false, 1_800);
+    assert_eq!(rig.picture().alert, Some(original));
+    assert!(rig.picture().sign.is_none());
+    assert!(!rig.tones.iter().any(|buzz| matches!(buzz, Buzz::Tone(_))));
 }
 
 #[test]

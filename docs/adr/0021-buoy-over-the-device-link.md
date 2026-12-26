@@ -35,8 +35,9 @@ host, and the Agents display can still open that request by hand. Queued notices
 the current service state before display.
 
 The host observes window focus for up to 1.5 seconds off the device thread. When Kivori is visible
-and still in the background it requests system attention. The appended `KivoriWaiting` result
-requires the optional `BUOY_ATTENTION_V1` bit, so older Buoy builds keep decoding action results.
+and still in the background it requests system attention. The same request stays pending and its
+popup returns silently after the result. The appended `KivoriWaiting` result requires the optional
+`BUOY_ATTENTION_V1` bit, so older Buoy builds keep decoding action results.
 No gesture answers an agent. Screens, immediate local gestures and sound belong to the firmware.
 
 ## Consequences
