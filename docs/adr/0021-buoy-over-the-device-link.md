@@ -1,0 +1,53 @@
+# ADR-0021 · Buoy over the device link
+
+- **Status** Proposed
+- **Date** 2026-12-26
+- **Related** [ADR-0002](./0002-one-wire-protocol-crate.md), [ADR-0014](./0014-versions-product-identity-and-product-catalog.md), [ADR-0017](./0017-product-contract-and-capability-driven-desktop.md), [ADR-0018](./0018-product-owned-virtual-device-processes.md), [ADR-0020](./0020-ai-usage-and-agent-alerts.md)
+
+## Context
+
+Buoy needs current AI usage, agent activity, alerts and local time from Kivori on the same PC. The
+RP2040-Zero reports the same CDC USB IDs as Pip. A wrong connection must never enable product
+actions or select another product's firmware.
+
+## Decision
+
+Register Buoy as product 2 on the existing RP2040-Zero board 2. USB IDs nominate a serial port.
+The shared handshake establishes the per-connection nonce and negotiates capabilities. The device's
+`Identity` identifies the product and board. Buoy declines a handshake without identity support,
+which prevents it from appearing as legacy Pip. A host that supports identity but lacks the Buoy capability
+sees the product identity and gets no Buoy feature traffic. The existing catalog-driven firmware
+bundle and exact image match handle flashing. Recovery without identity asks which product is on
+the port. The website's catalog generator honors the `public_catalog` flag.
+
+Wire revision 0.6 appends tags 29–34 for Usage, Agents, Time, Alert, Action and Result. All six
+require `BUOY_LINK_V1` on an identified session. Desktop can send up to 12 accounts, the first eight
+prioritized agents plus the total, and the observed local date and time. Fields are bounded and
+display strings and opaque handles are the only labels on the wire. Refreshes use the heartbeat's
+silent path through the session and occur once a second. The app's native path reads only in-memory
+AI service observations for Buoy. The firmware tracks expiry by data kind and refuses old session
+data. Each side clears session-owned state during reconnect.
+
+An outstanding Needs you alert has a renewable lease. Alert IDs suppress repeat sounds and action
+IDs make retries idempotent. Later sets a ten-minute reminder on the host for the same outstanding
+request. A focus request reports the Kivori window only if the app confirms focus. No gesture
+answers an agent. Screens, immediate local gestures and sound belong to the firmware. The host
+supplies observations and results, leaving other displays and preferences free to add their own
+negotiated messages later.
+
+## Consequences
+
+The catalog and shared crates are Pip build inputs, so Pip's next image and build ID change. Old
+and new Pip builds keep the same effective capabilities. Keep the release guard and choose the Pip
+version in the release workflow. Build ID differences remain diagnostic information.
+
+The fixed sizes fit the existing framing and RP2040 memory budget. A host-side runner exercises
+the real firmware model, desktop session and time and action projections over a byte stream. An
+interactive simulator and multi-device session scheduling can build on these boundaries.
+
+## Alternatives considered
+
+- A different VID:PID would help identify candidate ports, but prospective USB IDs are outside the
+  project. The wire identity already identifies these shared boards.
+- Sending pixels or an entire AI snapshot would require larger frames and send data the board
+  cannot use. Product-owned drawing and bounded fields keep the link's scope small.

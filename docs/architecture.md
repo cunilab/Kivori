@@ -691,7 +691,7 @@ On a normal launch the main window stays hidden and `setup` starts a watcher thr
 
 ### AI accounts and agent alerts (ADR-0020)
 
-The desktop app follows Claude Code and Codex accounts and previews what Buoy, a separate round-screen device, will show. Buoy has no firmware or wire protocol yet: nothing here talks to a device.
+The desktop app follows Claude Code and Codex accounts and previews their readings. A connected Buoy uses the same in-memory observations through its own device capability.
 
 - Native code (`src/ai/`): `store.rs` (the account list), `discovery.rs` (the fixed list of folders that can hold a sign-in), `providers/` (one file per tool: how usage is read, which hook lines it needs and what they mean), `process.rs` (running a tool with a time limit), `sessions.rs` (state per account and session), `hooks.rs` (adding and removing lines), `receiver.rs` and `forwarder.rs` (the local link), `clock.rs` (time), `service.rs` (the whole, and the `ai://snapshot` event).
 - Finding accounts: the webview calls `search_ai_accounts` when the AI accounts page opens, where only the very first search runs, and for "Look again". Nothing is looked at before. The search and the account reads share one reservation per tool and real folder (`service.rs`). The folders, what counts as signed in and the one alerts question are in ADR-0020.
@@ -705,6 +705,14 @@ The desktop app follows Claude Code and Codex accounts and previews what Buoy, a
 - Hook lines: Claude Code `settings.json` gets `UserPromptSubmit`, `PermissionRequest`, `Notification` (permission prompts, MCP forms and pages), `PostToolUse`, `PostToolUseFailure`, `SubagentStop`, `Stop`, `StopFailure` (not for a version known to be older than 2.1.78), `Interrupt` (from version 2.1.335) and `SessionEnd`. Codex `hooks.json` gets `UserPromptSubmit`, `PermissionRequest`, `PostToolUse`, `PostModelRequest`, `Stop`, `Interrupt` and `SessionEnd`. All run in the background except `Interrupt` and `SessionEnd`, which get at most 3 s. Claude Code runs each through `powershell.exe -NoProfile` (`/bin/sh` elsewhere); Codex takes the same check as one line.
 - A hook event starts the program once. Measured on one Windows PC with the release build, in two sessions: 0.25 to 0.5 s with the app closed, 0.5 to 0.75 s just after a crash (the old port file is still there), and 1.7 to 3.7 s the first time a new file runs.
 - Message: one line of JSON with the token, tool, account id, session id, subagent id, event and time. Prompt, reply, path and tool name are never part of it, and the forwarder reads only the event name, session id, subagent id, notification type, status and background task types from the hook's input.
+
+### Buoy link (ADR-0021)
+
+Buoy is a round-screen RP2040-Zero product with its own `no_std` firmware. It shares USB CDC discovery with Pip. The desktop resolves `Identity` from the current handshake and uses that exact product/board pair for firmware lookup. It exchanges Buoy data only when both peers negotiate `BUOY_LINK_V1`. Buoy has no Pip input or mascot capabilities. On an older app with no identity support, Buoy stops the handshake before it can be treated as legacy Pip.
+
+Protocol minor 6 appends six `kivori_protocol::buoy` messages. `BuoyUsage` (tag 29), `BuoyAgents` (30), and `BuoyTime` (31) refresh once per second. `BuoyAlert` (32), `BuoyAction` (33), and `BuoyResult` (34) carry the bounded alert, receipt, request and result. Session nonces prevent actions surviving a reconnect. A brief loss is covered by a later complete snapshot or retry. An expired usage window stops showing a percentage even before a refresh. App exit and suspend use the existing `Bye` reasons. Four seconds of silence return the firmware to its waiting screen.
+
+`src/ai/buoy.rs` projects usage, agents and reminders without opening tool files. `platform::local_date_time()` samples local time once, including the date. The device task sends the result without creating payload or activity entries for periodic refreshes. Needs-you alerts renew while active and can be snoozed for ten minutes. `firmware/buoy` owns rendering, alert tunes and touch recognition. Its timer interrupt samples touch and services the buzzer every millisecond, with USB framing and drawing in the main loop. The Buoy host-sim scenarios in `tests/e2e-host-sim` pass the real wire bytes between the desktop and firmware and inject fake time and focus outcomes.
 
 ### Offline-first rule
 
