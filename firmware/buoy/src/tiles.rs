@@ -19,7 +19,7 @@ pub struct Block {
 /// Remembers a hash of every tile that was sent.
 pub struct Tiles {
     sent: [u32; PER_SIDE * PER_SIDE],
-    valid: bool,
+    valid: [u16; PER_SIDE],
 }
 
 impl Default for Tiles {
@@ -32,39 +32,46 @@ impl Tiles {
     pub const fn new() -> Self {
         Self {
             sent: [0; PER_SIDE * PER_SIDE],
-            valid: false,
+            valid: [0; PER_SIDE],
         }
     }
 
     /// Calls `send` with each changed block; neighbours in one row of tiles come as one block.
-    /// The first call sends everything.
-    pub fn changed(&mut self, pixels: &[u16], mut send: impl FnMut(Block)) {
+    /// The first call sends everything. A failed block stays dirty and returns false for the frame.
+    pub fn changed(&mut self, pixels: &[u16], mut send: impl FnMut(Block) -> bool) -> bool {
+        let mut complete = true;
         for row in 0..PER_SIDE {
             let mut run: Option<usize> = None;
             for column in 0..=PER_SIDE {
                 let dirty = column < PER_SIDE && {
                     let hash = hash(pixels, column, row);
                     let slot = &mut self.sent[row * PER_SIDE + column];
-                    let dirty = !self.valid || *slot != hash;
+                    let dirty = self.valid[row] & (1 << column) == 0 || *slot != hash;
                     *slot = hash;
                     dirty
                 };
                 match (dirty, run) {
                     (true, None) => run = Some(column),
                     (false, Some(first)) => {
-                        send(Block {
+                        let mask = ((1 << column) - 1) ^ ((1 << first) - 1);
+                        if send(Block {
                             x0: (first * TILE) as u16,
                             y0: (row * TILE) as u16,
                             x1: (column * TILE - 1) as u16,
                             y1: ((row + 1) * TILE - 1) as u16,
-                        });
+                        }) {
+                            self.valid[row] |= mask;
+                        } else {
+                            self.valid[row] &= !mask;
+                            complete = false;
+                        }
                         run = None;
                     }
                     _ => {}
                 }
             }
         }
-        self.valid = true;
+        complete
     }
 }
 
@@ -86,8 +93,27 @@ mod tests {
 
     fn blocks(tiles: &mut Tiles, pixels: &[u16]) -> Vec<Block> {
         let mut out = Vec::new();
-        tiles.changed(pixels, |b| out.push(b));
+        tiles.changed(pixels, |block| {
+            out.push(block);
+            true
+        });
         out
+    }
+
+    #[test]
+    fn a_failed_block_is_sent_again_even_when_the_picture_stays_the_same() {
+        let mut tiles = Tiles::new();
+        let pixels = vec![0_u16; (SIZE * SIZE) as usize];
+        let mut failed = None;
+        tiles.changed(&pixels, |block| {
+            if block.y0 == 16 {
+                failed = Some(block);
+                return false;
+            }
+            true
+        });
+        assert_eq!(blocks(&mut tiles, &pixels), [failed.unwrap()]);
+        assert!(blocks(&mut tiles, &pixels).is_empty());
     }
 
     #[test]

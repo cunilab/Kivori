@@ -23,12 +23,12 @@ unconnected. The display's color order, inversion and reset sequence follow the 
 ## Build and preview
 
 From the repository root, run `node firmware/buoy/uf2.mjs` to build the release firmware and write
-`.warren/buoy-uf2/buoy.uf2`. The command also prints flash and static RAM use. It never opens a port
+`firmware/buoy/target/buoy.uf2`. The command also prints flash and static RAM use. It never opens a port
 or flashes a board. To capture the renderer's example screens on a Windows PC, run these commands.
 
 ```powershell
 Set-Location firmware/buoy
-cargo run --locked -j 3 --target x86_64-pc-windows-msvc --example screens -- ../../.warren/buoy-screens
+cargo run --locked -j 3 --target x86_64-pc-windows-msvc --example screens -- target/screens
 ```
 
 The same host target runs the firmware's unit tests with `cargo test --locked -j 3 --target

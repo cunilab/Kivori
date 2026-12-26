@@ -1,4 +1,4 @@
-// Builds Buoy and writes .warren/buoy-uf2/buoy.uf2, the file for the RPI-RP2 drive.
+// Builds Buoy and writes target/buoy.uf2, the file for the RPI-RP2 drive.
 // Run from anywhere: `node firmware/buoy/uf2.mjs`. The UF2 layout is the one
 // apps/desktop/src-tauri/src/uf2.rs writes for Pip.
 import { spawnSync } from 'node:child_process';
@@ -140,7 +140,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const folder = fileURLToPath(new URL('.', import.meta.url));
   const elf = readFileSync(build(folder));
   const uf2 = toUf2(elf);
-  const destination = new URL('../../.warren/buoy-uf2/', import.meta.url);
+  const destination = new URL('./target/', import.meta.url);
   mkdirSync(destination, { recursive: true });
   const out = fileURLToPath(new URL('buoy.uf2', destination));
   writeFileSync(out, uf2);

@@ -72,9 +72,23 @@ static FW_IDENTITY: &[u8] = concat!(
 #[link_section = ".uninit.framebuffer"]
 static mut FRAMEBUFFER: MaybeUninit<[u16; PIXELS]> = MaybeUninit::uninit();
 
-/// A panic parks the core; the BOOT button still recovers the board.
+/// A panic silences the bridge immediately, then lets the watchdog reset the board.
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
+    cortex_m::interrupt::disable();
+    // SAFETY: all IRQs are masked and core 1 is stopped. Force the pads to input regardless
+    // of the pin mux or PWM state, without borrowing the possibly interrupted buzzer.
+    unsafe {
+        let resets = &*pac::RESETS::ptr();
+        if resets.reset_done().read().io_bank0().bit_is_set() {
+            let bank = &*pac::IO_BANK0::ptr();
+            for pin in [15, 26, 27, 28, 29] {
+                bank.gpio(pin)
+                    .gpio_ctrl()
+                    .modify(|_, w| w.oeover().disable());
+            }
+        }
+    }
     loop {
         cortex_m::asm::wfi();
     }
@@ -200,6 +214,11 @@ fn TIMER_IRQ_0() {
 #[rp2040_hal::entry]
 fn main() -> ! {
     let mut pac = pac::Peripherals::take().expect("peripherals are taken once");
+    let mut watchdog = Watchdog::new(pac.WATCHDOG);
+    // clk_ref initially runs from ROSC. The HAL switches to the crystal during clock setup;
+    // until then the timeout is approximate, but it can already recover a stuck clock start.
+    watchdog.enable_tick_generation((XOSC_HZ / 1_000_000) as u8);
+    watchdog.start(MicrosDurationU32::from_ticks(1_000_000));
     // SAFETY: both markers are live static data. The reads retain them for the image validator.
     unsafe {
         core::ptr::read_volatile(FW_VERSION.as_ptr());
@@ -227,7 +246,6 @@ fn main() -> ! {
         BuzzerGpio::rest(minus2),
     ];
 
-    let mut watchdog = Watchdog::new(pac.WATCHDOG);
     let clocks = init_clocks_and_plls(
         XOSC_HZ,
         pac.XOSC,
@@ -238,6 +256,7 @@ fn main() -> ! {
         &mut watchdog,
     )
     .expect("clock bring-up");
+    watchdog.feed();
     let mut timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
     let clock_hz = clocks.system_clock.freq().to_Hz();
 
@@ -366,7 +385,7 @@ fn main() -> ! {
     let mut drawn: Option<Picture> = None;
     let mut next_frame = 0;
     let mut lit = false;
-    watchdog.start(MicrosDurationU32::from_ticks(1_000_000));
+    let mut retry_transfer = false;
     loop {
         watchdog.feed();
         let now = now_ms(&timer);
@@ -391,32 +410,36 @@ fn main() -> ! {
         }
         link.consume(usb::write(link.outgoing()));
         let picture = with_tick(|tick| tick.app.picture(now)).expect("touch tick is installed");
-        let changed = drawn != Some(picture);
-        if !(changed || (screens::is_animated(&picture) && now >= next_frame)) {
+        let redraw =
+            drawn != Some(picture) || (screens::is_animated(&picture) && now >= next_frame);
+        if !(redraw || (retry_transfer && now >= next_frame)) {
             // The next tick wakes the core.
             cortex_m::asm::wfi();
             continue;
         }
         next_frame = now + FRAME_MS;
         let mut canvas = Canvas::new(framebuffer);
-        screens::draw(&mut canvas, &picture, now);
+        if redraw {
+            screens::draw(&mut canvas, &picture, now);
+            drawn = Some(picture);
+        }
         let pixels = canvas.pixels();
-        tiles.changed(pixels, |block: Block| {
+        retry_transfer = !tiles.changed(pixels, |block: Block| {
             let rows = (block.y0..=block.y1).flat_map(|y| {
                 let row = usize::from(y) * 240;
                 &pixels[row + usize::from(block.x0)..=row + usize::from(block.x1)]
             });
-            // A failed transfer leaves a stale patch; the next change sends it again.
-            let _ = display.set_pixels(
-                block.x0,
-                block.y0,
-                block.x1,
-                block.y1,
-                rows.map(|&value| Rgb565::from(RawU16::new(value))),
-            );
+            display
+                .set_pixels(
+                    block.x0,
+                    block.y0,
+                    block.x1,
+                    block.y1,
+                    rows.map(|&value| Rgb565::from(RawU16::new(value))),
+                )
+                .is_ok()
         });
-        drawn = Some(picture);
-        if !lit {
+        if !lit && !retry_transfer {
             let _ = backlight
                 .channel_b
                 .set_duty_cycle_percent(backlight_duty(config::BACKLIGHT_PERCENT));
