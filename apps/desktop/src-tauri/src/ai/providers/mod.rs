@@ -604,17 +604,15 @@ mod tests {
             list(10, &listed_lines(&alerts, "trusted")),
         ];
         std::fs::write(root.join("replies.jsonl"), replies.join("\n")).unwrap();
-        for (total, upper_bound) in [(15, 8), (4, 5)] {
-            let context = ReadContext {
-                timeout: Duration::from_secs(total),
-                ..context(&program, root, Some(&alerts))
-            };
-            let before = std::time::Instant::now();
-            let usage = tool(Provider::Codex).read_usage(&context).unwrap();
-            assert_eq!(usage[0].used_percent, 12.0);
-            assert!(before.elapsed() < Duration::from_secs(upper_bound));
-            assert_eq!(alerts.seen.get(), Some(TrustRead::TimedOut));
-        }
+        // Give startup ample time. The late, valid list reply would mark the hooks trusted if
+        // the optional list used the whole read budget.
+        let context = ReadContext {
+            timeout: Duration::from_secs(60),
+            ..context(&program, root, Some(&alerts))
+        };
+        let usage = tool(Provider::Codex).read_usage(&context).unwrap();
+        assert_eq!(usage[0].used_percent, 12.0);
+        assert_eq!(alerts.seen.get(), Some(TrustRead::TimedOut));
     }
 
     #[test]

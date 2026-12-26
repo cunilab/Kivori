@@ -236,6 +236,15 @@ mod tests {
     }
 
     #[test]
+    fn a_later_exchange_cannot_extend_the_original_deadline() {
+        let home = Path::new("home");
+        let mut run = Run::start(silent(), home, Duration::from_secs(2)).unwrap();
+        let original = run.deadline;
+        run.limit_remaining(Duration::from_secs(5));
+        assert_eq!(run.deadline, original);
+    }
+
+    #[test]
     fn a_missing_program_is_not_installed() {
         let command = Command::new("kivori-no-such-program");
         assert!(matches!(
