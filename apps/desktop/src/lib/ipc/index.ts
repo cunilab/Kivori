@@ -7,6 +7,10 @@
 //   • Production, not Tauri → throw. Production NEVER silently falls back to mock behaviour.
 
 import type {
+  AiAccountChange,
+  AiHookPreviewDto,
+  AiNewAccount,
+  AiSnapshotDto,
   ActionCatalogEntryDto,
   ActionSpec,
   AppInfoDto,
@@ -39,6 +43,8 @@ import type {
 } from './types';
 import {
   isActivityEvent,
+  parseAiHookPreview,
+  parseAiSnapshot,
   parseCatalog,
   parseConfig,
   parseConnectionStatus,
@@ -822,5 +828,78 @@ export async function openPreviewStream(
     };
   }
   if (import.meta.env.DEV) return (await devMock()).mockPreviewStream(state, fps, onFrame);
+  return unavailable();
+}
+
+// AI accounts. Every change answers with the whole snapshot, and `ai://snapshot` pushes later ones.
+
+async function aiSnapshot(
+  command: string,
+  args: Record<string, unknown> | undefined,
+  mocked: (mock: typeof import('./mock')) => AiSnapshotDto | Promise<AiSnapshotDto>,
+): Promise<AiSnapshotDto> {
+  if (isTauri()) return parseAiSnapshot(await invoke<unknown>(command, args));
+  if (import.meta.env.DEV) return mocked(await devMock());
+  return unavailable();
+}
+
+export function getAiSnapshot(): Promise<AiSnapshotDto> {
+  return aiSnapshot('get_ai_snapshot', undefined, (mock) => mock.mockAiSnapshot());
+}
+
+/** Looks for signed-in tools. Without `again` only the very first search runs. */
+export function searchAiAccounts(again: boolean): Promise<AiSnapshotDto> {
+  return aiSnapshot('search_ai_accounts', { again }, (mock) => mock.mockSearchAiAccounts(again));
+}
+
+export function addAiAccount(account: AiNewAccount): Promise<AiSnapshotDto> {
+  return aiSnapshot('add_ai_account', { account }, (mock) => mock.mockAddAiAccount(account));
+}
+
+export function updateAiAccount(change: AiAccountChange): Promise<AiSnapshotDto> {
+  return aiSnapshot('update_ai_account', { change }, (mock) => mock.mockUpdateAiAccount(change));
+}
+
+/** `keepLines`: leave Kivori's lines in a settings file that cannot be read. */
+export function removeAiAccount(id: string, keepLines: boolean): Promise<AiSnapshotDto> {
+  return aiSnapshot('remove_ai_account', { id, keepLines }, (mock) =>
+    mock.mockRemoveAiAccount(id, keepLines),
+  );
+}
+
+/** Reads one account's usage now. A read already running for it is not doubled. */
+export function refreshAiUsage(id: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('refresh_ai_usage', { id }, (mock) => mock.mockRefreshAiUsage(id));
+}
+
+export function installAiHooks(id: string, fingerprint: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('install_ai_hooks', { id, fingerprint }, (mock) =>
+    mock.mockInstallAiHooks(id, fingerprint),
+  );
+}
+
+export function removeAiHooks(id: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('remove_ai_hooks', { id }, (mock) => mock.mockRemoveAiHooks(id));
+}
+
+/** The exact lines installing would add. Changes nothing. */
+export async function previewAiHooks(id: string): Promise<AiHookPreviewDto> {
+  if (isTauri()) return parseAiHookPreview(await invoke<unknown>('preview_ai_hooks', { id }));
+  if (import.meta.env.DEV) return (await devMock()).mockPreviewAiHooks(id);
+  return unavailable();
+}
+
+export async function onAiSnapshot(handler: (snapshot: AiSnapshotDto) => void): Promise<Unlisten> {
+  if (isTauri()) {
+    const { listen } = await import('@tauri-apps/api/event');
+    return listen<unknown>('ai://snapshot', (event) => {
+      try {
+        handler(parseAiSnapshot(event.payload));
+      } catch {
+        // Invalid payloads never reach the UI.
+      }
+    });
+  }
+  if (import.meta.env.DEV) return (await devMock()).mockOnAiSnapshot(handler);
   return unavailable();
 }

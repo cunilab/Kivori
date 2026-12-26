@@ -6,6 +6,7 @@
 
 pub mod action;
 pub mod activity;
+pub mod ai;
 pub mod catalog;
 #[cfg(test)]
 #[path = "../catalog_art.rs"]
@@ -144,6 +145,21 @@ pub fn run() {
             );
             // After the device thread exists, so the first lock or sleep notice has a reader.
             app.manage(runtime::state::HostEventsHandle::start(host_tx));
+            // AI accounts and agent events (ADR-0020). Nothing here waits for a tool.
+            let ai_handle = app.handle().clone();
+            let home = app.path().home_dir().ok();
+            app.manage(ai::service::AiService::start(
+                ai::service::Places {
+                    // Without a home folder the tools' default folders are unknown: save nothing.
+                    data: home
+                        .as_ref()
+                        .and_then(|_| app.path().app_local_data_dir().ok()),
+                    home: home.unwrap_or_default(),
+                    program: ai::this_program(),
+                    around: ai::discovery::Around::here(app.path().config_dir().ok()),
+                },
+                Box::new(move |snapshot| ipc::events::emit_ai_snapshot(&ai_handle, snapshot)),
+            ));
             // The first check is 30 s away: startup never waits on the network.
             updater::start(app.handle(), updates, knob_gesture, auto_update_check);
             runtime::lifecycle::build_tray(app.handle())?;
@@ -169,6 +185,15 @@ pub fn run() {
         ipc::gnome::gnome_shortcut_policy,
         ipc::gnome::enable_gnome_focus,
         ipc::gnome::logout_gnome,
+        ipc::ai::get_ai_snapshot,
+        ipc::ai::search_ai_accounts,
+        ipc::ai::add_ai_account,
+        ipc::ai::update_ai_account,
+        ipc::ai::remove_ai_account,
+        ipc::ai::refresh_ai_usage,
+        ipc::ai::preview_ai_hooks,
+        ipc::ai::install_ai_hooks,
+        ipc::ai::remove_ai_hooks,
         ipc::commands::get_app_info,
         ipc::commands::app_ready,
         ipc::commands::get_connection_status,
@@ -242,6 +267,15 @@ pub fn run() {
         ipc::gnome::gnome_shortcut_policy,
         ipc::gnome::enable_gnome_focus,
         ipc::gnome::logout_gnome,
+        ipc::ai::get_ai_snapshot,
+        ipc::ai::search_ai_accounts,
+        ipc::ai::add_ai_account,
+        ipc::ai::update_ai_account,
+        ipc::ai::remove_ai_account,
+        ipc::ai::refresh_ai_usage,
+        ipc::ai::preview_ai_hooks,
+        ipc::ai::install_ai_hooks,
+        ipc::ai::remove_ai_hooks,
         ipc::commands::get_app_info,
         ipc::commands::app_ready,
         ipc::commands::get_connection_status,
@@ -313,6 +347,9 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
                 use tauri::Manager;
                 app_handle.state::<runtime::state::AppState>().shutdown();
+                if let Some(ai) = app_handle.try_state::<ai::service::AiService>() {
+                    ai.shutdown();
+                }
             }
             // macOS Dock click while the window is hidden (FR-030 re-activate).
             #[cfg(target_os = "macos")]

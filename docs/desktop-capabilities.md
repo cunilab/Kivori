@@ -12,7 +12,8 @@ contain settings saved on this computer, so disconnecting or changing products n
 editors. All control-id bindings stay stored and editable, including controls absent on the current
 device. Unsupported control rows are marked **Saved only** after identity resolves. Host-only
 **Test** actions retain the existing action catalog, permission checks and countdown; they do not
-require a connected device.
+require a connected device. **AI accounts** (ADR-0020) is also always available: it needs no
+Kivori device, and its Buoy screens are a preview drawn by the app.
 
 Developer is always visible. Its master toggle defaults off and owns Diagnostics, Activity,
 Social reactions and Device Studio. Studio also requires its static frontend build gate and native

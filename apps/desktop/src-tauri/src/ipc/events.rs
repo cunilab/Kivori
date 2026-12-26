@@ -29,6 +29,8 @@ pub const FIRMWARE_OFFER_SHOW: &str = "firmware://show-offer";
 pub const SERIAL_ACCESS: &str = "serial-access://changed";
 /// Event name for typed session activity records.
 pub const ACTIVITY_LOG_EVENT: &str = "activity-log://event";
+/// Accounts, usage and agent sessions changed (ADR-0020).
+pub const AI_SNAPSHOT: &str = "ai://snapshot";
 
 /// The payload passed to Tauri when a native activity record is emitted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,11 @@ pub fn activity_log_emission(event: &ActivityEvent) -> ActivityLogEmission {
         name: ACTIVITY_LOG_EVENT,
         payload: dto::activity_event(event),
     }
+}
+
+/// Broadcasts the AI accounts, their usage and the agent sessions to the webview.
+pub fn emit_ai_snapshot(app: &AppHandle, snapshot: &crate::ai::service::Snapshot) {
+    let _ = app.emit(AI_SNAPSHOT, snapshot);
 }
 
 /// Broadcasts a typed activity record to the webview.

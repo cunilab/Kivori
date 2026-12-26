@@ -887,3 +887,133 @@ export interface AnimationTimeline {
   idleLife?: { personality: MascotPersonality; selfPlay: boolean };
 }
 export const MAX_ANIMATION_EVENTS = 256;
+
+// AI accounts (Buoy). The native core reads usage, receives agent events and owns every file; the
+// webview only shows the result. No prompt, reply or credential ever appears in these shapes.
+
+export const AI_PROVIDERS = ['claude', 'codex'] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
+/** Which limit a window is. `scoped` is a narrower weekly limit (for example one model). */
+export const AI_WINDOW_KINDS = ['fiveHour', 'weekly', 'scoped', 'other'] as const;
+export type AiWindowKind = (typeof AI_WINDOW_KINDS)[number];
+
+export const AI_USAGE_PROBLEMS = [
+  'notInstalled',
+  'signedOut',
+  'timeout',
+  'noAnswer',
+  'badFormat',
+  'noLimits',
+  'costReported',
+  'failed',
+] as const;
+export type AiUsageProblem = (typeof AI_USAGE_PROBLEMS)[number];
+
+export const AI_HOOK_STATES = ['notInstalled', 'installed', 'outdated', 'unreadable'] as const;
+export type AiHookState = (typeof AI_HOOK_STATES)[number];
+export const AI_HOOK_TRUST = ['trusted', 'off', 'needed'] as const;
+export type AiHookTrust = (typeof AI_HOOK_TRUST)[number];
+
+export const AI_SESSION_STATES = ['idle', 'working', 'needsYou', 'finished', 'failed'] as const;
+export type AiSessionState = (typeof AI_SESSION_STATES)[number];
+
+export interface AiWindowDto {
+  kind: AiWindowKind;
+  /** The tool's own name for a `scoped` limit; `null` otherwise. */
+  label: string | null;
+  usedPercent: number;
+  /** Unix time in milliseconds; `null` when the tool gives none. */
+  resetsAt: number | null;
+  windowMinutes: number | null;
+}
+
+export interface AiUsageDto {
+  /** The last good reading, kept while `problem` explains why it is not newer. */
+  windows: AiWindowDto[];
+  readAt: number | null;
+  problem: AiUsageProblem | null;
+  stale: boolean;
+  reading: boolean;
+}
+
+export interface AiAccountDto {
+  id: string;
+  provider: AiProvider;
+  name: string;
+  /** `null` means the tool's default folder. */
+  folder: string | null;
+  usageEnabled: boolean;
+  alertsEnabled: boolean;
+  usage: AiUsageDto;
+  hooks: AiHookState;
+  /** Codex only: whether it will run the lines. `null` until it has been asked. */
+  hookTrust: AiHookTrust | null;
+  /** The oldest version alerts are made for, when the installed one is known to be older. */
+  alertsNeedVersion: string | null;
+  /** The settings file the alert lines live in. */
+  hookFile: string;
+  lastEventAt: number | null;
+  /** A search found it and alerts were never turned on: the one question covers it. */
+  asksAlerts: boolean;
+}
+
+export interface AiSessionDto {
+  id: string;
+  accountId: string;
+  state: AiSessionState;
+  /** When this state began. */
+  since: number;
+  /** When the current piece of work began; `null` if Kivori did not see it start. */
+  startedAt: number | null;
+}
+
+/** The most accounts Kivori keeps. */
+export const AI_ACCOUNTS_MAX = 12;
+
+export const AI_SEARCH_STATES = ['never', 'running', 'done'] as const;
+export type AiSearchState = (typeof AI_SEARCH_STATES)[number];
+
+/** How the search for signed-in tools stands. */
+export interface AiSearchDto {
+  state: AiSearchState;
+  /** Folders for which the last search got no clear answer. */
+  unchecked: string[];
+  /** Folders a search does not ask about again, because asking may have cost something. */
+  costly: string[];
+  /** The list was full, so the last search did not ask about every folder. */
+  full: boolean;
+}
+
+export interface AiSnapshotDto {
+  accounts: AiAccountDto[];
+  sessions: AiSessionDto[];
+  search: AiSearchDto;
+}
+
+export interface AiHookPreviewDto {
+  accountId: string;
+  file: string;
+  /** Where the untouched original is copied, or `null` if no copy will be made. */
+  backup: string | null;
+  /** The lines Kivori would write. Empty when the file is current. */
+  lines: string;
+  /** Identifies the file as previewed; installing is refused if it changed since. */
+  fingerprint: string;
+}
+
+export interface AiNewAccount {
+  provider: AiProvider;
+  name: string;
+  folder: string | null;
+}
+
+export interface AiAccountChange {
+  id: string;
+  name: string;
+  usageEnabled: boolean;
+  alertsEnabled: boolean;
+}
+
+/** The longest account name. It has to fit on Buoy's round screen. */
+export const AI_NAME_MAX = 16;

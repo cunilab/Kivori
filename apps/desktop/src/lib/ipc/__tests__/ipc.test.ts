@@ -74,6 +74,13 @@ import { mockGetConfig } from '../mock';
 import vocabulary from './vocabulary.json';
 import {
   ACTION_SPEC_KINDS,
+  AI_HOOK_STATES,
+  AI_HOOK_TRUST,
+  AI_NAME_MAX,
+  AI_PROVIDERS,
+  AI_SESSION_STATES,
+  AI_USAGE_PROBLEMS,
+  AI_WINDOW_KINDS,
   CAPABILITY_NAMES,
   CONTROL_LAYOUTS,
   COMPANION_STATES,
@@ -804,6 +811,13 @@ describe('Rust/TS token vocabulary', () => {
     expect([...FIRMWARE_OFFER_KINDS]).toEqual(vocabulary.firmwareOfferKinds);
     expect([...FIRMWARE_REQUIRED_REASONS]).toEqual(vocabulary.firmwareRequiredReasons);
     expect(PROFILE_LIMITS).toEqual(vocabulary.profileLimits);
+    expect([...AI_PROVIDERS]).toEqual(vocabulary.aiProviders);
+    expect([...AI_WINDOW_KINDS]).toEqual(vocabulary.aiWindowKinds);
+    expect([...AI_USAGE_PROBLEMS]).toEqual(vocabulary.aiUsageProblems);
+    expect([...AI_HOOK_STATES]).toEqual(vocabulary.aiHookStates);
+    expect([...AI_HOOK_TRUST]).toEqual(vocabulary.aiHookTrust);
+    expect([...AI_SESSION_STATES]).toEqual(vocabulary.aiSessionStates);
+    expect(AI_NAME_MAX).toBe(vocabulary.aiNameMax);
   });
 });
 

@@ -1,0 +1,218 @@
+import { Fragment, useEffect, useState } from 'react';
+import type { ReactElement } from 'react';
+import { Bot, CircleDot } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@kivori/ui/components/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@kivori/ui/components/card';
+import { Skeleton } from '@kivori/ui/components/skeleton';
+import { Page } from '@/components/kivori/page';
+import { PageTabs } from '@/components/kivori/page-tabs';
+import { useAiSnapshot } from '@/hooks/use-kivori';
+import { format, strings } from '@/lib/i18n/strings';
+import { searchAiAccounts } from '@/lib/ipc';
+import { AI_ACCOUNTS_MAX, type AiAccountDto, type AiSnapshotDto } from '@/lib/ipc/types';
+import { AccountCard } from './AccountCard';
+import { AddAccount } from './AddAccount';
+import { AlertsQuestion } from './AlertsQuestion';
+import { BuoyPreview } from './BuoyPreview';
+import { errorText } from './errors';
+
+const t = strings.ai;
+
+/** The time, refreshed often enough for "waiting 3 min" and "resets 14:30" to stay right. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+const search = (again: boolean): void => {
+  searchAiAccounts(again).catch((error: unknown) => toast.error(errorText(error)));
+};
+
+/** How the search for signed-in tools stands, and "Look again". */
+function Search({ snapshot }: { snapshot: AiSnapshotDto }): ReactElement {
+  const { state, unchecked, costly, full } = snapshot.search;
+  const done = state === 'done';
+  const unclear = [
+    { folders: unchecked, why: t.search.unchecked },
+    { folders: costly, why: t.search.costly },
+  ].filter((group) => group.folders.length);
+  return (
+    <div className="space-y-2 text-sm text-muted-foreground">
+      <div role="status" className="space-y-1">
+        {done ? null : <p>{t.search.looking}</p>}
+        {done && !snapshot.accounts.length && !unclear.length ? <p>{t.search.none}</p> : null}
+        {done
+          ? unclear.map(({ folders, why }) => (
+              <Fragment key={why}>
+                <p className="text-warning">{why}</p>
+                <ul className="list-disc pl-5 wrap-anywhere">
+                  {folders.map((folder) => (
+                    <li key={folder}>{folder}</li>
+                  ))}
+                </ul>
+              </Fragment>
+            ))
+          : null}
+        {done && full ? (
+          <p className="text-warning">{format(t.search.full, { max: AI_ACCOUNTS_MAX })}</p>
+        ) : null}
+      </div>
+      {done ? (
+        <Button size="sm" variant="outline" onClick={() => search(true)}>
+          {t.search.again}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+type AlertAttempt = Pick<AiAccountDto, 'id' | 'alertsEnabled'> & {
+  source: 'card' | 'question';
+  problem: string | null;
+};
+
+function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): ReactElement {
+  const { accounts } = snapshot;
+  const [byHand, setByHand] = useState(false);
+  const [attempts, setAttempts] = useState<AlertAttempt[]>([]);
+  // Remove old refusals when the account goes away or its switch changes.
+  const current = attempts.filter((attempt) =>
+    accounts.some(
+      ({ id, alertsEnabled }) => id === attempt.id && alertsEnabled === attempt.alertsEnabled,
+    ),
+  );
+  if (current.length !== attempts.length) setAttempts(current);
+
+  const clearAttempt = (id: string): void => {
+    setAttempts((previous) => previous.filter((attempt) => attempt.id !== id));
+  };
+  const beginAttempt = (
+    { id, alertsEnabled }: AiAccountDto,
+    source: AlertAttempt['source'],
+  ): ((problem: string) => void) => {
+    const started: AlertAttempt = { id, alertsEnabled, source, problem: null };
+    setAttempts((previous) => [...previous.filter((attempt) => attempt.id !== id), started]);
+    return (problem) => {
+      // A retry from either place replaces this attempt, so its late answer is dropped.
+      setAttempts((previous) =>
+        previous.map((attempt) => (attempt === started ? { ...started, problem } : attempt)),
+      );
+    };
+  };
+
+  return (
+    <>
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>{t.online.title}</CardTitle>
+          <CardDescription>{t.online.body}</CardDescription>
+        </CardHeader>
+      </Card>
+      <Search snapshot={snapshot} />
+      <AlertsQuestion
+        accounts={accounts.filter((account) => account.asksAlerts)}
+        problems={accounts.flatMap((account) => {
+          const problem = current.find(
+            ({ id, source }) => id === account.id && source === 'question',
+          )?.problem;
+          return problem ? [{ account, problem }] : [];
+        })}
+        onTryAlerts={(account) => beginAttempt(account, 'question')}
+        onCloseRefusal={clearAttempt}
+      />
+      {accounts.length ? (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {accounts.map((account) => (
+            <AccountCard
+              key={account.id}
+              account={account}
+              now={now}
+              refusal={
+                current.find(({ id, source }) => id === account.id && source === 'card')?.problem ??
+                null
+              }
+              onTryAlerts={() => beginAttempt(account, 'card')}
+              onCloseRefusal={() => clearAttempt(account.id)}
+            />
+          ))}
+        </div>
+      ) : null}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {byHand ? (
+          <AddAccount />
+        ) : (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="justify-self-start"
+            onClick={() => setByHand(true)}
+          >
+            {t.search.byHand}
+          </Button>
+        )}
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>{t.limits.title}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              <li>{t.limits.question}</li>
+              <li>{t.limits.approval}</li>
+              <li>{t.limits.parallel}</li>
+              <li>{t.limits.folders}</li>
+              <li>{t.limits.headless}</li>
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/** AI accounts: whose usage and alerts Kivori follows, and what Buoy will show for them. */
+export function AiPage(): ReactElement {
+  const snapshot = useAiSnapshot();
+  const now = useNow();
+  const never = snapshot?.search.state === 'never';
+  // Opening this page is what starts the first search. Nothing is looked at before.
+  useEffect(() => {
+    if (never) search(false);
+  }, [never]);
+  return (
+    <Page title={t.title} description={t.description}>
+      {snapshot ? (
+        <PageTabs
+          id="ai"
+          label={t.tabsLabel}
+          tabs={[
+            {
+              value: 'accounts',
+              label: t.tabs.accounts,
+              Icon: Bot,
+              content: <Accounts snapshot={snapshot} now={now} />,
+            },
+            {
+              value: 'preview',
+              label: t.tabs.preview,
+              Icon: CircleDot,
+              content: <BuoyPreview snapshot={snapshot} now={now} />,
+            },
+          ]}
+        />
+      ) : (
+        <Skeleton className="h-40 w-full" />
+      )}
+    </Page>
+  );
+}

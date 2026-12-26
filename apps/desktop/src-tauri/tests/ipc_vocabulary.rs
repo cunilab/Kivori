@@ -10,7 +10,10 @@ fn rust_tokens_match_the_shared_vocabulary_file() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/ipc/__tests__/vocabulary.json");
     let actual = kivori_desktop::ipc::dto::vocabulary_json();
     if std::env::var_os("UPDATE_VOCABULARY").is_some() {
-        let mut text = serde_json::to_string_pretty(&actual).unwrap();
+        // Sorted, whatever order the keys were written in.
+        let mut sorted = actual.clone();
+        sorted.sort_all_objects();
+        let mut text = serde_json::to_string_pretty(&sorted).unwrap();
         text.push('\n');
         std::fs::write(&path, text).unwrap();
     }

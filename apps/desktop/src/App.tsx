@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { toast } from 'sonner';
-import { Cpu, Gamepad2, House, LayoutGrid, Settings, type LucideIcon } from 'lucide-react';
+import { Bot, Cpu, Gamepad2, House, LayoutGrid, Settings, type LucideIcon } from 'lucide-react';
 import { Badge } from '@kivori/ui/components/badge';
 import {
   Sidebar,
@@ -21,6 +21,7 @@ import {
 } from '@kivori/ui/components/sidebar';
 import { Toaster } from '@kivori/ui/components/sonner';
 import { TooltipProvider } from '@kivori/ui/components/tooltip';
+import { AiPage } from './features/ai/AiPage';
 import { ControlsPage } from './features/controls/ControlsPage';
 import { DevicePage } from './features/device/DevicePage';
 import { DisplayPage } from './features/display/DisplayPage';
@@ -48,7 +49,7 @@ import { format, strings } from './lib/i18n/strings';
 import { useTheme } from './lib/theme';
 import { cn } from '@kivori/ui/lib/utils';
 
-type PageId = 'home' | 'controls' | 'display' | 'device' | 'settings';
+type PageId = 'home' | 'controls' | 'display' | 'device' | 'ai' | 'settings';
 
 const nav = strings.navigation;
 const PRIMARY: { id: PageId; label: string; Icon: LucideIcon }[] = [
@@ -56,6 +57,7 @@ const PRIMARY: { id: PageId; label: string; Icon: LucideIcon }[] = [
   { id: 'controls', label: nav.controls, Icon: Gamepad2 },
   { id: 'display', label: nav.display, Icon: LayoutGrid },
   { id: 'device', label: nav.device, Icon: Cpu },
+  { id: 'ai', label: nav.ai, Icon: Bot },
 ];
 const SETTINGS = { id: 'settings', label: nav.settings, Icon: Settings } as const;
 type NavEntry = (typeof PRIMARY)[number] | typeof SETTINGS;
@@ -282,6 +284,8 @@ export function App(): ReactElement {
               <DisplayPage desk={desk} config={config} connection={connection} />
             ) : page === 'device' ? (
               <DevicePage connection={connection} appInfo={appInfo} />
+            ) : page === 'ai' ? (
+              <AiPage />
             ) : page === 'settings' ? (
               <SettingsPage
                 connection={connection}

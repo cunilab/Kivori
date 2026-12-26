@@ -293,6 +293,10 @@ Timings are initial targets. They may be tuned; the rule behind them may not cha
 - A splash screen covers a real startup only: buddy, version and one honest status line, with
   indeterminate motion. It is skipped on a fast start and on a hidden start at login, and it never
   delays a ready app.
+- AI accounts and the Buoy preview ([ADR-0020](./adr/0020-ai-usage-and-agent-alerts.md)) are off
+  until an account is added. Usage is read by the official Claude Code and Codex programs, which
+  contact their own services; alerts stay on the computer. Kivori never answers an agent or switches
+  an account. The Buoy device itself is not part of this beta.
 
 ### Configuration and users (US11)
 
