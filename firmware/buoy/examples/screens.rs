@@ -567,6 +567,19 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
         valid_ms: 500,
     };
     shots.push(("estimate-limit-used", exhausted));
+    for (name, left) in [("sea-a-high", 85), ("sea-a-middle", 50)] {
+        let mut sea = Picture {
+            screen: Screen::SeaA,
+            ..main
+        };
+        let limit = Limit::Fresh {
+            left,
+            valid_ms: u16::MAX,
+        };
+        sea.usage.accounts[sea.account].headline = limit;
+        sea.usage.accounts[sea.account].five_hours = limit;
+        shots.push((name, sea));
+    }
     shots
 }
 

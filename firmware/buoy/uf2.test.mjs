@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BLOCK, FAMILY_RP2040, FLAG_FAMILY, FLASH, MAGIC, PAGE, RAM, toUf2 } from './uf2.mjs';
 
-const file = new URL('./target/buoy.uf2', import.meta.url);
+const file = process.env.KIVORI_BUOY_UF2_TEST_PATH ?? new URL('./target/buoy.uf2', import.meta.url);
 
 function blocks(uf2) {
   assert.equal(uf2.length % BLOCK, 0);

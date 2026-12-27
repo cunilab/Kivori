@@ -125,6 +125,20 @@ fn label(c: &mut Canvas<'_>, text: &str, y: i32, size: i32, color: Color) {
     c.text(text, 120, y, Style::new(size, color));
 }
 
+fn sea_label(c: &mut Canvas<'_>, text: &str, y: i32, style: Style) {
+    c.text(
+        text,
+        120,
+        y,
+        Style {
+            grow: 6,
+            color: BG,
+            ..style
+        },
+    );
+    c.text(text, 120, y, style);
+}
+
 fn fit_name(text: &str, style: Style, pixels: i32) -> String<17> {
     let mut name = String::new();
     for ch in text.chars() {
@@ -371,16 +385,7 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         let _ = text.push_str(&name);
     }
     for (text, y, size) in [(&*readout, eye_y + 66, 42), (&*text, eye_y + 88, 18)] {
-        c.text(
-            text,
-            120,
-            y,
-            Style {
-                grow: 6,
-                ..Style::new(size, BG).bold()
-            },
-        );
-        c.text(text, 120, y, Style::new(size, WHITE).bold());
+        sea_label(c, text, y, Style::new(size, WHITE).bold());
     }
     let note = notice(account, primary);
     let mut other = String::<20>::new();
@@ -394,13 +399,17 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
             let _ = write!(other, "{name} {}", number(limit));
         }
     }
-    label(
-        c,
-        if other.is_empty() { note } else { &other },
-        (eye_y + 108).min(208),
-        13,
-        WHITE,
-    );
+    let baseline = (eye_y + 108).min(208);
+    if sea_a {
+        sea_label(
+            c,
+            if other.is_empty() { note } else { &other },
+            baseline,
+            Style::new(13, WHITE),
+        );
+    } else {
+        label(c, note, baseline, 13, WHITE);
+    }
 }
 
 fn wave(surface: i32, time: u64, x: i32) -> i32 {
@@ -1069,6 +1078,59 @@ fn agents(c: &mut Canvas<'_>, picture: &Picture) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sea_a_secondary_limit_has_a_dark_outline_at_high_middle_and_low_water() {
+        use kivori_protocol::buoy::{Name, Usage};
+
+        let reading = |left| Limit::Fresh {
+            left,
+            valid_ms: 1000,
+        };
+        let mut picture = Picture {
+            link: LinkState::Connected(1),
+            has_usage: true,
+            screen: Screen::SeaA,
+            usage: Usage {
+                count: 1,
+                ..Usage::default()
+            },
+            ..Picture::default()
+        };
+        picture.extras.detail.headline = LimitKind::FiveHours;
+        let mut pixels = vec![0; crate::canvas::PIXELS];
+        let mut background = pixels.clone();
+        let mut label_only = pixels.clone();
+        for (level, baseline) in [(85, 174), (50, 208), (12, 208)] {
+            picture.usage.accounts[0] = Account {
+                name: Name::from_text("Claude"),
+                headline: reading(level),
+                five_hours: reading(level),
+                week: Limit::Absent,
+            };
+            draw(&mut Canvas::new(&mut background), &picture, 0);
+            picture.usage.accounts[0].week = reading(62);
+            draw(&mut Canvas::new(&mut pixels), &picture, 0);
+
+            // A plain label over the same water has no dark pixels outside the white strokes.
+            label_only.copy_from_slice(&background);
+            label(
+                &mut Canvas::new(&mut label_only),
+                "week 62%",
+                baseline as i32,
+                13,
+                WHITE,
+            );
+            let area = (baseline - 16) * 240..(baseline + 4) * 240;
+            assert!(
+                pixels[area.clone()]
+                    .iter()
+                    .zip(&label_only[area])
+                    .any(|(&actual, &plain)| actual == BG.0 && plain != BG.0),
+                "outline missing at {level}% water"
+            );
+        }
+    }
 
     #[test]
     fn dial_and_watch_draw_in_pixel_coordinates_and_music_labels_fit() {
