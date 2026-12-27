@@ -1076,7 +1076,9 @@ impl App {
         if now < pending.next || now >= pending.deadline {
             return None;
         }
-        pending.next = now + RETRY_MS;
+        // Sent once, unlike an agent request: the PC counts a request's time from when it gets it,
+        // so a later copy could be acted on after this board has said "not confirmed".
+        pending.next = pending.deadline;
         Some(Control {
             session,
             id: pending.id,

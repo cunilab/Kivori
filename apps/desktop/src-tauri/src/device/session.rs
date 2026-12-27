@@ -126,6 +126,12 @@ pub struct SessionDiagnostics {
     pub device_errors: u32,
 }
 
+/// A display control the board asked for, with the earliest it can have arrived.
+pub type QueuedControl = (
+    kivori_protocol::buoy::displays::Control,
+    Option<std::time::Instant>,
+);
+
 /// The desktop side of a device session.
 pub struct Session {
     config: SessionConfig,
@@ -149,7 +155,7 @@ pub struct Session {
     /// Picks the device made in its profile picker since the last [`Self::take_profile_picks`].
     pending_picks: Vec<ProfilePick>,
     pending_buoy_actions: heapless::Vec<kivori_protocol::buoy::Action, 8>,
-    pending_buoy_controls: heapless::Vec<kivori_protocol::buoy::displays::Control, 8>,
+    pending_buoy_controls: heapless::Vec<QueuedControl, 8>,
     last_mascot_action_applied: Option<MascotActionApplied>,
     connection_generation: u32,
     activity: Vec<SessionActivity>,
@@ -157,6 +163,9 @@ pub struct Session {
     /// clock of its own.
     host_ms: u32,
     host_instant: Option<std::time::Instant>,
+    /// [`Session::set_host_instant`] of the last pump that found the port empty. What a later pump
+    /// reads arrived after it.
+    drained_at: Option<std::time::Instant>,
     /// Device-to-host clock offset learned from `Pong`s. Connection-scoped like
     /// `current_session`: the device clock restarts with the device.
     device_clock: DeviceClock,
@@ -208,6 +217,7 @@ impl Session {
             activity: Vec::new(),
             host_ms: 0,
             host_instant: None,
+            drained_at: None,
             device_clock: DeviceClock::default(),
             diagnostics: SessionDiagnostics::default(),
             internals: None,
@@ -386,10 +396,9 @@ impl Session {
         std::mem::take(&mut self.pending_buoy_actions)
     }
 
-    /// Takes the current connection's queued Part 2 requests.
-    pub fn take_buoy_controls(
-        &mut self,
-    ) -> heapless::Vec<kivori_protocol::buoy::displays::Control, 8> {
+    /// Takes the current connection's queued Part 2 requests. A request is read some time after it
+    /// arrived, so what limits its lifetime counts from the time that comes with it.
+    pub fn take_buoy_controls(&mut self) -> heapless::Vec<QueuedControl, 8> {
         std::mem::take(&mut self.pending_buoy_controls)
     }
 
@@ -531,6 +540,7 @@ impl Session {
                 }
             };
             if n == 0 {
+                self.drained_at = self.host_instant;
                 break;
             }
             for &byte in &chunk[..n] {
@@ -1217,7 +1227,7 @@ impl Session {
                 if self.current_session == Some(control.session)
                     && self.supports_buoy_displays() =>
             {
-                let _ = self.pending_buoy_controls.push(control);
+                let _ = self.pending_buoy_controls.push((control, self.drained_at));
             }
             // The device is ending the session: no connection, no session identity.
             Message::Bye(_) => {

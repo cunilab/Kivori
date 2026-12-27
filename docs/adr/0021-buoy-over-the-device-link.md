@@ -50,6 +50,10 @@ settings, usage detail, media, load, welcome and controls. Kivori sends its stor
 alerts on every connection. Buoy retains the last applied settings while powered and runs its focus
 timer from the board clock. The extension leaves tags 29–34 and Pip's capabilities intact.
 
+Buoy sends a control request once and says "not confirmed" after three seconds without a result. The
+app gives the request 2.3 seconds, counted from the last time it found the port empty before reading
+it, so neither a late copy nor a late read can change anything after Buoy has given up.
+
 Windows hook reports can include bounded process identities for finding an agent's host window.
 The app validates the creation time and ownership of a candidate window before requesting focus.
 This evidence identifies a window. Tab selection remains with the host program. The process and

@@ -134,7 +134,7 @@ impl Rig {
                     }
                 }
             }
-            for control in self.session.take_buoy_controls() {
+            for (control, _) in self.session.take_buoy_controls() {
                 self.controls.push(control.kind);
                 let status = match control.kind {
                     ControlKind::PlayPause => ControlStatus::MediaDispatched,

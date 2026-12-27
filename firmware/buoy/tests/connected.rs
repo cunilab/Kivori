@@ -577,3 +577,17 @@ fn a_focus_timer_on_the_screen_answers_a_double_tap_without_the_link_and_after_i
         );
     }
 }
+
+#[test]
+fn a_control_request_is_sent_once_and_given_up_after_three_seconds() {
+    let mut app = holding(Hold::Microphone);
+    sample(&mut app, true, 100, 1_101);
+    assert!(app.control(1_101).is_some());
+    // The PC counts a request's time from when it gets it: a later copy could be acted on
+    // after this board has said "not confirmed".
+    for now in 1_102..4_100 {
+        assert_eq!(app.control(now), None, "{now}");
+    }
+    app.sample(false, 4_100);
+    assert_eq!(app.picture(4_100).sign, Some(Sign::NotConfirmed));
+}

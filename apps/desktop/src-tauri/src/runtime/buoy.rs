@@ -292,7 +292,7 @@ impl BuoyRuntime {
                 self.send_control_result(session, link, request, status)?;
             }
         }
-        for request in session.take_buoy_controls() {
+        for (request, not_before) in session.take_buoy_controls() {
             if request.id == 0 {
                 continue;
             }
@@ -320,7 +320,10 @@ impl BuoyRuntime {
             }
             let platform = Arc::clone(&self.platform);
             let active = Arc::clone(&self.active);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(CONTROL_MS);
+            // Counted from before the request can have arrived: however late it is read, nothing
+            // is written after the board has said "not confirmed" (3 s after it sent it).
+            let deadline = not_before.unwrap_or_else(std::time::Instant::now)
+                + std::time::Duration::from_millis(CONTROL_MS);
             let job = query(move || {
                 execute_buoy(
                     request.kind,
@@ -492,4 +495,153 @@ impl BuoyRuntime {
 
 fn poll<T>(result: &mpsc::Receiver<T>) -> Option<T> {
     result.try_recv().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::convert::Infallible;
+    use std::time::{Duration, Instant};
+
+    use kivori_model::{Capabilities, ProtocolVersion};
+    use kivori_protocol::{
+        encode_message, FirmwareVersion, HelloAck, Identity, IdentitySource, PROTOCOL_MAJOR,
+        PROTOCOL_MINOR,
+    };
+
+    use super::*;
+    use crate::device::fsm::ConnectionManager;
+    use crate::device::nonce::FixedNonceSource;
+    use crate::device::session::SessionConfig;
+    use crate::orchestrator::Orchestrator;
+    use crate::platform::{
+        FakeAppVolumeBackend, FakeForeground, FakeInputSynth, FakeMediaObserver, FakeMicBackend,
+        FakeMicQuirk, FakeVolumeBackend, MicMute,
+    };
+
+    const NONCE: u32 = 7;
+
+    /// A port that holds what the board has sent and the app has not read yet.
+    #[derive(Default)]
+    struct Port {
+        arrived: VecDeque<u8>,
+        sent: u16,
+    }
+
+    impl Port {
+        fn arrive(&mut self, message: Message) {
+            let mut wire = heapless::Vec::new();
+            let version = ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR);
+            encode_message(&message, version, self.sent, &mut wire).expect("encode");
+            self.sent += 1;
+            self.arrived.extend(wire);
+        }
+    }
+
+    impl SerialLink for Port {
+        type Error = Infallible;
+
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, Infallible> {
+            let n = buf.len().min(self.arrived.len());
+            for (to, from) in buf.iter_mut().zip(self.arrived.drain(..n)) {
+                *to = from;
+            }
+            Ok(n)
+        }
+
+        fn write(&mut self, buf: &[u8]) -> Result<usize, Infallible> {
+            Ok(buf.len())
+        }
+    }
+
+    /// Holds Buoy for a microphone request that the app reads `busy` after it last found the port
+    /// empty, and gives what was answered and how the microphone is left.
+    fn microphone_request_read_after(busy: Duration) -> (ControlStatus, MicMute) {
+        let mut session = Session::with_nonce_source(
+            SessionConfig::default(),
+            Box::new(FixedNonceSource::new(vec![NONCE])),
+        );
+        let (mut port, mut manager, mut orchestrator) = (
+            Port::default(),
+            ConnectionManager::new(),
+            Orchestrator::new(),
+        );
+        session.open(&mut port, &mut manager).expect("open");
+        port.arrive(Message::HelloAck(HelloAck {
+            device_caps: Capabilities::PRODUCT_IDENTITY_V1
+                .union(Capabilities::BUOY_LINK_V1)
+                .union(Capabilities::BUOY_DISPLAYS_V1),
+            device_id: [7; 16],
+            firmware_version: FirmwareVersion {
+                major: 1,
+                minor: 0,
+                patch: 0,
+            },
+            nonce_echo: NONCE,
+        }));
+        port.arrive(Message::Identity(Identity {
+            session: NONCE,
+            product: 2,
+            board: 2,
+            hw_rev: None,
+            source: IdentitySource::Build,
+        }));
+        let found_empty = Instant::now().checked_sub(busy).expect("uptime");
+        session.set_host_instant(found_empty);
+        session
+            .pump(&mut port, &mut manager, &mut orchestrator)
+            .expect("handshake");
+        assert!(session.supports_buoy_displays());
+
+        let mic = Arc::new(FakeMicBackend::new().with_device("Mic", FakeMicQuirk::Works));
+        let platform = Platform {
+            volume: Arc::new(FakeVolumeBackend::new(50)),
+            app_volume: Arc::new(FakeAppVolumeBackend::new()),
+            mic: mic.clone(),
+            synth: Arc::new(FakeInputSynth::new(Ok(()))),
+            media: Arc::new(FakeMediaObserver::default()),
+            foreground: Arc::new(FakeForeground::default()),
+            launch: |_| Ok(()),
+        };
+        let mut runtime = BuoyRuntime::new(
+            platform,
+            DisplaySettings {
+                hold: Hold::Microphone,
+                ..DisplaySettings::DEFAULT
+            },
+        );
+        runtime.connect(NONCE, true, Now::read());
+        port.arrive(Message::BuoyControl(Control {
+            session: NONCE,
+            id: 1,
+            kind: ControlKind::Microphone,
+        }));
+        session.set_host_instant(Instant::now());
+        session
+            .pump(&mut port, &mut manager, &mut orchestrator)
+            .expect("request");
+        for _ in 0..1_000 {
+            runtime
+                .drive_controls(&mut session, &mut port, Now::read().up, false)
+                .expect("drive");
+            if let Some(result) = runtime.last_control {
+                let devices = runtime.platform.mic.devices().expect("devices");
+                return (result.status, devices[0].mute);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("no result");
+    }
+
+    #[test]
+    fn a_request_that_may_be_old_when_it_is_read_changes_nothing() {
+        assert_eq!(
+            microphone_request_read_after(Duration::from_secs(5)),
+            (ControlStatus::Unconfirmed, MicMute::Live)
+        );
+        assert_eq!(
+            microphone_request_read_after(Duration::ZERO),
+            (ControlStatus::MicrophoneMuted, MicMute::Muted)
+        );
+    }
 }
