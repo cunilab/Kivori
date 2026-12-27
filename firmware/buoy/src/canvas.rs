@@ -208,6 +208,24 @@ impl<'a> Canvas<'a> {
         self.pixels.fill(color.0);
     }
 
+    /// Moves the picture in place, filling the strip revealed at the edge.
+    pub fn shift_x(&mut self, pixels: i32, background: Color) {
+        let offset = pixels.unsigned_abs() as usize;
+        if offset == 0 || offset >= SIZE as usize {
+            return;
+        }
+        for row in self.pixels.chunks_exact_mut(SIZE as usize) {
+            if pixels > 0 {
+                row.copy_within(..row.len() - offset, offset);
+                row[..offset].fill(background.0);
+            } else {
+                row.copy_within(offset.., 0);
+                let last = row.len() - offset;
+                row[last..].fill(background.0);
+            }
+        }
+    }
+
     fn blend(&mut self, x: i32, y: i32, color: Color, alpha: i32) {
         if alpha <= 0 || !(0..SIZE).contains(&x) || !(0..SIZE).contains(&y) {
             return;

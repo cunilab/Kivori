@@ -3,7 +3,7 @@
 /// A press this long is a hold. It is reported while the finger is still on.
 pub const HOLD_MS: u64 = 1000;
 /// A second tap that starts this soon after a tap makes the two a double tap.
-pub const TAP_WINDOW_MS: u64 = 330;
+pub const TAP_WINDOW_MS: u64 = 250;
 /// The level must stay this long before it counts, so a loose jumper wire does not tap.
 pub const DEBOUNCE_MS: u64 = 20;
 
@@ -46,6 +46,11 @@ impl Recognizer {
             taps: 0,
             last_release: 0,
         }
+    }
+
+    /// The debounced contact, before it becomes a hold.
+    pub const fn pressing(&self) -> bool {
+        self.down && !self.held
     }
 
     /// Returns a gesture at the sample that completes it.

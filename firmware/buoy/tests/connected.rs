@@ -174,7 +174,9 @@ fn a_tap_still_goes_to_the_next_display_when_the_account_list_spans_pages() {
     assert_eq!(app.picture(450).screen, Screen::AllAccounts);
     sample(&mut app, true, 450, 520);
     sample(&mut app, false, 520, 562);
-    assert_eq!(app.picture(562).screen, Screen::Clock);
+    assert_eq!(app.picture(562).screen, Screen::AllAccounts);
+    sample(&mut app, false, 562, 771);
+    assert_eq!(app.picture(771).screen, Screen::Clock);
 }
 
 #[test]
@@ -216,4 +218,67 @@ fn only_the_1200_baud_touch_with_dtr_dropped_requests_bootloader() {
     assert!(!requests_bootloader(1200, true));
     assert!(!requests_bootloader(115_200, false));
     assert!(!requests_bootloader(9600, false));
+}
+
+#[test]
+fn touch_nudges_before_the_lift_and_only_a_settled_single_tap_slides() {
+    use kivori_buoy::app::TouchMotion;
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    preferences(&mut app, 1, DisplaySettings::default(), 0);
+    for now in 1..450 {
+        app.sample(now < 61, now);
+        let picture = app.picture(now);
+        if now < 311 {
+            assert_eq!(picture.screen, Screen::LivingSea, "{now}");
+        } else {
+            assert_eq!(picture.screen, Screen::Clock, "{now}");
+        }
+        if (21..311).contains(&now) {
+            assert_eq!(picture.motion, TouchMotion::Nudge, "{now}");
+        }
+    }
+    assert_eq!(app.picture(450).motion, TouchMotion::Still);
+}
+
+#[test]
+fn several_quick_taps_and_a_hold_never_draw_the_next_display() {
+    use kivori_buoy::app::TouchMotion;
+    for burst in [2, 3] {
+        let mut app = App::new();
+        app.receive(Event::DisplaysConnected(1), 0);
+        preferences(&mut app, 1, DisplaySettings::default(), 0);
+        for now in 0..900 {
+            app.sample((now / 140) < burst && now % 140 < 60, now);
+            assert_eq!(app.picture(now).screen, Screen::LivingSea, "{burst}, {now}");
+        }
+        assert_eq!(app.picture(900).motion, TouchMotion::Still);
+        assert_eq!(app.picture(900).sign == Some(Sign::Tickle), burst == 3);
+    }
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    preferences(&mut app, 1, DisplaySettings::default(), 0);
+    for now in 0..1100 {
+        app.sample(true, now);
+        assert_eq!(app.picture(now).screen, Screen::LivingSea, "{now}");
+    }
+    assert_eq!(app.picture(1100).motion, TouchMotion::Still);
+    assert_eq!(app.picture(1100).sign, Some(Sign::Quiet));
+}
+
+#[test]
+fn another_touch_ends_the_slide_and_still_counts() {
+    use kivori_buoy::app::TouchMotion;
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    preferences(&mut app, 1, DisplaySettings::default(), 0);
+    for now in 0..700 {
+        app.sample(now < 60 || (320..380).contains(&now), now);
+        let picture = app.picture(now);
+        if (340..380).contains(&now) {
+            assert_eq!(picture.motion, TouchMotion::Nudge);
+            assert_eq!(picture.screen, Screen::Clock);
+        }
+    }
+    assert_eq!(app.picture(700).screen, Screen::Agents);
 }

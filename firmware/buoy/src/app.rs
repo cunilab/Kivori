@@ -20,6 +20,7 @@ const RESULT_MS: u64 = 3_000;
 const RETRY_MS: u64 = 500;
 const PAGE_MS: u64 = 4_000;
 const FOCUS_MS: u64 = 25 * 60_000;
+const SLIDE_MS: u64 = 105;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkState {
@@ -118,6 +119,15 @@ pub struct Picture {
     pub alert: Option<Alert>,
     pub sign: Option<Sign>,
     pub extras: Extras,
+    pub motion: TouchMotion,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TouchMotion {
+    #[default]
+    Still,
+    Nudge,
+    Slide(i32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -259,9 +269,9 @@ enum Deferred {
 #[derive(Clone, Copy)]
 struct Tap {
     screen: Screen,
-    screen_at: u64,
     alert: Option<Alert>,
     open_agent: Option<u16>,
+    welcome: Option<u32>,
 }
 
 struct Pending {
@@ -294,6 +304,8 @@ pub struct App {
     input: Recognizer,
     player: Player,
     displays: DisplayData,
+    nudged: bool,
+    slide_at: Option<u64>,
 }
 
 impl Default for App {
@@ -326,6 +338,8 @@ impl App {
             input: Recognizer::new(),
             player: Player::new(),
             displays: DisplayData::new(),
+            nudged: false,
+            slide_at: None,
         }
     }
 
@@ -403,6 +417,16 @@ impl App {
                     .map(|(load, _)| Load { session: 0, ..load }),
                 memory: self.displays.memory,
                 welcome: self.displays.welcome.map(|(welcome, _)| welcome),
+            },
+            motion: if self.nudged {
+                TouchMotion::Nudge
+            } else if let Some(start) = self
+                .slide_at
+                .filter(|at| now.saturating_sub(*at) < SLIDE_MS)
+            {
+                TouchMotion::Slide(if now.saturating_sub(start) < 50 { 7 } else { 3 })
+            } else {
+                TouchMotion::Still
             },
         }
     }
@@ -489,6 +513,8 @@ impl App {
         self.latest_alert = None;
         self.seen = None;
         self.tap = None;
+        self.nudged = false;
+        self.slide_at = None;
         self.deferred = None;
         self.pending = None;
         if self.sign.is_none_or(|(sign, _)| sign != Sign::FocusDone) {
@@ -528,6 +554,10 @@ impl App {
             };
         self.screen_at = now;
         self.last_touch = now;
+        self.tap = None;
+        self.deferred = None;
+        self.nudged = false;
+        self.slide_at = None;
         if !settings.welcome || !settings.by_itself {
             self.displays.welcome = None;
         }
@@ -654,77 +684,70 @@ impl App {
                 self.screen_at = now;
             }
         }
-        if let Some(gesture) = self.input.update(touched, now) {
+        let pressed = self.input.pressing();
+        let gesture = self.input.update(touched, now);
+        if !pressed && self.input.pressing() && self.touch_enabled(now) {
+            self.last_touch = now;
+            self.slide_at = None;
+            self.nudged = self.tap.is_none() && self.deferred.is_none();
+        }
+        if let Some(gesture) = gesture {
             self.last_touch = now;
             self.on_gesture(gesture, now);
         }
         self.player.poll(now)
     }
 
+    fn touch_enabled(&self, now: u64) -> bool {
+        !self.quiet
+            && (matches!(self.link, LinkState::Connected(_))
+                || self.displays.timer.view(now).started)
+    }
+
     fn on_gesture(&mut self, gesture: Gesture, now: u64) {
-        if self.quiet && gesture != Gesture::Hold {
-            return;
-        }
-        if !matches!(self.link, LinkState::Connected(_))
-            && gesture != Gesture::Hold
-            && !self.displays.timer.view(now).started
-        {
+        if !self.touch_enabled(now) && gesture != Gesture::Hold {
             return;
         }
         match gesture {
             Gesture::Tap => {
-                if self.displays.welcome.take().is_some() {
-                    self.tap = None;
-                    if self.displays.settings.shows(Display::Agents) {
-                        self.screen = Screen::Agents;
-                        self.screen_at = now;
-                    }
-                    return;
-                }
                 let alert = self.alert.map(|(alert, _)| alert);
+                let welcome = self.displays.welcome.map(|(welcome, _)| welcome.id);
                 self.tap = Some(Tap {
                     screen: self.screen,
-                    screen_at: self.screen_at,
                     alert,
+                    welcome,
                     open_agent: if alert.is_none() && self.screen == Screen::Agents {
                         self.agent_to_open(now)
                     } else {
                         None
                     },
                 });
-                self.sign = None;
-                self.player.stop();
-                if let Some(alert) = alert {
-                    if alert.kind != AlertKind::NeedsYou {
-                        self.alert = None;
-                    } else {
-                        self.show(Sign::Pending, now);
-                    }
-                } else {
-                    self.advance(now);
+                if alert.is_some_and(|alert| alert.kind == AlertKind::NeedsYou) {
+                    self.player.stop();
                 }
             }
             Gesture::TapSettled => {
-                if let Some(alert) = self
-                    .tap
-                    .take()
-                    .and_then(|tap| tap.alert)
-                    .filter(|alert| alert.kind == AlertKind::NeedsYou)
-                {
-                    self.request(Request::Agent(ActionKind::OpenAlert(alert.id)), now);
+                self.nudged = false;
+                if let Some(tap) = self.tap.take() {
+                    self.settle_tap(tap, now);
                 }
             }
             Gesture::DoubleTap => {
+                self.nudged = false;
                 if let Some(tap) = self.tap.take() {
-                    self.screen = tap.screen;
-                    self.screen_at = tap.screen_at;
-                    self.deferred = if let Some(alert) = tap.alert {
-                        (alert.kind == AlertKind::NeedsYou).then_some(Deferred::Request(
-                            Request::Agent(ActionKind::OpenAlert(alert.id)),
-                        ))
-                    } else {
-                        self.double_tap(tap.open_agent)
-                    };
+                    if let Some(alert) = tap.alert.filter(|alert| alert.kind == AlertKind::NeedsYou)
+                    {
+                        self.deferred = Some(Deferred::Request(Request::Agent(
+                            ActionKind::OpenAlert(alert.id),
+                        )));
+                    } else if tap.alert.is_none()
+                        && tap.welcome.is_none()
+                        && self.alert.is_none()
+                        && self.displays.welcome.is_none()
+                        && self.screen == tap.screen
+                    {
+                        self.deferred = self.double_tap(tap.open_agent);
+                    }
                 }
             }
             Gesture::DoubleSettled => match self.deferred.take() {
@@ -733,11 +756,13 @@ impl App {
                 None => {}
             },
             Gesture::TripleTap => {
+                self.nudged = false;
                 self.deferred = None;
                 self.show(Sign::Tickle, now);
                 self.play(melody::TICKLE, now);
             }
             Gesture::Hold => {
+                self.nudged = false;
                 self.tap = None;
                 self.deferred = None;
                 if let Some((alert, _)) = self
@@ -765,6 +790,40 @@ impl App {
                         self.show(Sign::Awake, now);
                     }
                 }
+            }
+        }
+    }
+
+    fn settle_tap(&mut self, tap: Tap, now: u64) {
+        if let Some(alert) = tap.alert {
+            if alert.kind == AlertKind::NeedsYou {
+                self.request(Request::Agent(ActionKind::OpenAlert(alert.id)), now);
+            } else if self.alert.is_some_and(|(active, _)| active.id == alert.id) {
+                self.alert = None;
+                self.player.stop();
+            }
+        } else if let Some(id) = tap.welcome {
+            if self
+                .displays
+                .welcome
+                .is_some_and(|(welcome, _)| welcome.id == id)
+            {
+                self.displays.welcome = None;
+                if self.displays.settings.shows(Display::Agents) {
+                    self.screen = Screen::Agents;
+                    self.screen_at = now;
+                    self.slide_at = Some(now);
+                }
+            }
+        } else if self.alert.is_none()
+            && self.displays.welcome.is_none()
+            && self.screen == tap.screen
+        {
+            self.sign = None;
+            self.player.stop();
+            self.advance(now);
+            if self.screen != tap.screen {
+                self.slide_at = Some(now);
             }
         }
     }

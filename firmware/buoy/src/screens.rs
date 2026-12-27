@@ -1,6 +1,6 @@
 //! The board and PNG example draw the same 240×240 framebuffer.
 
-use crate::app::{LinkState, Picture, Screen, Sign};
+use crate::app::{LinkState, Picture, Screen, Sign, TouchMotion};
 use crate::canvas::{Align, Canvas, Color, Style, U};
 use core::fmt::Write as _;
 use heapless::String;
@@ -35,6 +35,15 @@ pub fn is_animated(picture: &Picture) -> bool {
 }
 
 pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
+    draw_picture(canvas, picture, time_ms);
+    match picture.motion {
+        TouchMotion::Still => {}
+        TouchMotion::Nudge => canvas.shift_x(-3, BG),
+        TouchMotion::Slide(pixels) => canvas.shift_x(pixels, BG),
+    }
+}
+
+fn draw_picture(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
     canvas.clear(BG);
     if picture.sign == Some(Sign::FocusDone) {
         draw_sign(canvas, Sign::FocusDone, time_ms);
