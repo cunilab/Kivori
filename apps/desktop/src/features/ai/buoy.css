@@ -1,4 +1,4 @@
-/* Buoy's two moving parts: the water and the "needs you" ring. */
+/* The preview animates the water and the "needs you" ring. */
 .buoy-wave {
   animation: buoy-drift 5s linear infinite;
 }

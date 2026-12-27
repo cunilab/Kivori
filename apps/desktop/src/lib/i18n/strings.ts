@@ -73,7 +73,7 @@ export const strings = {
       developer: 'Developer',
     },
   },
-  // AI accounts and the Buoy preview.
+  // AI accounts and the usage preview.
   ai: {
     title: 'AI accounts',
     description: 'Usage and alerts from Claude Code and Codex, previewed as Buoy will show them.',
@@ -269,7 +269,7 @@ export const strings = {
       note: 'A preview of Buoy. Buoy only shows: Kivori never switches accounts or answers an agent for you.',
       empty: 'Add an account to see it on Buoy.',
     },
-    // Short texts drawn on Buoy's round screen.
+    // Short texts drawn on the round screen.
     screen: {
       left: '{percent}%',
       leftWindow: 'left · {window}',

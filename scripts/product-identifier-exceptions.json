@@ -226,5 +226,814 @@
     "text": "KIVORI_VIRTUAL_BOARD=rp2040-zero node firmware/pip/simulator/run.mjs --smoke",
     "count": 1,
     "reason": "Virtual board selection, v1 c3-supermini / v2 rp2040-zero (#179, ADR-0019); development and CI only."
+  },
+  {
+    "filename": "apps/desktop/src-tauri/src/ai/buoy.rs",
+    "reason": "AI service projection for the usage display wire link."
+  },
+  {
+    "filename": "apps/desktop/src-tauri/src/ai/buoy/displays.rs",
+    "reason": "AI service projection for the usage display wire link."
+  },
+  {
+    "filename": "apps/desktop/src-tauri/src/platform/buoy.rs",
+    "reason": "Platform adapter for the negotiated display features."
+  },
+  {
+    "filename": "apps/desktop/src-tauri/src/runtime/buoy.rs",
+    "reason": "Desktop runtime for the negotiated display features."
+  },
+  {
+    "filename": "apps/desktop/src/features/ai/BuoyPreview.tsx",
+    "reason": "Source file implementing the usage display preview."
+  },
+  {
+    "filename": "apps/desktop/src/features/ai/BuoyScreen.tsx",
+    "reason": "Source file implementing the usage display preview."
+  },
+  {
+    "filename": "apps/desktop/src/features/ai/buoy.css",
+    "reason": "Source file implementing the usage display preview."
+  },
+  {
+    "filename": "apps/desktop/src/features/ai/buoy.ts",
+    "reason": "Source file implementing the usage display preview."
+  },
+  {
+    "filename": "crates/kivori-protocol/src/buoy.rs",
+    "reason": "Wire implementation module for the usage display capability."
+  },
+  {
+    "filename": "crates/kivori-protocol/src/buoy/displays.rs",
+    "reason": "Wire implementation module for the usage display capability."
+  },
+  {
+    "symbol": "buoy_agent_origin",
+    "paths": [
+      "apps/desktop/src-tauri/src/ai/service.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Native AI projection for the usage display."
+  },
+  {
+    "symbol": "BUOY_ATTENTION_V1",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "crates/kivori-model/src/capabilities.rs"
+    ],
+    "reason": "Negotiated usage display capability or its exposed session flag."
+  },
+  {
+    "symbol": "BUOY_CLOCK_FACES",
+    "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "BUOY_CLOCK_FORMATS",
+    "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "BUOY_DISPLAYS",
+    "paths": [
+      "apps/desktop/src/lib/ipc/mock.ts",
+      "apps/desktop/src/lib/ipc/types.ts",
+      "apps/desktop/src/lib/ipc/validate.ts"
+    ],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "BUOY_DISPLAYS_V1",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/ipc/dto.rs",
+      "crates/kivori-model/src/capabilities.rs",
+      "crates/kivori-protocol/src/buoy/displays.rs",
+      "crates/kivori-protocol/src/message.rs",
+      "crates/kivori-protocol/src/negotiate.rs"
+    ],
+    "reason": "Negotiated usage display capability or its exposed session flag."
+  },
+  {
+    "symbol": "buoy_from_disk",
+    "paths": ["apps/desktop/src-tauri/src/config/schema.rs"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "BUOY_HOLD_ACTIONS",
+    "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "BUOY_LINK_V1",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/identity.rs",
+      "apps/desktop/src-tauri/src/ipc/dto.rs",
+      "crates/kivori-model/src/capabilities.rs",
+      "crates/kivori-protocol/src/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Negotiated usage display capability or its exposed session flag."
+  },
+  {
+    "symbol": "buoy_revision",
+    "paths": [
+      "apps/desktop/src-tauri/src/ai/service.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Native AI projection for the usage display."
+  },
+  {
+    "symbol": "BUOY_SCREENS",
+    "paths": [
+      "apps/desktop/src/features/ai/BuoyPreview.tsx",
+      "apps/desktop/src/features/ai/BuoyScreen.tsx"
+    ],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "buoy_snapshot",
+    "paths": [
+      "apps/desktop/src-tauri/src/ai/service.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Native AI projection for the usage display."
+  },
+  {
+    "symbol": "BUOY_USAGE_FACES",
+    "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "buoy-drift",
+    "paths": ["apps/desktop/src/features/ai/buoy.css"],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "buoy-pulse",
+    "paths": [
+      "apps/desktop/src/features/ai/BuoyScreen.tsx",
+      "apps/desktop/src/features/ai/buoy.css"
+    ],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "buoy-screen",
+    "paths": ["apps/desktop/src/features/ai/BuoyScreen.tsx"],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "buoy-wave",
+    "paths": [
+      "apps/desktop/src/features/ai/BuoyScreen.tsx",
+      "apps/desktop/src/features/ai/buoy.css"
+    ],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "buoy::Host",
+    "paths": ["apps/desktop/src-tauri/src/runtime/buoy.rs"],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "buoy::Result",
+    "paths": ["apps/desktop/src-tauri/src/ai/buoy.rs"],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "BuoyAction",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyAgents",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyAlert",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyControl",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyControlResult",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyDisplay",
+    "paths": ["apps/desktop/src/lib/ipc/types.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "buoyDisplaysV1",
+    "paths": ["apps/desktop/src-tauri/src/ipc/dto.rs", "apps/desktop/src/lib/ipc/types.ts"],
+    "reason": "Negotiated usage display capability or its exposed session flag."
+  },
+  {
+    "symbol": "BuoyFocus",
+    "paths": [
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/lifecycle.rs"
+    ],
+    "reason": "Host runtime or action result for the negotiated usage display link."
+  },
+  {
+    "symbol": "BuoyFocusResult",
+    "paths": ["apps/desktop/src-tauri/src/runtime/lifecycle.rs"],
+    "reason": "Host runtime or action result for the negotiated usage display link."
+  },
+  {
+    "symbol": "buoyLinkV1",
+    "paths": ["apps/desktop/src-tauri/src/ipc/dto.rs", "apps/desktop/src/lib/ipc/types.ts"],
+    "reason": "Negotiated usage display capability or its exposed session flag."
+  },
+  {
+    "symbol": "BuoyLoad",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyMedia",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyOutcome",
+    "paths": [
+      "apps/desktop/src-tauri/src/desk/actions.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Host runtime or action result for the negotiated usage display link."
+  },
+  {
+    "symbol": "BuoyPreview",
+    "paths": [
+      "apps/desktop/src/features/ai/AiPage.tsx",
+      "apps/desktop/src/features/ai/BuoyPreview.tsx"
+    ],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "BuoyResult",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyRuntime",
+    "paths": [
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/device_task.rs"
+    ],
+    "reason": "Host runtime or action result for the negotiated usage display link."
+  },
+  {
+    "symbol": "BuoyScreen",
+    "paths": [
+      "apps/desktop/src/features/ai/AccountCard.tsx",
+      "apps/desktop/src/features/ai/BuoyPreview.tsx",
+      "apps/desktop/src/features/ai/BuoyScreen.tsx"
+    ],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "BuoyScreenId",
+    "paths": [
+      "apps/desktop/src/features/ai/BuoyPreview.tsx",
+      "apps/desktop/src/features/ai/BuoyScreen.tsx"
+    ],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "buoySettings",
+    "paths": ["apps/desktop/src/lib/ipc/mock.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "BuoySettings",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/config/schema.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoySettingsDto",
+    "paths": [
+      "apps/desktop/src/lib/ipc/index.ts",
+      "apps/desktop/src/lib/ipc/mock.ts",
+      "apps/desktop/src/lib/ipc/types.ts",
+      "apps/desktop/src/lib/ipc/validate.ts"
+    ],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "BuoySnapshot",
+    "paths": [
+      "apps/desktop/src/features/ai/BuoyScreen.tsx",
+      "apps/desktop/src/features/ai/buoy.ts"
+    ],
+    "reason": "Usage preview component, data shape, selector or animation."
+  },
+  {
+    "symbol": "BuoyTime",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyUsage",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyUsageDetails",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "BuoyWelcome",
+    "paths": [
+      "apps/desktop/src-tauri/examples/device_probe.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "crates/kivori-protocol/src/message.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "crate::ai::buoy",
+    "paths": ["apps/desktop/src-tauri/src/runtime/buoy.rs"],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "crate::buoy",
+    "paths": ["crates/kivori-protocol/src/message.rs"],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "crate::platform::buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/ai/forwarder.rs",
+      "apps/desktop/src-tauri/src/desk/actions.rs",
+      "apps/desktop/src-tauri/src/platform/windows/agent_window.rs",
+      "apps/desktop/src-tauri/src/runtime/lifecycle.rs"
+    ],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "crate::runtime::buoy",
+    "paths": ["apps/desktop/src-tauri/src/runtime/device_task.rs"],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "execute_buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/desk/actions.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Host runtime or action result for the negotiated usage display link."
+  },
+  {
+    "symbol": "get_buoy_settings",
+    "paths": [
+      "apps/desktop/src-tauri/src/ipc/commands.rs",
+      "apps/desktop/src-tauri/src/lib.rs",
+      "apps/desktop/src/lib/ipc/index.ts"
+    ],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "getBuoySettings",
+    "paths": ["apps/desktop/src/lib/ipc/index.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "kivori_protocol::buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/ai/buoy/displays.rs",
+      "apps/desktop/src-tauri/src/config/mod.rs",
+      "apps/desktop/src-tauri/src/config/schema.rs",
+      "apps/desktop/src-tauri/src/desk/actions.rs",
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/ipc/commands.rs",
+      "apps/desktop/src-tauri/src/platform/buoy.rs",
+      "apps/desktop/src-tauri/src/platform/mod.rs",
+      "apps/desktop/src-tauri/src/platform/system.rs",
+      "apps/desktop/src-tauri/src/platform/windows/agent_window.rs",
+      "apps/desktop/src-tauri/src/platform/windows/system.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/lifecycle.rs"
+    ],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "LifeBuoy",
+    "paths": ["apps/desktop/src/features/device/FirmwareUpdate.tsx"],
+    "reason": "Lucide recovery icon used by the generic firmware update screen."
+  },
+  {
+    "symbol": "mockGetBuoySettings",
+    "paths": ["apps/desktop/src/lib/ipc/index.ts", "apps/desktop/src/lib/ipc/mock.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "mockSetBuoySettings",
+    "paths": ["apps/desktop/src/lib/ipc/index.ts", "apps/desktop/src/lib/ipc/mock.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "observe_buoy_focus",
+    "paths": ["apps/desktop/src-tauri/src/runtime/lifecycle.rs"],
+    "reason": "Host runtime or action result for the negotiated usage display link."
+  },
+  {
+    "symbol": "parseBuoySettings",
+    "paths": [
+      "apps/desktop/src/lib/ipc/index.ts",
+      "apps/desktop/src/lib/ipc/mock.ts",
+      "apps/desktop/src/lib/ipc/validate.ts"
+    ],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "pending_buoy_actions",
+    "paths": ["apps/desktop/src-tauri/src/device/session.rs"],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "pending_buoy_controls",
+    "paths": ["apps/desktop/src-tauri/src/device/session.rs"],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "platform::buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/device_task.rs"
+    ],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "send_buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "set_buoy_settings",
+    "paths": [
+      "apps/desktop/src-tauri/src/ipc/commands.rs",
+      "apps/desktop/src-tauri/src/lib.rs",
+      "apps/desktop/src/lib/ipc/index.ts"
+    ],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "setBuoySettings",
+    "paths": ["apps/desktop/src/lib/ipc/index.ts"],
+    "reason": "Display settings data, persistence or typed IPC."
+  },
+  {
+    "symbol": "show_main_for_buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/lifecycle.rs"
+    ],
+    "reason": "Host runtime or action result for the negotiated usage display link."
+  },
+  {
+    "symbol": "super::buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/ai/service.rs",
+      "apps/desktop/src-tauri/src/ai/sessions.rs"
+    ],
+    "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
+  },
+  {
+    "symbol": "supports_buoy",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Negotiated usage display capability or its exposed session flag."
+  },
+  {
+    "symbol": "supports_buoy_displays",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/device_task.rs"
+    ],
+    "reason": "Negotiated usage display capability or its exposed session flag."
+  },
+  {
+    "symbol": "take_buoy_actions",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "symbol": "take_buoy_controls",
+    "paths": [
+      "apps/desktop/src-tauri/src/device/session.rs",
+      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+    ],
+    "reason": "Usage display wire message, payload type or session queue."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ai/mod.rs",
+    "text": "pub mod buoy;",
+    "count": 1,
+    "reason": "Declares an exact usage display feature module."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/mod.rs",
+    "text": "pub buoy: kivori_protocol::buoy::displays::DisplaySettings,",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/mod.rs",
+    "text": "buoy: Default::default(),",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/resolve.rs",
+    "text": "buoy: file.buoy,",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/schema.rs",
+    "text": "pub buoy: BuoySettings,",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/schema.rs",
+    "text": "buoy: BuoySettings::default(),",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/schema.rs",
+    "text": "if !self.buoy.valid() {",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/schema.rs",
+    "text": "return Err(\"invalid Buoy display settings\");",
+    "count": 1,
+    "reason": "Diagnostic for malformed display preferences."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/commands.rs",
+    "text": "app.config.lock().expect(\"config lock\").file().buoy",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/commands.rs",
+    "text": "let next = store.edited(|file| file.buoy = settings);",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/platform/mod.rs",
+    "text": "pub mod buoy;",
+    "count": 1,
+    "reason": "Declares an exact usage display feature module."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/runtime/device_task.rs",
+    "text": "config.buoy,",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/runtime/device_task.rs",
+    "text": "usage_display.set_settings(config.buoy);",
+    "count": 1,
+    "reason": "Preserves or accesses the saved display settings field."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/runtime/mod.rs",
+    "text": "mod buoy;",
+    "count": 1,
+    "reason": "Declares an exact usage display feature module."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/AccountCard.tsx",
+    "text": "import { duration, outdated, percentLeft, when, windowName } from './buoy';",
+    "count": 1,
+    "reason": "Exact import of a usage preview module or its stylesheet."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BuoyScreen.tsx",
+    "text": "} from './buoy';",
+    "count": 1,
+    "reason": "Exact import of a usage preview module or its stylesheet."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BuoyScreen.tsx",
+    "text": "import './buoy.css';",
+    "count": 1,
+    "reason": "Exact import of a usage preview module or its stylesheet."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "description: 'Usage and alerts from Claude Code and Codex, previewed as Buoy will show them.',",
+    "count": 1,
+    "reason": "Product-facing copy for the usage preview."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "tabs: { accounts: 'Accounts', preview: 'Buoy preview' },",
+    "count": 1,
+    "reason": "Product-facing copy for the usage preview."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "note: 'A preview of Buoy. Buoy only shows: Kivori never switches accounts or answers an agent for you.',",
+    "count": 1,
+    "reason": "Product-facing copy for the usage preview."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "empty: 'Add an account to see it on Buoy.',",
+    "count": 1,
+    "reason": "Product-facing copy for the usage preview."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "if (!input || typeof input !== 'object') throw new Error('Kivori: invalid Buoy settings.');",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "throw new Error('Kivori: invalid Buoy display list.');",
+    "count": 2,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "const displays = order.map((value) => oneOf('Buoy display', BUOY_DISPLAYS, value));",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "const visible = enabled.map((value) => bool('Buoy display enabled', value));",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "const volume = percentOrNull('Buoy volume', raw.volume);",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "if (volume === null) throw new Error('Kivori: invalid Buoy volume.');",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "usageFace: oneOf('Buoy usage face', BUOY_USAGE_FACES, raw.usageFace),",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "clockFace: oneOf('Buoy clock face', BUOY_CLOCK_FACES, raw.clockFace),",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "hold: oneOf('Buoy hold action', BUOY_HOLD_ACTIONS, raw.hold),",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "byItself: bool('Buoy automatic display selection', raw.byItself),",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "welcome: bool('Buoy welcome', raw.welcome),",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/validate.ts",
+    "text": "clockFormat: oneOf('Buoy clock format', BUOY_CLOCK_FORMATS, raw.clockFormat),",
+    "count": 1,
+    "reason": "Diagnostic label for display settings validation."
+  },
+  {
+    "path": "crates/kivori-model/src/capabilities.rs",
+    "text": "/// Bit 22 — Buoy usage, agents, local time, alerts and action results.",
+    "count": 1,
+    "reason": "Documents a feature bit on the usage display link."
+  },
+  {
+    "path": "crates/kivori-model/src/capabilities.rs",
+    "text": "/// Bit 23 — Buoy understands the KivoriWaiting action outcome.",
+    "count": 1,
+    "reason": "Documents a feature bit on the usage display link."
+  },
+  {
+    "path": "crates/kivori-model/src/capabilities.rs",
+    "text": "/// Bit 24 — Buoy display settings, extra readings and desktop controls.",
+    "count": 1,
+    "reason": "Documents a feature bit on the usage display link."
+  },
+  {
+    "path": "crates/kivori-protocol/src/buoy/displays.rs",
+    "text": "//! Part 2 of the Buoy link, gated by `BUOY_DISPLAYS_V1` and wire minor 7.",
+    "count": 1,
+    "reason": "Documents the display extension and its wire capability."
+  },
+  {
+    "path": "crates/kivori-protocol/src/lib.rs",
+    "text": "pub mod buoy;",
+    "count": 1,
+    "reason": "Declares an exact usage display feature module."
   }
 ]

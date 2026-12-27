@@ -341,7 +341,7 @@ pub enum BuoyOutcome {
     WaitForLock,
 }
 
-/// Runs a Buoy control under the same session guard and input rules as other desk actions.
+/// Runs a display control under the same session guard and input rules as other desk actions.
 pub fn execute_buoy(
     kind: kivori_protocol::buoy::displays::ControlKind,
     platform: &Platform,

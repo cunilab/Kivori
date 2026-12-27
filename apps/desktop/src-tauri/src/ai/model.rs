@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// The longest account name. It has to fit on Buoy's round screen.
+/// The longest account name that fits on the round usage display.
 pub const NAME_MAX: usize = 16;
 
 /// A closed token list: the serialized name of each variant is what the webview and the files use.

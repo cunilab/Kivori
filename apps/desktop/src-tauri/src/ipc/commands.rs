@@ -355,7 +355,7 @@ fn commit_config(
     Ok(config)
 }
 
-/// The saved Buoy display and touch settings.
+/// The saved display and touch settings.
 #[tauri::command]
 pub fn get_buoy_settings(
     app: State<'_, AppState>,
@@ -363,7 +363,7 @@ pub fn get_buoy_settings(
     app.config.lock().expect("config lock").file().buoy
 }
 
-/// Validates and saves a complete Buoy preference set, then applies it to the device.
+/// Validates and saves the complete display preferences, then applies them to the device.
 ///
 /// # Errors
 /// Returns a path-free error if the settings cannot be saved.

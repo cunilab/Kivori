@@ -228,7 +228,7 @@ fn device_loop(
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
-    let mut buoy = BuoyRuntime::new(
+    let mut usage_display = BuoyRuntime::new(
         crate::desk::Platform {
             volume: Arc::clone(&backend),
             app_volume: Arc::clone(&app_volume),
@@ -317,7 +317,7 @@ fn device_loop(
                 }
                 DeviceCommand::PinProfile(profile) => desk.pin_profile(profile.as_ref()),
                 DeviceCommand::ApplyConfig(config) => {
-                    buoy.set_settings(config.buoy);
+                    usage_display.set_settings(config.buoy);
                     let now = elapsed_ms(started.elapsed());
                     let (personality, self_play) =
                         (config.buddy.intensity.personality(), config.buddy.reactions);
@@ -579,7 +579,7 @@ fn device_loop(
         // is written, which is what the OS callback is waiting on before it lets the machine sleep.
         while let Ok(signal) = host_rx.try_recv() {
             if signal.confirmed {
-                buoy.presence(signal.event);
+                usage_display.presence(signal.event);
             }
             let actions = presence.on_event(signal.event);
             if let Some(kind) = host_activity(signal.event).filter(|_| !actions.is_empty()) {
@@ -642,7 +642,7 @@ fn device_loop(
         }
         match link.as_mut() {
             None => {
-                buoy.disconnect();
+                usage_display.disconnect();
                 // Asleep, or another user has the console: the port is not ours to open.
                 let ready = presence.may_use_port()
                     && retry_at.is_none_or(|deadline| Instant::now() >= deadline);
@@ -733,15 +733,15 @@ fn device_loop(
                     .pump(open_link, &mut manager, &mut orchestrator)
                     .and_then(|()| {
                         if manager.state().can_drive_device() && !flash.is_busy() {
-                            buoy.drive(&app, open_link, &mut session)
+                            usage_display.drive(&app, open_link, &mut session)
                         } else {
-                            buoy.disconnect();
+                            usage_display.disconnect();
                             Ok(())
                         }
                     })
                     .err();
                 if pump_error.is_some() {
-                    buoy.disconnect();
+                    usage_display.disconnect();
                 }
                 let now = started.elapsed();
                 let event = if let Some(error) = pump_error {
@@ -895,25 +895,18 @@ fn device_loop(
 
         // M1 desk: status and action feedback, each sent only if the session negotiated it.
         let connected = link.is_some() && manager.state().can_drive_device() && !flash.is_busy();
-        let pip_system = connected
-            && session
-                .effective_caps()
-                .contains(Capabilities::DESK_STATUS_V1);
-        let pip_media = connected
-            && (pip_system
-                || session
-                    .effective_caps()
-                    .contains(Capabilities::MEDIA_INFO_V1));
-        desk.set_system_sampling(pip_system);
+        let caps = session.effective_caps();
+        let desk_system = connected && caps.contains(Capabilities::DESK_STATUS_V1);
+        let desk_media = connected && (desk_system || caps.contains(Capabilities::MEDIA_INFO_V1));
+        desk.set_system_sampling(desk_system);
         media.set_observing(
-            pip_media || (connected && session.supports_buoy_displays() && buoy.media_needed()),
+            desk_media
+                || (connected && session.supports_buoy_displays() && usage_display.media_needed()),
         );
-        let pip_presence = connected
-            && session
-                .identity()
-                .is_some_and(|id| id.product == DeviceIdentity::legacy().product);
-        let buoy_presence = connected && session.supports_buoy_displays() && buoy.welcome_needed();
-        platform::buoy::set_lock_observing(pip_presence || buoy_presence);
+        let mascot_presence = connected && caps.contains(Capabilities::MASCOT_INTERACTION);
+        let display_presence =
+            connected && session.supports_buoy_displays() && usage_display.welcome_needed();
+        platform::buoy::set_lock_observing(mascot_presence || display_presence);
         let desk_out = desk.tick(started.elapsed(), &mut |observation| {
             record_observations(&app, &activity_log, [observation]);
         });
@@ -1231,7 +1224,7 @@ fn device_loop(
 
     // Quit: tell the device this is on purpose, so it shows Offline at once instead of waiting
     // out its host-silence timeout. Best effort; `AppState::shutdown` is joining this thread.
-    buoy.disconnect();
+    usage_display.disconnect();
     media.set_observing(false);
     platform::buoy::set_lock_observing(false);
     if let Some(open_link) = link.as_mut() {

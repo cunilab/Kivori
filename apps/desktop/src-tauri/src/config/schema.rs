@@ -1,7 +1,7 @@
 //! The persisted config file. Everything the user can change lives here and nowhere else.
 //!
 //! The file is strict (`deny_unknown_fields`): an unknown field is treated as corruption, backed up
-//! and reported, rather than silently dropped on the next save. Version 4 adds Buoy settings.
+//! and reported, rather than silently dropped on the next save. Version 4 adds display settings.
 
 use std::collections::BTreeMap;
 
@@ -40,7 +40,7 @@ pub struct ConfigFile {
     /// App updates (ADR-0015): the automatic check and what the user said about an offer.
     #[serde(default)]
     pub updates: UpdateSettings,
-    /// Buoy preferences recover individually if a value was damaged on disk.
+    /// Display preferences recover individually if a value was damaged on disk.
     #[serde(default, deserialize_with = "buoy_from_disk")]
     pub buoy: BuoySettings,
 }

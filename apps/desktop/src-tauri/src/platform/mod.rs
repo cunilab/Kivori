@@ -921,7 +921,7 @@ pub struct OsServices {
 /// Runs a closure on the app's main thread (Tauri's `run_on_main_thread`).
 pub type MainThread = std::sync::Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
-/// Host wall time including the calendar information used by Buoy's Digital clock.
+/// Host wall time including the calendar information used by the digital clock.
 #[must_use]
 pub fn local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
     #[cfg(windows)]

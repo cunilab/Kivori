@@ -955,7 +955,7 @@ impl DeskRuntime {
         self.worker.cancel_pending();
     }
 
-    /// Suspends Pip's load samples when no Pip session can use them.
+    /// Suspends load samples when no session supports desk status.
     pub fn set_system_sampling(&mut self, enabled: bool) {
         if self.sample_system != enabled {
             self.monitor.reset();

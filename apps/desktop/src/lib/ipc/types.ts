@@ -920,7 +920,7 @@ export interface BuoySettingsDto {
   volume: number;
 }
 
-// AI accounts (Buoy). The native core reads usage, receives agent events and owns every file; the
+// AI accounts. The native core reads usage, receives agent events and owns every file; the
 // webview only shows the result. No prompt, reply or credential ever appears in these shapes.
 
 export const AI_PROVIDERS = ['claude', 'codex'] as const;
@@ -1047,5 +1047,5 @@ export interface AiAccountChange {
   alertsEnabled: boolean;
 }
 
-/** The longest account name. It has to fit on Buoy's round screen. */
+/** The longest account name that fits on the round usage display. */
 export const AI_NAME_MAX = 16;

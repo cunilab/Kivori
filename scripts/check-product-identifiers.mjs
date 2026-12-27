@@ -150,21 +150,64 @@ export function withoutRustTests(source) {
   return chars.join('');
 }
 
-export function checkProductIdentifiers(root) {
-  const { terms, crates } = catalogTerms(root);
+function readExceptions(root, crates, terms, matches) {
   const policy = JSON.parse(readFileSync(join(root, policyPath), 'utf8'));
   if (!Array.isArray(policy)) throw new Error('Identifier exceptions must be an array');
-  const exceptions = new Map();
+  const lines = new Map();
+  const filenames = new Map();
+  const symbols = new Map();
+  const symbolNames = new Set();
+  const exactPath = (path) =>
+    typeof path === 'string' &&
+    !/[\\:*?"<>|\0\r\n]/.test(path) &&
+    path.split('/').every((part) => part && part !== '.' && part !== '..') &&
+    scoped(path, crates);
+  const putUnique = (map, key, value, path) => {
+    if (map.has(key)) throw new Error(`Duplicate identifier exception: ${path}`);
+    map.set(key, value);
+  };
   for (const rule of policy) {
+    if (!rule || typeof rule.reason !== 'string' || !rule.reason.trim())
+      throw new Error('Each identifier exception needs a reason');
+    if ('filename' in rule) {
+      const { filename } = rule;
+      if (Object.keys(rule).length !== 2 || !exactPath(filename) || !matches(filename).length)
+        throw new Error(
+          'Each filename exception needs an exact scoped filename with a catalog term',
+        );
+      putUnique(filenames, filename, { seen: false }, filename);
+      continue;
+    }
+    if ('symbol' in rule) {
+      const { symbol, paths } = rule;
+      if (
+        Object.keys(rule).length !== 3 ||
+        typeof symbol !== 'string' ||
+        !/^[\p{L}_][\p{L}\p{N}_-]*(?:::[\p{L}_][\p{L}\p{N}_]*)*$/u.test(symbol) ||
+        !matches(symbol).length ||
+        terms.includes(normalize(symbol)) ||
+        !Array.isArray(paths) ||
+        !paths.length ||
+        !paths.every(exactPath)
+      )
+        throw new Error('Each symbol exception needs an exact feature symbol and scoped paths');
+      const terminal = symbol.split('::').at(-1);
+      const module = terms.includes(normalize(terminal));
+      if (module && terminal !== terminal.toLowerCase())
+        throw new Error('A product identity is not a feature symbol');
+      if (symbolNames.has(symbol)) throw new Error(`Duplicate identifier symbol: ${symbol}`);
+      symbolNames.add(symbol);
+      for (const path of paths) {
+        if (!symbols.has(path)) symbols.set(path, new Map());
+        putUnique(symbols.get(path), symbol, { module, seen: false }, path);
+      }
+      continue;
+    }
     if (
-      !rule ||
-      typeof rule.path !== 'string' ||
-      !scoped(rule.path, crates) ||
+      !exactPath(rule.path) ||
       typeof rule.text !== 'string' ||
       !rule.text.trim() ||
       /[\r\n]/.test(rule.text) ||
-      typeof rule.reason !== 'string' ||
-      !rule.reason.trim() ||
       !Number.isInteger(rule.count) ||
       rule.count < 1
     )
@@ -172,9 +215,36 @@ export function checkProductIdentifiers(root) {
         'Each identifier exception needs a scoped path, exact line, positive count and reason',
       );
     const key = JSON.stringify([rule.path, rule.text.trim()]);
-    if (exceptions.has(key)) throw new Error(`Duplicate identifier exception: ${rule.path}`);
-    exceptions.set(key, { ...rule, seen: 0 });
+    putUnique(lines, key, { ...rule, seen: 0 }, rule.path);
   }
+  return { lines, filenames, symbols, count: policy.length };
+}
+
+function symbolMask(rules) {
+  if (!rules) return (text) => text;
+  const alternatives = [...rules.keys()]
+    .sort((a, b) => b.length - a.length)
+    // A bare catalog word can only be part of a qualified Rust module reference.
+    .map((symbol) => (rules.get(symbol).module ? `${symbol}(?=::)` : symbol));
+  const identifierChar = '[\\p{L}\\p{M}\\p{N}_$-]';
+  const pattern = new RegExp(
+    `(?<!${identifierChar})(?:${alternatives.join('|')})(?!${identifierChar})`,
+    'gu',
+  );
+  return (text) =>
+    text.replace(pattern, (symbol) => {
+      rules.get(symbol).seen = true;
+      return ' ';
+    });
+}
+
+export function checkProductIdentifiers(root) {
+  const { terms, crates } = catalogTerms(root);
+  const matches = (text) => {
+    const normalized = ` ${normalize(text)} `;
+    return terms.filter((term) => normalized.includes(` ${term} `));
+  };
+  const { lines, filenames, symbols, count } = readExceptions(root, crates, terms, matches);
   const paths = new Set(
     execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
       cwd: root,
@@ -185,10 +255,6 @@ export function checkProductIdentifiers(root) {
       .filter((path) => path && scoped(path, crates)),
   );
   const violations = [];
-  const matches = (text) => {
-    const normalized = ` ${normalize(text)} `;
-    return terms.filter((term) => normalized.includes(` ${term} `));
-  };
   let checked = 0;
   for (const path of [...paths].sort()) {
     const absolute = join(root, path);
@@ -196,26 +262,38 @@ export function checkProductIdentifiers(root) {
     if (!lstatSync(absolute).isFile())
       throw new Error(`Scoped source must be a regular file: ${path}`);
     const pathTerms = matches(path);
-    if (pathTerms.length) violations.push(`${path}: filename contains ${pathTerms.join(', ')}`);
+    const filename = filenames.get(path);
+    if (filename) filename.seen = true;
+    else if (pathTerms.length)
+      violations.push(`${path}: filename contains ${pathTerms.join(', ')}`);
     const data = readFileSync(absolute);
     if (data.includes(0)) continue;
     checked++;
     const source = path.endsWith('.rs') ? withoutRustTests(data.toString()) : data.toString();
+    const maskSymbols = symbolMask(symbols.get(path));
     for (const [index, text] of source.split('\n').entries()) {
-      const hits = matches(text);
+      const hits = matches(maskSymbols(text));
       if (!hits.length) continue;
-      const rule = exceptions.get(JSON.stringify([path, text.trim()]));
+      const rule = lines.get(JSON.stringify([path, text.trim()]));
       if (rule) rule.seen++;
       else violations.push(`${path}:${index + 1}: ${hits.join(', ')}: ${text.trim()}`);
     }
   }
-  for (const rule of exceptions.values()) {
+  for (const rule of lines.values()) {
     if (rule.seen !== rule.count)
       violations.push(
         `${rule.path}: exception expected ${rule.count} occurrence(s), found ${rule.seen}: ${rule.text.trim()}`,
       );
   }
-  return { violations, checked, terms: terms.length, exceptions: exceptions.size };
+  for (const [filename, rule] of filenames) {
+    if (!rule.seen) violations.push(`${filename}: unused filename exception`);
+  }
+  for (const [path, rules] of symbols) {
+    for (const [symbol, rule] of rules) {
+      if (!rule.seen) violations.push(`${path}: unused symbol ${symbol}`);
+    }
+  }
+  return { violations, checked, terms: terms.length, exceptions: count };
 }
 
 export function main(root = repo) {
@@ -225,7 +303,7 @@ export function main(root = repo) {
     process.exitCode = 1;
   } else
     console.log(
-      `Product identifier guard OK: ${result.checked} files, ${result.terms} catalog terms, ${result.exceptions} exact exceptions.`,
+      `Product identifier guard OK: ${result.checked} files, ${result.terms} catalog terms, ${result.exceptions} reviewed exceptions.`,
     );
 }
 if (import.meta.main) {

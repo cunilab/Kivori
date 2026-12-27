@@ -1,4 +1,4 @@
-// What Buoy shows, worked out from the snapshot. No React here: the rules are tested on their own.
+// Derives the display data from a snapshot independently of React.
 
 import { format, strings } from '@/lib/i18n/strings';
 import type {
@@ -11,7 +11,7 @@ import type {
 
 const t = strings.ai;
 
-/** The part of the snapshot Buoy draws from. */
+/** The part of the snapshot used by the usage display. */
 export type BuoySnapshot = Pick<AiSnapshotDto, 'accounts' | 'sessions'>;
 
 /**

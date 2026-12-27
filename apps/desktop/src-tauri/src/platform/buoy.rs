@@ -1,4 +1,4 @@
-//! OS observations and requests used by Buoy's extra displays.
+//! OS observations and requests used by the extra displays.
 
 use kivori_protocol::buoy::LocalTime;
 

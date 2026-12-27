@@ -1,4 +1,4 @@
-// Buoy's round 240 x 240 screen. The colours are the screen's own, not the app theme: it is a
+// The round 240 x 240 screen uses the device palette. It is a
 // picture of a device. Each screen lists its texts once; they are both drawn and spoken.
 
 import { useId } from 'react';

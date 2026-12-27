@@ -163,7 +163,7 @@ function Alerts({
   );
 }
 
-/** "Buoy shows that account's level and a sample alert." */
+/** Shows the selected account's level and a sample alert. */
 function TestResult({ account, now }: { account: AiAccountDto; now: number }): ReactElement {
   const snapshot = {
     accounts: [account],

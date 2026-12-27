@@ -313,7 +313,7 @@ impl Session {
                     .contains(Capabilities::MASCOT_INTERACTION))
     }
 
-    /// A confirmed session that can exchange Buoy data, including action results.
+    /// A confirmed session that can exchange usage, agents and action results.
     #[must_use]
     pub fn supports_buoy(&self) -> bool {
         self.identity()
@@ -329,7 +329,7 @@ impl Session {
                 .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
     }
 
-    /// A confirmed Buoy session with the 0.7 display extension.
+    /// A confirmed session with the 0.7 display extension.
     #[must_use]
     pub fn supports_buoy_displays(&self) -> bool {
         self.supports_buoy()
@@ -338,7 +338,7 @@ impl Session {
                 .contains(Capabilities::BUOY_DISPLAYS_V1)
     }
 
-    /// Sends a desktop-to-Buoy message for the confirmed session. Periodic data uses the same
+    /// Sends usage display data for the confirmed session. Periodic data uses the same
     /// silent send path as heartbeat and desk status.
     pub fn send_buoy<L: SerialLink>(
         &mut self,

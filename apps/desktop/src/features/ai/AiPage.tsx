@@ -180,7 +180,7 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
   );
 }
 
-/** AI accounts: whose usage and alerts Kivori follows, and what Buoy will show for them. */
+/** AI accounts and a preview of the usage and alerts Kivori follows. */
 export function AiPage(): ReactElement {
   const snapshot = useAiSnapshot();
   const now = useNow();

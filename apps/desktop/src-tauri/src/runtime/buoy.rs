@@ -1,4 +1,4 @@
-//! Desktop side of a live Buoy session. Platform queries and action confirmations are bounded.
+//! Desktop side of the usage display link. Platform queries and action confirmations are bounded.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};

@@ -1,4 +1,4 @@
-//! AI accounts for Buoy (ADR-0020): usage read through the official Claude Code and Codex programs,
+//! AI accounts (ADR-0020): usage read through the official Claude Code and Codex programs,
 //! agent events received from their hooks, and nothing that can act on an agent.
 //!
 //! Kivori never reads a credential file and never keeps a prompt or a reply.
