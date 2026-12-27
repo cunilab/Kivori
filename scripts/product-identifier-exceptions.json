@@ -1065,5 +1065,11 @@
     "text": "export KIVORI_PRODUCT=pip KIVORI_BOARD=rp2040-zero",
     "count": 2,
     "reason": "Pins the firmware and board that own the audited budget and virtual board facts."
+  },
+  {
+    "path": "apps/desktop/src-tauri/examples/virtual_device.rs",
+    "text": ".product(\"pip\")",
+    "count": 1,
+    "reason": "The smoke fixture launches the Pip simulator. Match its product before checking the shared board."
   }
 ]
