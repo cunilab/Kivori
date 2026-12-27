@@ -299,7 +299,9 @@ fn number(limit: Limit) -> String<15> {
 }
 
 fn notice(account: &Account, limit: Limit) -> &'static str {
-    if matches!(limit, Limit::Passed) {
+    if limit == Limit::Passed
+        || (limit.left().is_none() && [account.week, account.five_hours].contains(&Limit::Passed))
+    {
         "Reading expired"
     } else if matches!(account.week, Limit::Stale { .. })
         || matches!(account.five_hours, Limit::Stale { .. })
@@ -661,6 +663,24 @@ fn forecast(c: &mut Canvas<'_>, picture: &Picture) {
     } else {
         Forecast::Unavailable
     };
+    if valid && account.headline.left() == Some(0) {
+        eyes(c, 66, true, WHITE);
+        label(c, "Limit used", 150, 26, AMBER);
+        if let Some(minute) = detail.reset_minute {
+            let reset = time_context(minute, detail.reset_weekday, picture.extras.twelve_hour);
+            let mut caption = String::<32>::new();
+            let _ = write!(caption, "Resets {reset}");
+            label(c, &caption, 184, 15, DIM);
+        }
+        label(
+            c,
+            &fit_name(account.name.text(), Style::new(18, DIM), 160),
+            111,
+            18,
+            DIM,
+        );
+        return;
+    }
     match result {
         Forecast::MayRunOut(minute) => {
             eyes(c, 66, true, WHITE);
@@ -755,12 +775,11 @@ fn extra_clock(c: &mut Canvas<'_>, picture: &Picture) {
                 label(c, "Last reading", 177, 16, AMBER);
             } else {
                 let mut text = String::<28>::new();
-                let _ = write!(
-                    text,
-                    "{} {}",
-                    active_account(picture).name.text(),
-                    number(limit)
-                );
+                let readout = number(limit);
+                let style = Style::new(16, DIM);
+                let budget = 184 - crate::font::width(&readout, style.size, style.bold) / U;
+                let name = fit_name(active_account(picture).name.text(), style, budget);
+                let _ = write!(text, "{name} {readout}");
                 label(c, &text, 177, 16, DIM);
             }
         }

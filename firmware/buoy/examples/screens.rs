@@ -558,6 +558,15 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
             },
         ));
     }
+    let mut exhausted = Picture {
+        screen: Screen::Forecast,
+        ..main
+    };
+    exhausted.usage.accounts[exhausted.account].headline = Limit::Fresh {
+        left: 0,
+        valid_ms: 500,
+    };
+    shots.push(("estimate-limit-used", exhausted));
     shots
 }
 

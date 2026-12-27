@@ -78,7 +78,9 @@ fn part_two_frames_fit_and_follow_the_existing_tags() {
             usage_seq: u16::MAX,
             accounts: [UsageDetail {
                 reset_minute: Some(1439),
+                reset_weekday: Some(7),
                 forecast: Forecast::MayRunOut(1439),
+                forecast_weekday: Some(7),
                 ..UsageDetail::default()
             }; 12],
         }),
