@@ -250,6 +250,7 @@ impl Current {
 #[derive(Clone, Copy)]
 struct KnownWindow {
     resets_at: Option<u64>,
+    used: bool,
     low: bool,
 }
 
@@ -421,14 +422,20 @@ impl Host {
             let key = (reading.id.clone(), kind);
             let next = KnownWindow {
                 resets_at: window.resets_at,
+                used: window.used_percent > 0.0,
                 low: left(window).is_some_and(|left| left <= 20),
             };
             let old = self.windows.insert(key, next);
-            let rolled = old.and_then(|old| old.resets_at).is_some_and(|at| {
-                at <= now.wall
-                    && next.resets_at.is_some_and(|next| next > at)
-                    && !same_reset(Some(at), next.resets_at)
-            });
+            // A provider may move the end of an unused window with every reading, so after a
+            // long sleep that end has passed without there having been anything to reset.
+            let rolled = old
+                .filter(|old| old.used)
+                .and_then(|old| old.resets_at)
+                .is_some_and(|at| {
+                    at <= now.wall
+                        && next.resets_at.is_some_and(|next| next > at)
+                        && !same_reset(Some(at), next.resets_at)
+                });
             if rolled {
                 reset.push((kind, next.resets_at));
             }
@@ -807,6 +814,33 @@ mod tests {
         snap.accounts[0].usage.windows[0].resets_at = Some(reset * 2);
         let messages = host.refresh(1, &snap, at(2000), None);
         assert!(notice(&messages, AlertKind::Cleared).is_some());
+    }
+
+    #[test]
+    fn after_a_night_asleep_only_a_window_that_was_used_announces_its_reset() {
+        const HOUR: u64 = 3_600_000;
+        for (used_in_the_evening, announced) in [(0.0, false), (30.0, true)] {
+            let mut host = Host::default();
+            let mut snap = Snapshot {
+                accounts: vec![account()],
+                ..Snapshot::default()
+            };
+            let mut read = |wall: u64, used: f64, resets_at: u64| {
+                snap.accounts[0].usage.read_at = Some(wall);
+                snap.accounts[0].usage.windows =
+                    vec![window(WindowKind::FiveHour, used, resets_at)];
+                let messages = host.refresh(1, &snap, at(wall), None);
+                notice(&messages, AlertKind::LimitReset).is_some()
+            };
+            // Codex ends an unused window five hours after each reading; use fixes the end.
+            read(HOUR, 0.0, 6 * HOUR);
+            read(2 * HOUR, used_in_the_evening, 7 * HOUR);
+            assert_eq!(
+                read(12 * HOUR, 0.0, 17 * HOUR),
+                announced,
+                "{used_in_the_evening}% used"
+            );
+        }
     }
 
     #[test]
