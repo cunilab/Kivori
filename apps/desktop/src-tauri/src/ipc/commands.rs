@@ -360,7 +360,7 @@ fn commit_config(
 pub fn get_buoy_settings(
     app: State<'_, AppState>,
 ) -> kivori_protocol::buoy::displays::DisplaySettings {
-    app.config.lock().expect("config lock").file().buoy
+    app.config.lock().expect("config lock").usage_display()
 }
 
 /// Validates and saves the complete display preferences, then applies them to the device.
@@ -374,8 +374,7 @@ pub fn set_buoy_settings(
     settings: kivori_protocol::buoy::displays::DisplaySettings,
 ) -> Result<kivori_protocol::buoy::displays::DisplaySettings, String> {
     commit_config(&handle, &app, ActivityEventKind::ConfigSaved, |store| {
-        let next = store.edited(|file| file.buoy = settings);
-        store.save(next)
+        store.save_usage_display(settings)
     })?;
     Ok(settings)
 }

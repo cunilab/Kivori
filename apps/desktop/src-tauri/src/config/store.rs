@@ -1,4 +1,5 @@
-//! Loading, recovering and atomically saving `config.json`.
+//! Loading, recovering and atomically saving `config.json` and, beside it, the usage display's
+//! `usage-display.json`. Both are kept with the same care; [`ConfigStore`] is the only writer.
 
 use std::fs;
 use std::io::{self, Write};
@@ -7,13 +8,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kivori_model::picker::PICKER_PINNED_MAX;
+use kivori_protocol::buoy::displays::DisplaySettings as UsageDisplaySettings;
 use serde_json::Value;
 
-use super::migrate::{migrate, LoadError};
+use super::migrate::{migrate, take_test_build_section, LoadError, TEST_BUILD_VERSION};
 use super::profiles;
 use super::resolve::{canonical_macro, full_override, resolve};
 use super::schema::{ConfigFile, MacroSpec, ProfileRef};
-use super::ResolvedConfig;
+use super::{usage_display, ResolvedConfig};
 use crate::desk::profile::builtins;
 
 const FILE: &str = "config.json";
@@ -28,6 +30,41 @@ const MAX_BYTES: u64 = 256 * 1024;
 const KEEP_BACKUPS: usize = 5;
 const RENAME_ATTEMPTS: u32 = 3;
 const RENAME_RETRY: Duration = Duration::from_millis(50);
+
+/// One file the store keeps, and the names that go with it.
+#[derive(Debug, Clone, Copy)]
+struct Document {
+    file: &'static str,
+    tmp: &'static str,
+    /// Backups are `<stem>.<why>.<extension>`.
+    stem: &'static str,
+    before_reset: &'static str,
+}
+
+const CONFIG: Document = Document {
+    file: FILE,
+    tmp: TMP,
+    stem: "config",
+    before_reset: BEFORE_RESET,
+};
+
+const USAGE_DISPLAY: Document = Document {
+    file: "usage-display.json",
+    tmp: "usage-display.json.tmp",
+    stem: "usage-display",
+    before_reset: "usage-display.before-reset.json",
+};
+
+/// The usage display's preferences and the state of their file.
+#[derive(Debug, Default)]
+struct UsageDisplay {
+    settings: UsageDisplaySettings,
+    pending_backup: Option<Backup>,
+    /// The preferences exist only inside a test build's `config.json`.
+    unsaved: bool,
+    /// Their file was set aside at start.
+    recovered: bool,
+}
 
 /// Something the user should be told about the file that was loaded. Never carries a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +122,7 @@ pub struct ConfigStore {
     revision: u64,
     notice: Option<ConfigNotice>,
     pending_backup: Option<Backup>,
+    usage_display: UsageDisplay,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -103,21 +141,23 @@ impl Backup {
         }
     }
 
-    fn preserve(self, dir: &Path) -> io::Result<()> {
-        self.preserve_with(dir, |from, to| fs::rename(from, to), copy_backup)
+    fn preserve(self, document: Document, dir: &Path) -> io::Result<()> {
+        self.preserve_with(document, dir, |from, to| fs::rename(from, to), copy_backup)
     }
 
     fn preserve_with(
         self,
+        document: Document,
         dir: &Path,
         rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
         copy: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> io::Result<()> {
-        let source = dir.join(FILE);
+        let Document { file, stem, .. } = document;
+        let source = dir.join(file);
         if let Self::Migration(from) = self {
             return copy(
                 &source,
-                &backup_path(dir, &format!("config.v{from}"), "bak"),
+                &backup_path(dir, &format!("{stem}.v{from}"), "bak"),
             );
         }
         let tag = match self {
@@ -128,12 +168,12 @@ impl Backup {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let target = backup_path(dir, &format!("config.{tag}-{secs}"), "json");
+        let target = backup_path(dir, &format!("{stem}.{tag}-{secs}"), "json");
         if rename(&source, &target).is_err() {
             copy(&source, &target)?;
             let _ = fs::remove_file(&source);
         }
-        prune(dir, &target);
+        prune(stem, dir, &target);
         Ok(())
     }
 }
@@ -155,30 +195,44 @@ impl ConfigStore {
     fn open_with(
         dir: &Path,
         migrate: impl FnOnce(Value) -> Result<(ConfigFile, Option<u32>), LoadError>,
-        preserve: impl FnOnce(Backup, &Path) -> io::Result<()>,
+        preserve: impl Fn(Backup, Document, &Path) -> io::Result<()>,
     ) -> Self {
         let _ = fs::remove_file(dir.join(TMP));
+        let _ = fs::remove_file(dir.join(USAGE_DISPLAY.tmp));
         let mut store = Self {
             dir: Some(dir.to_path_buf()),
-            file: ConfigFile::default(),
-            resolved: Arc::default(),
-            revision: 0,
-            notice: None,
-            pending_backup: None,
+            ..Self::detached()
         };
+        let has_own_file = store.load_usage_display(dir, &preserve);
+        // The preferences a test build's file still holds.
+        let mut moved = None;
         let path = dir.join(FILE);
         // A valid file written before the `onboarding` field existed belongs to someone who has
         // already been using Kivori: they are not sent through first-run setup. (A file that is
         // recovered as corrupt, or from a newer build, falls back to defaults and shows it once.)
         let mut predates_onboarding = false;
         let loaded = match read(&path) {
-            Read::Missing => return store,
+            Read::Missing => {
+                store.apply_usage_display();
+                return store;
+            }
             Read::Unreadable => Err(LoadError::Corrupt),
             Read::Bytes(bytes) => serde_json::from_slice::<Value>(&bytes)
                 .map_err(|_| LoadError::Corrupt)
-                .and_then(|raw| {
+                .and_then(|mut raw| {
                     predates_onboarding = raw.get("onboarding").is_none();
-                    migrate(raw)
+                    let section = take_test_build_section(&mut raw);
+                    match (migrate(raw), section) {
+                        (Ok((file, _)), Some(section)) => {
+                            moved = Some(section);
+                            Ok((file, Some(TEST_BUILD_VERSION)))
+                        }
+                        // More than the one section is unknown: a newer file after all.
+                        (Err(LoadError::Corrupt), Some(_)) => {
+                            Err(LoadError::Newer(TEST_BUILD_VERSION))
+                        }
+                        (migrated, _) => migrated,
+                    }
                 }),
         }
         // A file whose overrides do not resolve is as unusable as one that does not parse.
@@ -196,24 +250,66 @@ impl ConfigStore {
                 store.resolved = Arc::new(resolved);
             }
             Ok((file, resolved, Some(from))) => {
+                // Preferences already in their own file are newer than a test build's copy.
+                if let Some(section) = moved.filter(|_| !has_own_file) {
+                    store.usage_display.settings = usage_display::recover(&section);
+                    store.usage_display.unsaved = true;
+                }
                 store.pending_backup = Some(Backup::Migration(from));
-                if store.preserve_pending(preserve).is_ok() {
+                // The preferences reach their own file first, so no write can lose them.
+                if store.preserve_pending(&preserve).is_ok() && store.finish_move().is_ok() {
                     // A failed write-back leaves the original and its backup for the next open.
-                    let _ = serialize(&file).and_then(|bytes| write_atomic(dir, &bytes));
+                    let _ = serialize(&file).and_then(|bytes| write_atomic(dir, CONFIG, &bytes));
                 }
                 store.file = file;
                 store.resolved = Arc::new(resolved);
             }
             Err(LoadError::Newer(version)) => {
                 store.pending_backup = Some(Backup::Newer(version));
-                let _ = store.preserve_pending(preserve);
+                let _ = store.preserve_pending(&preserve);
             }
             Err(LoadError::Corrupt) => {
                 store.pending_backup = Some(Backup::Corrupt);
-                let _ = store.preserve_pending(preserve);
+                let _ = store.preserve_pending(&preserve);
             }
         }
+        store.apply_usage_display();
         store
+    }
+
+    /// Reads the preferences' own file. Whether it gave them.
+    fn load_usage_display(
+        &mut self,
+        dir: &Path,
+        preserve: &impl Fn(Backup, Document, &Path) -> io::Result<()>,
+    ) -> bool {
+        let parsed = match read(&dir.join(USAGE_DISPLAY.file)) {
+            Read::Missing => return false,
+            Read::Unreadable => Err(LoadError::Corrupt),
+            Read::Bytes(bytes) => usage_display::parse(&bytes),
+        };
+        match parsed {
+            Ok(settings) => {
+                self.usage_display.settings = settings;
+                true
+            }
+            Err(error) => {
+                self.usage_display.pending_backup = Some(match error {
+                    LoadError::Newer(version) => Backup::Newer(version),
+                    LoadError::Corrupt => Backup::Corrupt,
+                });
+                self.usage_display.recovered = true;
+                let _ = self.preserve_usage_display(preserve);
+                false
+            }
+        }
+    }
+
+    /// Puts the preferences in use into the resolved config.
+    fn apply_usage_display(&mut self) {
+        let mut resolved = (*self.resolved).clone();
+        resolved.usage_display = self.usage_display.settings;
+        self.resolved = Arc::new(resolved);
     }
 
     /// A store with no backing file: defaults, and every save is refused.
@@ -226,12 +322,26 @@ impl ConfigStore {
             revision: 0,
             notice: None,
             pending_backup: None,
+            usage_display: UsageDisplay::default(),
         }
     }
 
     #[must_use]
     pub const fn file(&self) -> &ConfigFile {
         &self.file
+    }
+
+    /// The usage display's preferences.
+    #[must_use]
+    pub const fn usage_display(&self) -> UsageDisplaySettings {
+        self.usage_display.settings
+    }
+
+    /// Their file was set aside at start. [`Self::notice`] does not say so: the pages that show it
+    /// speak of the controls and profiles, which were not touched.
+    #[must_use]
+    pub const fn usage_display_recovered(&self) -> bool {
+        self.usage_display.recovered
     }
 
     #[must_use]
@@ -263,14 +373,54 @@ impl ConfigStore {
     /// [`ConfigError`]; on any error the stored config is unchanged.
     pub fn save(&mut self, next: ConfigFile) -> Result<(), ConfigError> {
         next.validate().map_err(ConfigError::Invalid)?;
-        let resolved = resolve(builtins(), &next)?;
+        let mut resolved = resolve(builtins(), &next)?;
+        resolved.usage_display = self.usage_display.settings;
         let bytes = serialize(&next)?;
         self.preserve_pending(Backup::preserve)?;
+        self.finish_move()?;
         let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
-        write_atomic(dir, &bytes)?;
+        write_atomic(dir, CONFIG, &bytes)?;
         self.file = next;
         self.resolved = Arc::new(resolved);
         self.revision += 1;
+        Ok(())
+    }
+
+    /// Validates the usage display's preferences, writes them atomically, and only then makes them
+    /// current.
+    ///
+    /// # Errors
+    /// [`ConfigError`]; on any error the stored preferences are unchanged.
+    pub fn save_usage_display(
+        &mut self,
+        settings: UsageDisplaySettings,
+    ) -> Result<(), ConfigError> {
+        if !settings.valid() {
+            return Err(ConfigError::Invalid("invalid usage display settings"));
+        }
+        self.write_usage_display(settings)?;
+        self.usage_display.settings = settings;
+        self.apply_usage_display();
+        self.revision += 1;
+        Ok(())
+    }
+
+    /// The one way the preferences reach disk.
+    fn write_usage_display(&mut self, settings: UsageDisplaySettings) -> Result<(), ConfigError> {
+        let bytes = usage_display::serialize(settings).ok_or(ConfigError::Io)?;
+        self.preserve_usage_display(&Backup::preserve)?;
+        let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
+        write_atomic(dir, USAGE_DISPLAY, &bytes)?;
+        self.usage_display.unsaved = false;
+        Ok(())
+    }
+
+    /// Writes preferences that are still only in a test build's `config.json`, before anything
+    /// replaces that file.
+    fn finish_move(&mut self) -> Result<(), ConfigError> {
+        if self.usage_display.unsaved {
+            self.write_usage_display(self.usage_display.settings)?;
+        }
         Ok(())
     }
 
@@ -399,7 +549,8 @@ impl ConfigStore {
         self.save(next)
     }
 
-    /// Restores every setting to its default, keeping the previous file as `config.before-reset.json`.
+    /// Restores every setting to its default, keeping the previous files as
+    /// `config.before-reset.json` and `usage-display.before-reset.json`.
     ///
     /// # Errors
     /// [`ConfigError`]; on any error the stored config is unchanged.
@@ -411,12 +562,22 @@ impl ConfigStore {
         };
         let bytes = serialize(&defaults)?;
         self.preserve_pending(Backup::preserve)?;
-        let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
-        let path = dir.join(FILE);
-        if path.exists() {
-            fs::copy(&path, dir.join(BEFORE_RESET)).map_err(|_| ConfigError::Io)?;
+        self.preserve_usage_display(&Backup::preserve)?;
+        let dir = self.dir.clone().ok_or(ConfigError::Unavailable)?;
+        keep_before_reset(&dir, CONFIG)?;
+        let has_own_file = keep_before_reset(&dir, USAGE_DISPLAY)?;
+        let previous = self.usage_display.settings;
+        if has_own_file {
+            self.write_usage_display(UsageDisplaySettings::default())?;
         }
-        write_atomic(dir, &bytes)?;
+        if let Err(error) = write_atomic(&dir, CONFIG, &bytes) {
+            if has_own_file {
+                // Best effort: the caller is told that nothing changed.
+                let _ = self.write_usage_display(previous);
+            }
+            return Err(error);
+        }
+        self.usage_display = UsageDisplay::default();
         self.file = defaults;
         self.resolved = Arc::default();
         self.revision += 1;
@@ -426,13 +587,13 @@ impl ConfigStore {
 
     fn preserve_pending(
         &mut self,
-        preserve: impl FnOnce(Backup, &Path) -> io::Result<()>,
+        preserve: impl FnOnce(Backup, Document, &Path) -> io::Result<()>,
     ) -> Result<(), ConfigError> {
         let Some(backup) = self.pending_backup else {
             return Ok(());
         };
         let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
-        if preserve(backup, dir).is_err() {
+        if preserve(backup, CONFIG, dir).is_err() {
             self.notice = Some(ConfigNotice::BackupFailed);
             return Err(ConfigError::BackupFailed);
         }
@@ -440,6 +601,36 @@ impl ConfigStore {
         self.notice = Some(backup.notice());
         Ok(())
     }
+
+    /// [`Self::preserve_pending`] for the preferences' file.
+    fn preserve_usage_display(
+        &mut self,
+        preserve: &impl Fn(Backup, Document, &Path) -> io::Result<()>,
+    ) -> Result<(), ConfigError> {
+        let Some(backup) = self.usage_display.pending_backup else {
+            return Ok(());
+        };
+        let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
+        if preserve(backup, USAGE_DISPLAY, dir).is_err() {
+            self.notice = Some(ConfigNotice::BackupFailed);
+            return Err(ConfigError::BackupFailed);
+        }
+        self.usage_display.pending_backup = None;
+        if self.notice == Some(ConfigNotice::BackupFailed) && self.pending_backup.is_none() {
+            self.notice = None;
+        }
+        Ok(())
+    }
+}
+
+/// Copies a file aside before a reset replaces it. Whether there was one.
+fn keep_before_reset(dir: &Path, document: Document) -> Result<bool, ConfigError> {
+    let path = dir.join(document.file);
+    if !path.exists() {
+        return Ok(false);
+    }
+    fs::copy(&path, dir.join(document.before_reset)).map_err(|_| ConfigError::Io)?;
+    Ok(true)
 }
 
 /// Copies `config.json` from an earlier identifier's data folder into `dir` once, when `dir` has
@@ -456,7 +647,7 @@ pub fn adopt_earlier_config(dir: &Path) -> bool {
     EARLIER_IDENTIFIERS
         .iter()
         .any(|id| match read(&parent.join(id).join(FILE)) {
-            Read::Bytes(bytes) => write_atomic(dir, &bytes).is_ok(),
+            Read::Bytes(bytes) => write_atomic(dir, CONFIG, &bytes).is_ok(),
             Read::Missing | Read::Unreadable => false,
         })
 }
@@ -488,11 +679,11 @@ fn serialize(file: &ConfigFile) -> Result<Vec<u8>, ConfigError> {
     Ok(bytes)
 }
 
-/// Writes the already-validated bytes, flushes to disk, then atomically replaces `config.json`.
+/// Writes the already-validated bytes, flushes to disk, then atomically replaces the file.
 /// Rename retries accommodate short antivirus/indexer locks on Windows; there is no fallback.
-fn write_atomic(dir: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
+fn write_atomic(dir: &Path, document: Document, bytes: &[u8]) -> Result<(), ConfigError> {
     fs::create_dir_all(dir).map_err(|_| ConfigError::Io)?;
-    let tmp = dir.join(TMP);
+    let tmp = dir.join(document.tmp);
     let written = fs::File::create(&tmp).and_then(|mut f| {
         f.write_all(bytes)?;
         f.sync_all()
@@ -501,7 +692,7 @@ fn write_atomic(dir: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
         let _ = fs::remove_file(&tmp);
         return Err(ConfigError::Io);
     }
-    let target = dir.join(FILE);
+    let target = dir.join(document.file);
     for attempt in 1..=RENAME_ATTEMPTS {
         if fs::rename(&tmp, &target).is_ok() {
             return Ok(());
@@ -553,10 +744,13 @@ fn copy_backup_with(
     copied
 }
 
-/// `(unix_secs, collision counter)` of a `config.<tag>-<secs>[-<n>].json` backup name.
-fn backup_key(name: &str) -> Option<(u64, u32)> {
-    let stem = name.strip_prefix("config.")?.strip_suffix(".json")?;
-    let mut parts = stem.split('-');
+/// `(unix_secs, collision counter)` of a `<stem>.<tag>-<secs>[-<n>].json` backup name.
+fn backup_key(stem: &str, name: &str) -> Option<(u64, u32)> {
+    let rest = name
+        .strip_prefix(stem)?
+        .strip_prefix('.')?
+        .strip_suffix(".json")?;
+    let mut parts = rest.split('-');
     parts.next()?;
     let secs = parts.next()?.parse().ok()?;
     let n = parts.next().map_or(Some(0), |n| n.parse().ok())?;
@@ -565,7 +759,7 @@ fn backup_key(name: &str) -> Option<(u64, u32)> {
 
 /// Keeps the newly preserved original plus the newest remaining quarantine backups, at most
 /// [`KEEP_BACKUPS`] total. Reset and migration `.bak` copies are outside this set.
-fn prune(dir: &Path, preserved: &Path) {
+fn prune(stem: &str, dir: &Path, preserved: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -573,7 +767,7 @@ fn prune(dir: &Path, preserved: &Path) {
         .filter_map(Result::ok)
         .filter(|entry| entry.path() != preserved)
         .filter_map(|entry| {
-            let key = backup_key(entry.file_name().to_str()?)?;
+            let key = backup_key(stem, entry.file_name().to_str()?)?;
             Some((key, entry.path()))
         })
         .collect();
@@ -636,8 +830,9 @@ mod tests {
         assert!(!current.join(FILE).exists());
     }
 
-    fn fail_backup(backup: Backup, dir: &Path) -> io::Result<()> {
+    fn fail_backup(backup: Backup, document: Document, dir: &Path) -> io::Result<()> {
         backup.preserve_with(
+            document,
             dir,
             |_, _| Err(io::ErrorKind::PermissionDenied.into()),
             |_, _| Err(io::ErrorKind::PermissionDenied.into()),
@@ -829,6 +1024,7 @@ mod tests {
         fs::write(dir.path().join(FILE), original).unwrap();
         Backup::Corrupt
             .preserve_with(
+                CONFIG,
                 dir.path(),
                 |_, _| Err(io::ErrorKind::PermissionDenied.into()),
                 copy_backup,
@@ -869,7 +1065,7 @@ mod tests {
         }
         let original = b"current original";
         fs::write(dir.path().join(FILE), original).unwrap();
-        Backup::Corrupt.preserve(dir.path()).unwrap();
+        Backup::Corrupt.preserve(CONFIG, dir.path()).unwrap();
         assert_copy_exists(dir.path(), original);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), KEEP_BACKUPS);
     }
@@ -891,11 +1087,11 @@ mod tests {
     #[test]
     fn only_quarantine_names_are_backups() {
         assert_eq!(
-            backup_key("config.corrupt-1700000000.json"),
+            backup_key("config", "config.corrupt-1700000000.json"),
             Some((1_700_000_000, 0))
         );
         assert_eq!(
-            backup_key("config.v99-1700000000-2.json"),
+            backup_key("config", "config.v99-1700000000-2.json"),
             Some((1_700_000_000, 2))
         );
         for other in [
@@ -904,8 +1100,9 @@ mod tests {
             "config.v1.bak",
             "config.json.tmp",
             "config.corrupt-x.json",
+            "usage-display.corrupt-1700000000.json",
         ] {
-            assert_eq!(backup_key(other), None, "{other}");
+            assert_eq!(backup_key("config", other), None, "{other}");
         }
     }
 }

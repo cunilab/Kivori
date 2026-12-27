@@ -315,11 +315,6 @@
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "buoy_from_disk",
-    "paths": ["apps/desktop/src-tauri/src/config/schema.rs"],
-    "reason": "Display settings data, persistence or typed IPC."
-  },
-  {
     "symbol": "BUOY_HOLD_ACTIONS",
     "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
     "reason": "Display settings data, persistence or typed IPC."
@@ -557,7 +552,6 @@
     "symbol": "BuoySettings",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
-      "apps/desktop/src-tauri/src/config/schema.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
       "apps/desktop/src-tauri/src/runtime/buoy.rs",
       "crates/kivori-protocol/src/message.rs"
@@ -676,7 +670,8 @@
       "apps/desktop/src-tauri/src/ai/buoy.rs",
       "apps/desktop/src-tauri/src/ai/buoy/displays.rs",
       "apps/desktop/src-tauri/src/config/mod.rs",
-      "apps/desktop/src-tauri/src/config/schema.rs",
+      "apps/desktop/src-tauri/src/config/store.rs",
+      "apps/desktop/src-tauri/src/config/usage_display.rs",
       "apps/desktop/src-tauri/src/desk/actions.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
       "apps/desktop/src-tauri/src/ipc/commands.rs",
@@ -815,76 +810,10 @@
     "reason": "Declares an exact usage display feature module."
   },
   {
-    "path": "apps/desktop/src-tauri/src/config/mod.rs",
-    "text": "pub buoy: kivori_protocol::buoy::displays::DisplaySettings,",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/config/mod.rs",
-    "text": "buoy: Default::default(),",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/config/resolve.rs",
-    "text": "buoy: file.buoy,",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/config/schema.rs",
-    "text": "pub buoy: BuoySettings,",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/config/schema.rs",
-    "text": "buoy: BuoySettings::default(),",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/config/schema.rs",
-    "text": "if !self.buoy.valid() {",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/config/schema.rs",
-    "text": "return Err(\"invalid Buoy display settings\");",
-    "count": 1,
-    "reason": "Diagnostic for malformed display preferences."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/ipc/commands.rs",
-    "text": "app.config.lock().expect(\"config lock\").file().buoy",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/ipc/commands.rs",
-    "text": "let next = store.edited(|file| file.buoy = settings);",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
     "path": "apps/desktop/src-tauri/src/platform/mod.rs",
     "text": "pub mod buoy;",
     "count": 1,
     "reason": "Declares an exact usage display feature module."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/runtime/device_task.rs",
-    "text": "config.buoy,",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
-  },
-  {
-    "path": "apps/desktop/src-tauri/src/runtime/device_task.rs",
-    "text": "usage_display.set_settings(config.buoy);",
-    "count": 1,
-    "reason": "Preserves or accesses the saved display settings field."
   },
   {
     "path": "apps/desktop/src-tauri/src/runtime/mod.rs",
@@ -1071,5 +1000,11 @@
     "text": ".product(\"pip\")",
     "count": 1,
     "reason": "The smoke fixture launches the Pip simulator. Match its product before checking the shared board."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/migrate.rs",
+    "text": "let section = fields.remove(\"buoy\")?;",
+    "count": 1,
+    "reason": "The key an earlier test build wrote into the shared settings file; read once to move it out."
   }
 ]

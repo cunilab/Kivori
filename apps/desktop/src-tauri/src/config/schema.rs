@@ -1,19 +1,21 @@
-//! The persisted config file. Everything the user can change lives here and nowhere else.
+//! The persisted config file (version 3).
 //!
 //! The file is strict (`deny_unknown_fields`): an unknown field is treated as corruption, backed up
-//! and reported, rather than silently dropped on the next save. Version 4 adds display settings.
+//! and reported, rather than silently dropped on the next save. Version 3 adds the double-press
+//! binding so older strict readers recognize the file as newer instead of corrupt.
+//!
+//! Released apps read this file. A preference they do not know goes in a file of its own.
 
 use std::collections::BTreeMap;
 
 use kivori_model::desk::{DisplayMode, BRIGHTNESS_DEFAULT, BRIGHTNESS_STEPS};
 use kivori_model::MascotPersonality;
-use kivori_protocol::buoy::displays::{Display, DisplaySettings as BuoySettings};
 use serde::de::{self, Deserializer};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 
 /// The schema version this build reads and writes.
-pub const CONFIG_VERSION: u32 = 4;
+pub const CONFIG_VERSION: u32 = 3;
 
 /// The whole config file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,9 +42,6 @@ pub struct ConfigFile {
     /// App updates (ADR-0015): the automatic check and what the user said about an offer.
     #[serde(default)]
     pub updates: UpdateSettings,
-    /// Display preferences recover individually if a value was damaged on disk.
-    #[serde(default, deserialize_with = "buoy_from_disk")]
-    pub buoy: BuoySettings,
 }
 
 impl Default for ConfigFile {
@@ -56,71 +55,8 @@ impl Default for ConfigFile {
             buddy: BuddySettings::default(),
             onboarding: OnboardingState::default(),
             updates: UpdateSettings::default(),
-            buoy: BuoySettings::default(),
         }
     }
-}
-
-fn buoy_from_disk<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BuoySettings, D::Error> {
-    use serde::de::DeserializeOwned;
-    use serde_json::Value;
-
-    fn value<T: DeserializeOwned>(raw: &Value, field: &str, default: T) -> T {
-        raw.get(field)
-            .and_then(|value| serde_json::from_value(value.clone()).ok())
-            .unwrap_or(default)
-    }
-
-    let raw = Value::deserialize(deserializer)?;
-    let defaults = BuoySettings::DEFAULT;
-    let mut order = [None; Display::ALL.len()];
-    let mut count = 0;
-    for display in raw
-        .get("order")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| serde_json::from_value::<Display>(item.clone()).ok())
-        .chain(Display::ALL)
-    {
-        if !order.contains(&Some(display)) {
-            order[count] = Some(display);
-            count += 1;
-        }
-    }
-    let order =
-        order.map(|display| display.expect("the canonical order supplies missing displays"));
-    let mut enabled = defaults.enabled;
-    if let Some(saved) = raw.get("enabled").and_then(Value::as_array) {
-        for (enabled, item) in enabled.iter_mut().zip(saved) {
-            *enabled = item.as_bool().unwrap_or(*enabled);
-        }
-    }
-    if enabled.iter().all(|&enabled| !enabled) {
-        enabled[order[0] as usize] = true;
-    }
-    let brightness = value(&raw, "brightness", defaults.brightness);
-    let volume = value(&raw, "volume", defaults.volume);
-    Ok(BuoySettings {
-        order,
-        enabled,
-        usage_face: value(&raw, "usageFace", defaults.usage_face),
-        clock_face: value(&raw, "clockFace", defaults.clock_face),
-        hold: value(&raw, "hold", defaults.hold),
-        by_itself: value(&raw, "byItself", defaults.by_itself),
-        welcome: value(&raw, "welcome", defaults.welcome),
-        clock_format: value(&raw, "clockFormat", defaults.clock_format),
-        brightness: if (1..=BRIGHTNESS_STEPS).contains(&brightness) {
-            brightness
-        } else {
-            defaults.brightness
-        },
-        volume: if volume <= 100 {
-            volume
-        } else {
-            defaults.volume
-        },
-    })
 }
 
 /// Whether the first-run setup has been finished (or skipped), and whether the one automatic
@@ -224,9 +160,6 @@ impl ConfigFile {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.version != CONFIG_VERSION {
             return Err("unsupported config version");
-        }
-        if !self.buoy.valid() {
-            return Err("invalid Buoy display settings");
         }
         self.display.validate()
     }

@@ -33,7 +33,7 @@ fn v1_migrates_and_a_stored_hold_rotate_pair_is_read_ignored_and_dropped_on_the_
     )
     .unwrap();
     let mut store = ConfigStore::open(dir.path());
-    assert_eq!(store.file().version, kivori_desktop::config::CONFIG_VERSION);
+    assert_eq!(store.file().version, 3);
     assert!(store.file().profiles[&ProfileId::General].press.is_some());
     assert_eq!(store.file().macros[0].id, "macro-1");
     assert!(store.file().custom_profiles[0].bindings.press.is_some());
@@ -251,21 +251,14 @@ fn the_file_uses_the_documented_shape() {
     assert_eq!(
         json,
         serde_json::json!({
-            "version": 4,
+            "version": 3,
             "profiles": {},
             "customProfiles": [],
             "macros": [],
             "display": { "defaultView": "clock", "secondaryView": "cycle", "brightness": 2 },
             "buddy": { "reactions": false, "intensity": "high" },
             "onboarding": { "completed": false, "accessibilityAsked": false },
-            "updates": { "autoCheck": true, "skippedVersion": null, "snoozed": null },
-            "buoy": {
-                "order": ["usage", "clock", "agents", "focus", "music", "load"],
-                "enabled": [true, true, true, true, true, true],
-                "usageFace": "livingSeaB", "clockFace": "digital", "hold": "quiet",
-                "byItself": true, "welcome": true, "clockFormat": "system",
-                "brightness": 5, "volume": 100
-            }
+            "updates": { "autoCheck": true, "skippedVersion": null, "snoozed": null }
         })
     );
 }
@@ -757,7 +750,7 @@ fn a_file_without_brightness_loads_at_full_and_the_setting_survives_a_reopen() {
     .unwrap();
     let mut store = ConfigStore::open(dir.path());
     assert_eq!(store.notice(), Some(ConfigNotice::Migrated));
-    assert_eq!(store.file().version, kivori_desktop::config::CONFIG_VERSION);
+    assert_eq!(store.file().version, 3);
     assert_eq!(store.file().display.brightness, 5);
     assert_eq!(names(dir.path()), ["config.json", "config.v1.bak"]);
 
@@ -813,7 +806,7 @@ mod profiles {
         let store = ConfigStore::open(dir.path());
         assert_eq!(store.notice(), Some(ConfigNotice::Migrated));
         assert!(store.file().custom_profiles.is_empty());
-        assert_eq!(store.file().version, kivori_desktop::config::CONFIG_VERSION);
+        assert_eq!(store.file().version, 3);
     }
 
     #[test]
@@ -1004,7 +997,7 @@ mod profiles {
     #[test]
     fn a_newer_file_with_custom_profiles_is_still_set_aside() {
         let dir = tempfile::tempdir().unwrap();
-        let newer = r#"{ "version": 5, "customProfiles": [{ "id": "custom-1", "name": "A" }] }"#;
+        let newer = r#"{ "version": 4, "customProfiles": [{ "id": "custom-1", "name": "A" }] }"#;
         fs::write(dir.path().join("config.json"), newer).unwrap();
         let store = ConfigStore::open(dir.path());
         assert_eq!(store.notice(), Some(ConfigNotice::RecoveredNewerVersion));
@@ -1078,31 +1071,6 @@ fn a_file_with_a_stale_led_section_still_loads() {
     )
     .unwrap();
     let store = ConfigStore::open(dir.path());
-    assert_eq!(store.notice(), Some(ConfigNotice::Migrated));
+    assert_eq!(store.notice(), None);
     assert_eq!(store.file().display.brightness, 3);
-}
-
-#[test]
-fn buoy_settings_survive_reopen_and_an_invalid_edit_keeps_the_last_good_file() {
-    use kivori_protocol::buoy::displays::{ClockFace, ClockFormat, Display, Hold, UsageFace};
-    let dir = tempfile::tempdir().unwrap();
-    let mut store = ConfigStore::open(dir.path());
-    let file = store.edited(|file| {
-        file.buoy.order.swap(0, Display::Focus as usize);
-        file.buoy.enabled[Display::Load as usize] = false;
-        file.buoy.usage_face = UsageFace::WillItLast;
-        file.buoy.clock_face = ClockFace::Hands;
-        file.buoy.hold = Hold::Lock;
-        file.buoy.by_itself = false;
-        file.buoy.welcome = false;
-        file.buoy.clock_format = ClockFormat::TwelveHour;
-        file.buoy.brightness = 1;
-        file.buoy.volume = 0;
-    });
-    let saved = file.buoy;
-    store.save(file).unwrap();
-    let bad = store.edited(|file| file.buoy.enabled.fill(false));
-    assert!(matches!(store.save(bad), Err(ConfigError::Invalid(_))));
-    assert_eq!(store.resolved().buoy, saved);
-    assert_eq!(ConfigStore::open(dir.path()).file().buoy, saved);
 }

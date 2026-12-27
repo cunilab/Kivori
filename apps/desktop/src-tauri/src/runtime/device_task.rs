@@ -238,7 +238,7 @@ fn device_loop(
             foreground: Arc::clone(&foreground),
             launch: platform::launch::launch,
         },
-        config.buoy,
+        config.usage_display,
     );
 
     let mut last = connection_status(
@@ -317,7 +317,7 @@ fn device_loop(
                 }
                 DeviceCommand::PinProfile(profile) => desk.pin_profile(profile.as_ref()),
                 DeviceCommand::ApplyConfig(config) => {
-                    usage_display.set_settings(config.buoy);
+                    usage_display.set_settings(config.usage_display);
                     let now = elapsed_ms(started.elapsed());
                     let (personality, self_play) =
                         (config.buddy.intensity.personality(), config.buddy.reactions);

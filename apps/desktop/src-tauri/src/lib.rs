@@ -98,6 +98,9 @@ pub fn run() {
                 }
                 None => {}
             }
+            if config_store.usage_display_recovered() {
+                activity_log.record(activity::ActivityEventKind::ConfigRecovered, None);
+            }
             let resolved = config_store.resolved();
             let desk_status = std::sync::Arc::new(std::sync::Mutex::new(
                 ipc::dto::initial_desk_status(&resolved),

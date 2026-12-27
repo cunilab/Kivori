@@ -9,6 +9,7 @@ pub mod profiles;
 pub mod resolve;
 pub mod schema;
 pub mod store;
+mod usage_display;
 
 use crate::desk::actions::Macros;
 use crate::desk::profile::{builtins, Profile};
@@ -30,7 +31,8 @@ pub struct ResolvedConfig {
     pub macros: Macros,
     pub display: DisplaySettings,
     pub buddy: BuddySettings,
-    pub buoy: kivori_protocol::buoy::displays::DisplaySettings,
+    /// From its own file ([`ConfigStore::usage_display`]).
+    pub usage_display: kivori_protocol::buoy::displays::DisplaySettings,
 }
 
 impl Default for ResolvedConfig {
@@ -41,7 +43,7 @@ impl Default for ResolvedConfig {
             macros: Macros::new(),
             display: DisplaySettings::default(),
             buddy: BuddySettings::default(),
-            buoy: Default::default(),
+            usage_display: Default::default(),
         }
     }
 }
