@@ -2025,3 +2025,43 @@ followed that run. Two earlier standalone boundary-test attempts hit existing de
 concurrent builds; all ten Node report/boundary tests passed in both full runs without changing
 those deadlines. No new CI, physical I/O, real OS action, flashing or production acceptance is
 claimed. Paid simulation services are not used.
+
+## Device-first desktop window
+
+The window was redesigned around a live figure of the device (three pages: the device, Macros and
+Settings). Rows above that name the Home, Controls, Display or Device page describe the window as it
+was then; the same functions are now on the device page and in Settings
+([capability surfaces](./desktop-capabilities.md#the-window)).
+
+Checked on Linux with the browser mock and jsdom: every panel and message, setup, keyboard use,
+drag-to-assign, undo, and products without a figure. Headless renders of the pages were looked at in
+light, dark and narrow sizes with a stand-in WebGL 1 context. **Not checked:** a real WebView2,
+WKWebView or WebKitGTK window, a real device, and a real screen reader. Open rows:
+
+- [ ] D.1 Open the window on Windows, macOS and Linux | the device draws in 3D within about a second,
+      moves smoothly, and rests (no steady GPU use) when nothing moves; reduced motion stops the lean
+- [ ] D.2 Turn off hardware acceleration or run in a VM without WebGL2 | the flat figure shows and
+      every control is still reachable
+- [ ] D.3 Drag, scroll and arrow-key the knob with a volume binding | the system volume follows and
+      the figure's screen shows the read-back; with a shortcut binding nothing is sent
+- [ ] D.4 Open Kivori from a browser, then from a player | the device stays on that app's profile
+      while the window is in front, and follows again when another app comes forward
+- [ ] D.5 Click a cap, drag a cap onto a key, Undo | the real device's label updates within a moment
+      each time
+- [ ] D.6 Firmware update from the message, then unplug during a second one | the steps follow the
+      device; the failure names what to do next
+- [ ] D.7 First run on a clean user, Windows and macOS | setup ends on the device page; Finish applies
+      launch at login, Skip setup does not
+
+### Buoy's page
+
+Checked the same way, with the sample accounts of the browser mock. **Not checked:** a real window, a
+real reading or alert on this page, and Buoy itself, which has no hardware yet. Open rows:
+
+- [ ] D.8 Open Buoy from Settings with real Claude Code and Codex sign-ins | the first search runs only
+      then, and the accounts, the alerts question and the folders left out show as they are
+- [ ] D.9 Move the mouse over Buoy on Windows, macOS and Linux | the body leans, the screen stays exactly
+      on the glass with sharp text, the water tilts and the eyes follow
+- [ ] D.10 Let an agent ask for approval with the page open, then with another page open | Buoy hops and
+      shows who waits; the Buoy tab says "Needs you"
+- [ ] D.11 Use Pip while an agent waits | Pip's profile, knob and keys are not affected

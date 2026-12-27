@@ -4,8 +4,15 @@ import { format, strings } from '@/lib/i18n/strings';
 /** Failures where the device itself likely needs the BOOT-button restore. */
 const NEEDS_RESTORE: readonly FlashFailure[] = ['noDownloadMode', 'unknown'];
 
+/** What went wrong, as a title. */
+export function failureTitle(failure: FlashFailure | null, product: string): string {
+  const { title, ...titles } = strings.desk.notice.firmwareFailed;
+  const known: Partial<Record<FlashFailure, string>> = titles;
+  return format((failure && known[failure]) || title, { product });
+}
+
 /**
- * The plain-language message for a failed attempt; an unrecognized or missing token reads as
+ * What to do about a failed attempt, under its title; an unrecognized or missing token reads as
  * unknown. A wrong-product refusal names the device and the image it was refused for.
  */
 export function failureMessage(

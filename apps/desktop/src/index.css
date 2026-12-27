@@ -1,10 +1,129 @@
 @import '@kivori/ui/globals.css';
+@import './styles/desk.css';
+@import './styles/panel.css';
+@import './styles/pages.css';
+@import './styles/buoy.css';
 
 /* Tailwind scans the shared components for utility classes. */
 @source '../../../packages/ui/src';
 
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('./assets/fonts/instrument-sans-latin-wght.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: block;
+}
+@font-face {
+  font-family: Silkscreen;
+  src: url('./assets/fonts/silkscreen-latin-400.woff2') format('woff2');
+  font-weight: 400;
+}
+@font-face {
+  font-family: Silkscreen;
+  src: url('./assets/fonts/silkscreen-latin-700.woff2') format('woff2');
+  font-weight: 700;
+}
+
+/*
+ * The desktop app's own look, over the shared Kivori tokens (the website keeps those). It takes
+ * three materials from the product: bone for the app, mint for the desk the product stands on,
+ * charcoal for whatever is chosen.
+ */
+:root {
+  --background: #f4f2ec;
+  --foreground: #1b1b1c;
+  --card: #f4f2ec;
+  --card-foreground: #1b1b1c;
+  --popover: #fffdf8;
+  --popover-foreground: #1b1b1c;
+  --primary: #1f1f20;
+  --primary-foreground: #f4f2ec;
+  --secondary: #e6e3da;
+  --secondary-foreground: #1b1b1c;
+  --muted: #e6e3da;
+  --muted-foreground: #63615b;
+  --accent: #e6e3da;
+  --accent-foreground: #1b1b1c;
+  --destructive: #b3292e;
+  --destructive-foreground: #ffffff;
+  --success: #0b7a54;
+  --warning: #8a5200;
+  --border: #dddad1;
+  --input: #908d85;
+  --ring: #1b1b1c;
+  --radius: 0.625rem;
+
+  --desk: #7df2c4;
+  --desk-ink: #0d1512;
+  --desk-mute: rgb(13 21 18 / 72%);
+  --desk-press: rgb(0 0 0 / 10%);
+  --hover: rgb(0 0 0 / 6%);
+  --cap: #fffdf8;
+  --cap-side: #cbc8be;
+  --field: #ffffff;
+  --live: #0b7a54;
+}
+
+.dark {
+  --background: #1b1b1c;
+  --foreground: #f0eee8;
+  --card: #1b1b1c;
+  --card-foreground: #f0eee8;
+  --popover: #29292a;
+  --popover-foreground: #f0eee8;
+  --primary: #f0eee8;
+  --primary-foreground: #1b1b1c;
+  --secondary: #29292a;
+  --secondary-foreground: #f0eee8;
+  --muted: #29292a;
+  --muted-foreground: #a9a69e;
+  --accent: #29292a;
+  --accent-foreground: #f0eee8;
+  --destructive: #ff8488;
+  --destructive-foreground: #1b1b1c;
+  --success: #7df2c4;
+  --warning: #f5b04a;
+  --border: #333334;
+  --input: #77756e;
+  --ring: #f0eee8;
+
+  --desk: #103327;
+  --desk-ink: #c4ffe7;
+  --desk-mute: rgb(196 255 231 / 74%);
+  --desk-press: rgb(255 255 255 / 10%);
+  --hover: rgb(255 255 255 / 8%);
+  --cap: #ebe8e0;
+  --cap-side: #9d9a91;
+  --field: #121213;
+  --live: #7df2c4;
+}
+
+@theme inline {
+  --font-sans: 'Instrument Sans', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+}
+
 @layer base {
+  html,
+  body,
   #root {
-    min-height: 100vh;
+    height: 100%;
+  }
+
+  body {
+    overflow: hidden;
+    font-size: 15px;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid currentcolor;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+    }
   }
 }

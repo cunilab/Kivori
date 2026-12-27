@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react';
-import { CircleCheck, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { FirmwareUpdate } from '@/features/device/FirmwareUpdate';
 import { UsbAccess } from '@/features/device/UsbAccess';
 import { uiConnection } from '@/hooks/use-kivori';
@@ -24,7 +23,7 @@ export function needsRecovery(connection: ConnectionStatusDto | null): boolean {
 
 /**
  * Continue requires a current usable identity, not just a transport connection. An
- * incompatible or stuck device leads to the same BOOT-button recovery the Device page has.
+ * incompatible or stuck device leads to the same BOOT-button recovery the device panel has.
  */
 export function PlugIn({
   connection,
@@ -52,45 +51,26 @@ export function PlugIn({
                 ? t.stuck
                 : t.waiting;
 
+  const tone = session === 'ready' ? undefined : warning ? 'bad' : 'wait';
   return (
     <StepFrame title={t.title} body={t.body}>
       <UsbAccess />
-      <div
-        role="status"
-        aria-live="polite"
-        data-state={ui}
-        className="flex items-center gap-3 rounded-lg bg-muted px-3 py-2.5 text-sm font-medium"
-      >
-        {session === 'ready' ? (
-          <CircleCheck className="size-4 text-success" aria-hidden="true" />
-        ) : warning ? (
-          <TriangleAlert className="size-4 text-destructive" aria-hidden="true" />
-        ) : (
-          <LoaderCircle
-            className="size-4 text-muted-foreground motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-        )}
+      <p role="status" aria-live="polite" data-state={ui} className="setup__status">
+        <span className="dot" data-tone={tone} aria-hidden="true" />
         {message}
-      </div>
-
+      </p>
       {updateAvailable && session === 'ready' ? (
-        <p className="text-sm" role="status" data-testid="onboarding-update-hint">
+        <p className="small field" role="status" data-testid="onboarding-update-hint">
           {t.updateHint}
         </p>
       ) : null}
-
       <FirmwareUpdate connected={session === 'ready'} incompatible={recovery} recoveryOnly />
-
       {ui !== 'connected' ? (
-        <div className="space-y-2">
-          <h2 className="text-sm font-semibold">{t.tipsHeading}</h2>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-            {t.tips.map((tip) => (
-              <li key={tip}>{tip}</li>
-            ))}
-          </ul>
-        </div>
+        <ul className="tips field" aria-label={t.tipsHeading}>
+          {t.tips.map((tip) => (
+            <li key={tip}>{tip}</li>
+          ))}
+        </ul>
       ) : null}
     </StepFrame>
   );

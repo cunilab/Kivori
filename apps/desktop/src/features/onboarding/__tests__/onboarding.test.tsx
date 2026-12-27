@@ -8,18 +8,19 @@ import {
   uiConnection,
   useConfig,
   useConnectionStatus,
+  useDeskStatus,
   useUpdateAvailable,
 } from '@/hooks/use-kivori';
 import {
   mockGetStartupSettings,
   mockGrantAccessibility,
   mockResetOnboarding,
-  mockSimulateInput,
 } from '@/lib/ipc/mock';
 import type { ConnectionStatusDto } from '@/lib/ipc/types';
 import * as ipc from '@/lib/ipc';
 import { strings } from '@/lib/i18n/strings';
 import { App } from '../../../App';
+import { useProduct } from '../../desk/use-product';
 import { Onboarding } from '../Onboarding';
 import { needsRecovery } from '../steps/PlugIn';
 
@@ -33,6 +34,8 @@ function Harness({ onComplete }: { onComplete: () => Promise<void> }): ReactElem
       <Onboarding
         connection={connection}
         config={config}
+        desk={useDeskStatus()}
+        product={useProduct(connection)}
         updateAvailable={updateAvailable}
         onComplete={onComplete}
       />
@@ -57,43 +60,55 @@ beforeEach(() => {
 });
 afterEach(() => history.replaceState({}, '', '/'));
 
+const PLUG = 'Plug in your Kivori';
+const USE = 'What will you use it for?';
+const YOURS = 'Make it yours';
+const TRY = 'Now try it';
+const LEAVE = 'Go on without it';
+
+/** Walks to the last step without a device. */
+async function toTheEnd(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await heading(PLUG);
+  await next(user, LEAVE);
+  await heading(USE);
+  await next(user);
+  await heading(YOURS);
+  await next(user);
+}
+
 describe('onboarding steps follow real status', () => {
-  it('stays on Plug in until Kivori is connected, unless the step is skipped', async () => {
+  it('stays on Plug in until Kivori is connected, unless the step is left behind', async () => {
     scenario('disconnected');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await heading('Welcome to Kivori');
-    await next(user, 'Get started');
-    await heading('Plug in your Kivori');
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    expect(screen.getByText(/USB-C data cable/)).toBeInTheDocument();
-
-    await next(user, 'Skip this step');
-    await heading('Try your Kivori');
+    await heading(PLUG);
+    expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Some cables only charge/)).toBeInTheDocument();
+    await next(user, LEAVE);
+    await heading(USE);
+    await next(user, 'Back');
+    await heading(PLUG);
   });
 
   it('continues from Plug in once connected, and shows the update hint when advised', async () => {
     scenario('update');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await heading('Plug in your Kivori');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await next(user, 'Back');
     expect(await screen.findByTestId('onboarding-update-hint')).toBeInTheDocument();
-    await next(user);
-    await heading('Try your Kivori');
+    expect(screen.queryByText(/Some cables only charge/)).not.toBeInTheDocument();
   });
 
   it('leads an incompatible device to the BOOT-button recovery', async () => {
     scenario('incompatible');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
     await user.click(await screen.findByRole('button', { name: 'Restore with the BOOT button' }));
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('Restore your Kivori');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
   });
 
   it('treats an incompatible device, or many failed reconnects, as needing recovery', () => {
@@ -119,69 +134,40 @@ describe('onboarding steps follow real status', () => {
     expect(needsRecovery({ ...base, connection: 'connected', retryCount: 9 })).toBe(false);
   });
 
-  it('guides supported controls without claiming host changes verify device input', async () => {
+  it('ends on what to try with a connected device', async () => {
     scenario('connected');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
-    await next(user);
-    await heading('Try your Kivori');
-    const steps = screen.getByRole('list', { name: 'Try your Kivori' });
-    expect(steps.querySelectorAll('li')).toHaveLength(3);
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
-    act(() => mockSimulateInput('knob'));
-    act(() => mockSimulateInput('press'));
-    expect(steps.querySelector('[data-done]')).toBeNull();
-    expect(screen.getByText(/Continue whenever you are ready/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
-  });
-
-  it('keeps the guide non-blocking without a device', async () => {
-    scenario('disconnected');
-    const user = userEvent.setup();
-    render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
-    await heading('Try your Kivori');
-    expect(screen.getByText(/No device controls are available/)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
     await next(user);
     await next(user);
-    await heading('Make it yours');
+    await heading(TRY);
+    expect(screen.getByText('Step 4 of 4')).toBeInTheDocument();
+    const tries = screen.getByRole('list', { name: TRY });
+    expect(tries.querySelectorAll('li')).toHaveLength(3);
+    expect(screen.queryByText(/Accessibility/)).not.toBeInTheDocument();
   });
 });
 
 describe('permissions', () => {
-  it('asks for no permission in setup (connected device)', async () => {
-    scenario('connected');
-    const user = userEvent.setup();
-    render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
-    await next(user);
-    await heading('Try your Kivori');
-    expect(screen.getByText('Step 3 of 6')).toBeInTheDocument();
-    expect(screen.queryByText(/Accessibility/)).not.toBeInTheDocument();
-  });
-
   it('on macOS asks once, waits for Accessibility, and continues by itself when it is granted', async () => {
     scenario('mac');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
+    await screen.findByText('Step 1 of 5');
+    await next(user, LEAVE);
     await heading('Let Kivori press keys for you');
-    expect(screen.getByText('Step 3 of 7')).toBeInTheDocument();
+    expect(screen.getByText('Step 2 of 5')).toBeInTheDocument();
     expect(await screen.findByText('Accessibility access is not on yet.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument();
-    // Recorded as asked the moment it shows, so the card for existing installs never follows.
+    // Recorded as asked the moment it shows, so the desk never asks by itself again.
     await waitFor(async () => expect((await ipc.getOnboarding()).accessibilityAsked).toBe(true));
 
     mockGrantAccessibility();
     focus();
     expect(await screen.findByText('Accessibility access is on.')).toBeInTheDocument();
-    await heading('Try your Kivori');
+    await heading(USE);
   });
 
   it('is skipped entirely when Accessibility is already on', async () => {
@@ -189,11 +175,10 @@ describe('permissions', () => {
     mockGrantAccessibility();
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
-    await heading('Try your Kivori');
-    expect(screen.getByText('Step 3 of 6')).toBeInTheDocument();
-    expect(screen.queryByText(/Accessibility/)).not.toBeInTheDocument();
+    await heading(PLUG);
+    await next(user, LEAVE);
+    await heading(USE);
+    expect(screen.getByText('Step 2 of 4')).toBeInTheDocument();
     expect((await ipc.getOnboarding()).accessibilityAsked).toBe(false);
   });
 
@@ -201,13 +186,11 @@ describe('permissions', () => {
     scenario('mac');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
-    await heading('Let Kivori press keys for you');
+    await screen.findByText('Step 1 of 5');
+    await next(user, LEAVE);
     await screen.findByText('Accessibility access is not on yet.');
     await next(user, 'Not now');
-    await heading('Try your Kivori');
-    await next(user);
+    await heading(USE);
     await next(user);
     await next(user);
     await heading('Almost done');
@@ -221,17 +204,12 @@ describe('finishing', () => {
     const onComplete = vi.fn(() => Promise.resolve());
     const user = userEvent.setup();
     render(<Harness onComplete={onComplete} />);
-    await next(user, 'Get started');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
     await next(user);
+    await heading(YOURS);
+    expect(await screen.findByRole('switch', { name: 'Start with Windows' })).toBeChecked();
     await next(user);
-    await next(user);
-    await heading('Make it yours');
-    const launch = await screen.findByRole('switch', { name: 'Start with Windows' });
-    expect(launch).toBeChecked();
-    expect(mockGetStartupSettings().launchAtLogin).toBe(false);
-    await next(user);
-    await heading('You are all set');
+    await heading(TRY);
     expect(onComplete).not.toHaveBeenCalled();
     expect(mockGetStartupSettings().launchAtLogin).toBe(false);
     await next(user, 'Finish');
@@ -244,9 +222,7 @@ describe('finishing', () => {
     const onComplete = vi.fn(() => Promise.resolve());
     const user = userEvent.setup();
     render(<Harness onComplete={onComplete} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
-    await next(user);
+    await next(user, LEAVE);
     await next(user);
     await user.click(await screen.findByRole('switch', { name: 'Start with Windows' }));
     await next(user);
@@ -259,15 +235,9 @@ describe('finishing', () => {
     scenario('disconnected');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
-    await next(user);
-    await next(user);
-    await next(user);
+    await toTheEnd(user);
     await heading('Almost done');
     expect(screen.getByTestId('onboarding-open-steps')).toHaveTextContent('Plug in your Kivori');
-    const bars = screen.getByTestId('onboarding-progress').querySelectorAll('li');
-    expect(bars[1]).toHaveAttribute('data-pending', 'true');
     expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
   });
 
@@ -275,11 +245,7 @@ describe('finishing', () => {
     scenario('disconnected');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.reject(new Error('disk'))} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
-    await next(user);
-    await next(user);
-    await next(user);
+    await toTheEnd(user);
     await next(user, 'Finish');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not finish setup');
     expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
@@ -289,56 +255,36 @@ describe('finishing', () => {
     scenario('disconnected');
     const user = userEvent.setup();
     render(<Harness onComplete={() => Promise.resolve()} />);
-    await next(user, 'Get started');
-    await next(user, 'Skip this step');
+    await next(user, LEAVE);
     await next(user);
-    await next(user);
-    await heading('Make it yours');
-    const clock = await screen.findByRole('button', { name: 'Clock' });
-    await waitFor(() => expect(clock).toBeEnabled());
-    await user.click(clock);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Clock' })).toHaveAttribute('aria-pressed', 'true'),
-    );
-    await user.click(screen.getByRole('radio', { name: /Playful/ }));
-    await waitFor(() =>
-      expect(screen.getByRole('radio', { name: /Playful/ })).toHaveAttribute(
-        'aria-checked',
-        'true',
-      ),
-    );
+    const start = await screen.findByLabelText('When it starts, show');
+    await user.selectOptions(start, 'clock');
+    await waitFor(async () => expect((await ipc.getConfig()).display.defaultView).toBe('clock'));
+    expect(start).toHaveValue('clock');
   });
 });
 
 describe('in the app', () => {
+  const desk = () => screen.findByRole('navigation', { name: 'Main navigation' });
+
   it('reopens unfinished setup after a failed save, then completes on retry', async () => {
     scenario('disconnected');
-    const save = vi
-      .spyOn(ipc, 'completeOnboarding')
-      .mockRejectedValueOnce(new Error('simulated settings write failure'));
+    const save = vi.spyOn(ipc, 'completeOnboarding').mockImplementationOnce(async () => {
+      throw new Error('simulated settings write failure');
+    });
     try {
       const user = userEvent.setup();
       const first = render(<App />);
-      await heading('Welcome to Kivori');
-      await next(user, 'Get started');
-      await next(user, 'Skip this step');
-      await next(user);
-      await next(user);
-      await next(user);
+      await toTheEnd(user);
       await next(user, 'Finish');
       expect(await screen.findByRole('alert')).toHaveTextContent('Could not finish setup');
       expect((await ipc.getOnboarding()).completed).toBe(false);
       first.unmount();
 
       render(<App />);
-      await heading('Welcome to Kivori');
-      await next(user, 'Get started');
-      await next(user, 'Skip this step');
-      await next(user);
-      await next(user);
-      await next(user);
+      await toTheEnd(user);
       await next(user, 'Finish');
-      await heading('Home');
+      await desk();
       expect((await ipc.getOnboarding()).completed).toBe(true);
       expect(save).toHaveBeenCalledTimes(2);
     } finally {
@@ -348,44 +294,37 @@ describe('in the app', () => {
 
   it('reports a failed startup setting without pretending it was applied or blocking setup', async () => {
     scenario('disconnected');
-    const startup = vi
-      .spyOn(ipc, 'setLaunchAtLogin')
-      .mockRejectedValueOnce(new Error('simulated OS refusal'));
+    const startup = vi.spyOn(ipc, 'setLaunchAtLogin').mockImplementationOnce(async () => {
+      throw new Error('simulated OS refusal');
+    });
     try {
       const user = userEvent.setup();
       render(<App />);
-      await heading('Welcome to Kivori');
-      await next(user, 'Get started');
-      await next(user, 'Skip this step');
-      await next(user);
-      await next(user);
-      await next(user);
+      await toTheEnd(user);
       await next(user, 'Finish');
-      await heading('Home');
+      await desk();
       expect(await screen.findByText(strings.onboarding.done.launchFailed)).toBeInTheDocument();
       expect(mockGetStartupSettings().launchAtLogin).toBe(false);
-      expect((await ipc.getOnboarding()).completed).toBe(true);
       expect(startup).toHaveBeenCalledWith(true);
     } finally {
       startup.mockRestore();
     }
   });
 
-  it('shows once: Skip setup completes it and a relaunch goes straight to Home', async () => {
+  it('shows once: Skip setup completes it and a relaunch goes straight to the desk', async () => {
     scenario('disconnected');
     const user = userEvent.setup();
     const first = render(<App />);
-    await heading('Welcome to Kivori');
+    await heading(PLUG);
     expect(screen.queryByRole('navigation', { name: 'Main navigation' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Skip setup' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    await desk();
     // Skipping applies nothing: launch at login was never touched.
     expect(mockGetStartupSettings().launchAtLogin).toBe(false);
     first.unmount();
-
     render(<App />);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Welcome to Kivori' })).not.toBeInTheDocument();
+    await desk();
+    expect(screen.queryByText('Step 1 of 4')).not.toBeInTheDocument();
   });
 
   it('runs again from Settings', async () => {
@@ -395,25 +334,34 @@ describe('in the app', () => {
     render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Settings' }));
     await user.click(await screen.findByRole('button', { name: 'Run setup again' }));
-    await heading('Welcome to Kivori');
+    await heading(PLUG);
   });
 });
 
 describe('accessibility', () => {
-  it('has no axe violations on the first and the permission steps', async () => {
+  it('has no axe violations on any step', async () => {
     scenario('mac');
     const user = userEvent.setup();
     const { container } = render(<Harness onComplete={() => Promise.resolve()} />);
-    await heading('Welcome to Kivori');
-    const run = (): Promise<axe.AxeResults> =>
-      axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
-    expect((await run()).violations).toEqual([]);
-    await next(user, 'Get started');
-    await heading('Plug in your Kivori');
-    expect((await run()).violations).toEqual([]);
-    await next(user, 'Skip this step');
-    await heading('Let Kivori press keys for you');
+    const clean = async (): Promise<void> => {
+      const { violations } = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false } },
+      });
+      expect(violations).toEqual([]);
+    };
+    await screen.findByText('Step 1 of 5');
+    await clean();
+    await next(user, LEAVE);
     await screen.findByText('Accessibility access is not on yet.');
-    expect((await run()).violations).toEqual([]);
+    await clean();
+    await next(user, 'Not now');
+    await heading(USE);
+    await clean();
+    await next(user);
+    await heading(YOURS);
+    await clean();
+    await next(user);
+    await heading('Almost done');
+    await clean();
   });
 });

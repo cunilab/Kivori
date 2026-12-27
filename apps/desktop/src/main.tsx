@@ -11,6 +11,14 @@ document.getElementById('favicon')?.setAttribute('href', brandIconUrl);
 
 applyTheme();
 
+// This is an app window, not a web page: the webview's reload keys would throw away what is on it.
+if (import.meta.env.PROD) {
+  window.addEventListener('keydown', (event) => {
+    const reload = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r';
+    if (reload || event.key === 'F5') event.preventDefault();
+  });
+}
+
 const container = document.getElementById('root');
 if (container) {
   createRoot(container).render(

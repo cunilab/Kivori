@@ -8,10 +8,11 @@ export interface MacroUsage {
   controlName: string;
 }
 
-/** Bindings a macro can sit on. Knob Hold is fixed. */
+/** Bindings a macro can sit on. */
 const CONTROLS: { name: string; slot: (profile: ProfileConfigDto) => SlotDto }[] = [
   { name: g.press.name, slot: (profile) => profile.press },
   { name: g.doublePress.name, slot: (profile) => profile.doublePress },
+  { name: g.hold.name, slot: (profile) => profile.hold },
   { name: g.button1.name, slot: (profile) => profile.buttons[0].press },
   { name: g.button1Hold.name, slot: (profile) => profile.buttons[0].hold },
   { name: g.button2.name, slot: (profile) => profile.buttons[1].press },

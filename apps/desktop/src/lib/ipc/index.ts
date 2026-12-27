@@ -740,6 +740,17 @@ export async function testRotate(rotate: RotateSpec): Promise<DeskActionDto> {
   return unavailable();
 }
 
+/**
+ * Turns the knob on screen: moves the volume its binding names by `detents` steps (positive is
+ * clockwise, at most 25 either way) and leaves it there. Any other binding rejects, so it never
+ * presses a key.
+ */
+export async function turnVolume(rotate: RotateSpec, detents: number): Promise<DeskActionDto> {
+  if (isTauri()) return parseDeskAction(await invoke<unknown>('turn_volume', { rotate, detents }));
+  if (import.meta.env.DEV) return (await devMock()).mockTurnVolume(rotate, detents);
+  return unavailable();
+}
+
 /** The current desk projection (display mode, monitored values, last action outcome). */
 export async function getDeskStatus(): Promise<DeskStatusDto> {
   if (isTauri()) return parseDeskStatus(await invoke<unknown>('get_desk_status'));

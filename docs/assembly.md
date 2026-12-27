@@ -96,7 +96,7 @@ Testing before closing means a fault is still easy to reach.
 
 17. Hold the **BOOT** button and plug the bare assembly into the computer with the data cable. Unplug
     any other Kivori. A drive named `RPI-RP2` appears.
-18. Flash the firmware: open the Kivori app and use **Restore with the BOOT button** on the Device page, or
+18. Flash the firmware: open the Kivori app and click the status at the top right, then **Restore with BOOT**, or
     run `just fw-flash` from a checkout, or copy a `.uf2` onto the drive (on macOS `cp -X`; plain `cp`
     complains about extended attributes but still writes the file). The board restarts on its own and
     the `RPI-RP2` drive disappears: that is success. The drive is only the bootloader; a running

@@ -1,162 +1,161 @@
+import { useState } from 'react';
 import type { ReactElement } from 'react';
-import {
-  Code,
-  Download,
-  Monitor,
-  Moon,
-  SlidersHorizontal,
-  Stethoscope,
-  Sun,
-  type LucideIcon,
-} from 'lucide-react';
-import { Button } from '@kivori/ui/components/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@kivori/ui/components/card';
-import { RadioGroup, RadioGroupItem } from '@kivori/ui/components/radio-group';
-import { Skeleton } from '@kivori/ui/components/skeleton';
-import { Page } from '@/components/kivori/page';
-import { PageTabs, type PageTab } from '@/components/kivori/page-tabs';
-import { useDevMode } from '@/lib/dev-mode';
+import { Act, Choices, Line } from '@/components/kivori/parts';
+import { resetConfig } from '@/lib/ipc';
 import type { AppInfoDto, ConnectionStatusDto } from '@/lib/ipc/types';
 import { strings } from '@/lib/i18n/strings';
 import { setTheme, useTheme, type ThemeChoice } from '@/lib/theme';
-import { cn } from '@kivori/ui/lib/utils';
-import { Diagnostics } from '../device/Diagnostics';
-import { StartupCard } from '../device/StartupCard';
+import { errorText } from '@/lib/utils';
+import { setBuoyPage, useBuoyPage } from '../ai/buoy-page';
 import { DeveloperTools } from '../developer/DeveloperTools';
+import { useReport } from '../device/use-report';
 import { AccessibilityStatus } from '../permissions/AccessibilityStatus';
 import { KeyboardShortcutsStatus } from '../permissions/KeyboardShortcutsStatus';
 import { AppUpdates } from '../updates/AppUpdates';
+import { StartupSetting } from './StartupSetting';
 
 const t = strings.settings;
 
-const THEMES: { value: ThemeChoice; label: string; Icon: LucideIcon }[] = [
-  { value: 'light', label: strings.theme.light, Icon: Sun },
-  { value: 'dark', label: strings.theme.dark, Icon: Moon },
-  { value: 'system', label: strings.theme.system, Icon: Monitor },
+const THEMES: readonly (readonly [ThemeChoice, string])[] = [
+  ['light', strings.theme.light],
+  ['dark', strings.theme.dark],
+  ['system', strings.theme.system],
 ];
 
-function Appearance(): ReactElement {
-  const { theme } = useTheme();
+/** Puts every setting back. It asks once, in place, and says when it did not work. */
+function ResetEverything(): ReactElement {
+  const [state, setState] = useState<'rest' | 'asking' | 'busy' | 'done'>('rest');
+  const [error, setError] = useState<string | null>(null);
+  const r = t.reset;
+  if (state === 'asking' || state === 'busy') {
+    return (
+      <Line title={r.ask} hint={r.askBody}>
+        <div className="acts" role="group" aria-label={r.ask}>
+          <Act
+            danger
+            disabled={state === 'busy'}
+            onClick={() => {
+              setState('busy');
+              setError(null);
+              resetConfig().then(
+                () => setState('done'),
+                (reason: unknown) => {
+                  setState('rest');
+                  setError(errorText(reason) || r.failed);
+                },
+              );
+            }}
+          >
+            {r.confirm}
+          </Act>
+          <Act autoFocus disabled={state === 'busy'} onClick={() => setState('rest')}>
+            {r.keep}
+          </Act>
+        </div>
+      </Line>
+    );
+  }
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle id="appearance-heading">{t.appearance.title}</CardTitle>
-        <CardDescription>{t.appearance.description}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <RadioGroup
-          aria-labelledby="appearance-heading"
-          value={theme}
-          onValueChange={(value) => setTheme(value as ThemeChoice)}
-          className="grid grid-cols-3 gap-2"
-        >
-          {THEMES.map(({ value, label, Icon }) => (
-            <label
-              key={value}
-              data-theme-choice={value}
-              className={cn(
-                'flex cursor-pointer flex-col items-center gap-2 rounded-lg bg-card px-2 py-3 text-sm font-medium ring-1 ring-foreground/10 transition-colors hover:bg-muted/50 has-focus-visible:ring-2 has-focus-visible:ring-ring',
-                theme === value && 'ring-2 ring-primary',
-              )}
-            >
-              <Icon className="size-5" aria-hidden="true" />
-              <span className="flex items-center gap-2">
-                <RadioGroupItem value={value} />
-                {label}
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
-      </CardContent>
-    </Card>
+    <>
+      <Line title={r.title} hint={state === 'done' ? <span role="status">{r.done}</span> : r.body}>
+        <Act aria-label={r.title} onClick={() => setState('asking')}>
+          {r.action}
+        </Act>
+      </Line>
+      {error ? (
+        <p role="alert" className="small bad">
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }
 
-/** Settings: this computer's app preferences, updates, support tools and developer mode. */
+/** The display for AI usage: its page is opened from here, and can be put away again. */
+function BuoySetting({ onOpen }: { onOpen: () => void }): ReactElement {
+  const shown = useBuoyPage();
+  const b = t.buoy;
+  return (
+    <section aria-labelledby="settings-buoy">
+      <h2 id="settings-buoy">{strings.navigation.buoy}</h2>
+      <Line title={b.title} hint={shown ? b.shown : b.body}>
+        <div className="acts">
+          {shown ? (
+            <Act aria-label={b.hideLabel} onClick={() => setBuoyPage(false)}>
+              {b.hide}
+            </Act>
+          ) : null}
+          <Act aria-label={b.openLabel} onClick={onOpen}>
+            {b.open}
+          </Act>
+        </div>
+      </Line>
+    </section>
+  );
+}
+
+/** Settings: what belongs to this computer and not to a control: one page, no tabs. */
 export function SettingsPage({
   connection,
   appInfo,
+  onOpenBuoy,
   onRunSetupAgain,
 }: {
   connection: ConnectionStatusDto | null;
   appInfo: AppInfoDto | null;
+  onOpenBuoy: () => void;
   onRunSetupAgain: () => void;
 }): ReactElement {
-  const devMode = useDevMode();
-  const tabs: PageTab[] = [
-    {
-      value: 'general',
-      label: t.tabs.general,
-      Icon: SlidersHorizontal,
-      content: (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="flex flex-col gap-4">
-            <Appearance />
-            <StartupCard />
-          </div>
-          <div className="flex flex-col gap-4">
-            <AccessibilityStatus />
-            <KeyboardShortcutsStatus />
-            <Card size="sm">
-              <CardHeader>
-                <CardTitle>{strings.onboarding.runAgain.title}</CardTitle>
-                <CardDescription>{strings.onboarding.runAgain.body}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button variant="outline" onClick={onRunSetupAgain}>
-                  {strings.onboarding.runAgain.action}
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      ),
-    },
-    {
-      value: 'updates',
-      label: t.tabs.updates,
-      Icon: Download,
-      content: (
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>{t.updates}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <dl className="divide-y">
-              <div className="flex items-center justify-between gap-4 py-2.5 text-sm">
-                <dt className="text-muted-foreground">{strings.device.app}</dt>
-                <dd className="text-right font-medium" data-testid="app-version">
-                  {appInfo ? appInfo.appVersion : <Skeleton className="h-4 w-16" />}
-                </dd>
-              </div>
-            </dl>
-            <AppUpdates />
-          </CardContent>
-        </Card>
-      ),
-    },
-    {
-      value: 'diagnostics',
-      label: t.tabs.diagnostics,
-      Icon: Stethoscope,
-      content: <Diagnostics technical={devMode} connection={connection} />,
-    },
-    {
-      value: 'developer',
-      label: t.tabs.developer,
-      Icon: Code,
-      content: <DeveloperTools connection={connection} appInfo={appInfo} />,
-    },
-  ];
+  const { theme } = useTheme();
+  const report = useReport(connection);
+  const again = strings.onboarding.runAgain;
   return (
-    <Page title={t.title} description={t.description}>
-      <PageTabs id="settings" label={t.tabsLabel} tabs={tabs} />
-    </Page>
+    <main className="sheet" data-page="settings">
+      <div>
+        <h1 className="big-title" tabIndex={-1} data-page-title>
+          {t.title}
+        </h1>
+        <section aria-labelledby="settings-computer">
+          <h2 id="settings-computer">{t.computer}</h2>
+          <Line title={t.look}>
+            <Choices label={t.look} options={THEMES} value={theme} onChange={setTheme} />
+          </Line>
+          <StartupSetting />
+          <AccessibilityStatus />
+          <KeyboardShortcutsStatus />
+        </section>
+        <section aria-labelledby="settings-updates">
+          <h2 id="settings-updates">{t.updates}</h2>
+          <AppUpdates />
+        </section>
+        <BuoySetting onOpen={onOpenBuoy} />
+        <section aria-labelledby="settings-help">
+          <h2 id="settings-help">{t.help}</h2>
+          <Line
+            title={t.report.title}
+            hint={
+              <span role="status">
+                {report.state === 'failed' ? t.report.failed : t.report.body}
+              </span>
+            }
+          >
+            <Act
+              aria-label={report.state === 'copied' ? undefined : t.report.title}
+              disabled={!connection}
+              onClick={() => void report.copy()}
+            >
+              {report.state === 'copied' ? t.report.copied : t.report.action}
+            </Act>
+          </Line>
+          <Line title={again.title} hint={again.body}>
+            <Act aria-label={again.title} onClick={onRunSetupAgain}>
+              {again.action}
+            </Act>
+          </Line>
+          <ResetEverything />
+        </section>
+        <DeveloperTools connection={connection} appInfo={appInfo} />
+      </div>
+    </main>
   );
 }

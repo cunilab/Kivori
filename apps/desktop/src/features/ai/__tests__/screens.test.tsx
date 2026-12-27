@@ -22,7 +22,7 @@ const codex = account('cx', [window_('weekly', 100, NOW + 50 * HOUR)], {
   provider: 'codex',
 });
 
-describe('Buddy level', () => {
+describe('Level', () => {
   it.each([
     [79, '21%', 'green', 'calm'],
     [80, '20%', 'amber', 'worried'],
@@ -31,23 +31,19 @@ describe('Buddy level', () => {
     const art = show('level', one(used));
     expect(art).toHaveAttribute('data-tone', colour);
     expect(art).toHaveAttribute('data-face', expression);
-    expect(art).toHaveAccessibleName(`Buddy level: ${text}, Claude, 5-hour`);
+    expect(art).toHaveAccessibleName(`Level: ${text}, Claude, 5-hour`);
   });
 
   it('at nothing left is tired and says when it comes back', () => {
     const art = show('level', one(100));
     expect(art).toHaveAttribute('data-face', 'tired');
-    expect(art.getAttribute('aria-label')).toMatch(
-      /^Buddy level: Back \d\d\D\d\d, Claude, 5-hour$/,
-    );
+    expect(art.getAttribute('aria-label')).toMatch(/^Level: Back \d\d\D\d\d, Claude, 5-hour$/);
     expect(art).not.toHaveTextContent('%');
   });
 
   it('keeps two accounts of one tool apart', () => {
     const snapshot = { accounts: [work, home], sessions: [] };
-    expect(show('level', snapshot, 'work')).toHaveAccessibleName(
-      'Buddy level: 56%, Claude Work, weekly',
-    );
+    expect(show('level', snapshot, 'work')).toHaveAccessibleName('Level: 56%, Claude Work, weekly');
   });
 
   it.each(['level', 'detail'] as const)('shows no old number on %s while reading is off', (id) => {
@@ -59,7 +55,7 @@ describe('Buddy level', () => {
 
   it('says there is no reading rather than showing a number', () => {
     expect(show('level', { accounts: [account('a', [])], sessions: [] })).toHaveAccessibleName(
-      'Buddy level: No reading yet',
+      'Level: No reading yet',
     );
   });
 });
@@ -80,13 +76,13 @@ describe.each([
 
   it('says out of date instead of a number, and is not tired', () => {
     const art = show('level', { accounts: [gone], sessions: [] });
-    expect(art).toHaveAccessibleName('Buddy level: Out of date');
+    expect(art).toHaveAccessibleName('Level: Out of date');
     expect(art).not.toHaveAttribute('data-face', 'tired');
   });
 
   it('leads with the window that is still current and says the reading is old', () => {
     expect(show('level', { accounts: [mixed], sessions: [] })).toHaveAccessibleName(
-      `Buddy level: 60%, ${tool}, weekly, old reading`,
+      `Level: 60%, ${tool}, weekly, old reading`,
     );
   });
 
@@ -124,9 +120,9 @@ describe('the other screens', () => {
     ],
   };
 
-  it('Detail names the window its number comes from and marks the even pace', () => {
+  it('Both limits names the window its number comes from and marks the even pace', () => {
     expect(show('detail', snapshot, 'work').getAttribute('aria-label')).toMatch(
-      /^Detail: Claude, Work, 56%, left · weekly, resets \w{3}$/,
+      /^Both limits: Claude, Work, 56%, left · weekly, resets \w{3}$/,
     );
     expect(screen.getByTestId('pace-mark')).toBeInTheDocument();
   });

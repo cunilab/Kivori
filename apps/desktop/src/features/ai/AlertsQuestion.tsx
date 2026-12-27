@@ -10,8 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@kivori/ui/components/alert-dialog';
-import { Button } from '@kivori/ui/components/button';
-import { Card, CardContent } from '@kivori/ui/components/card';
+import { Act } from '@/components/kivori/parts';
 import { format, strings } from '@/lib/i18n/strings';
 import { installAiHooks, previewAiHooks } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
@@ -46,11 +45,14 @@ export function AlertsQuestion({
   problems,
   onTryAlerts,
   onCloseRefusal,
+  onLater,
 }: {
   accounts: AiAccountDto[];
   problems: { account: AiAccountDto; problem: string }[];
   onTryAlerts: (account: AiAccountDto) => Step['refuse'];
   onCloseRefusal: (id: string) => void;
+  /** Puts the question away until the page is opened again. */
+  onLater?: () => void;
 }): ReactElement | null {
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,15 +89,12 @@ export function AlertsQuestion({
     format(t.accountTitle, { tool: t.tool[provider], name });
 
   return (
-    <Card size="sm" data-testid="ai-alerts-question">
-      <CardContent className="flex flex-col gap-2">
+    <div className="note" data-testid="ai-alerts-question">
+      <div>
         {accounts.length ? (
           <>
-            <p className="font-medium">{t.ask.question}</p>
-            <p className="text-sm text-muted-foreground">{format(t.ask.accounts, { names })}</p>
-            <Button size="sm" className="self-start" disabled={busy} onClick={see}>
-              {t.turnOn.button}
-            </Button>
+            <b>{t.ask.question}</b>
+            {format(t.ask.accounts, { names })}
           </>
         ) : null}
         {problems.map(({ account, problem }) => (
@@ -106,7 +105,15 @@ export function AlertsQuestion({
             onClose={() => onCloseRefusal(account.id)}
           />
         ))}
-      </CardContent>
+      </div>
+      {accounts.length ? (
+        <div className="note__acts">
+          <Act main disabled={busy} onClick={see}>
+            {t.turnOn.button}
+          </Act>
+          {onLater ? <Act onClick={onLater}>{strings.desk.notice.later}</Act> : null}
+        </div>
+      ) : null}
 
       <AlertDialog open={steps !== null} onOpenChange={(open) => !open && setSteps(null)}>
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
@@ -172,6 +179,6 @@ export function AlertsQuestion({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </div>
   );
 }
