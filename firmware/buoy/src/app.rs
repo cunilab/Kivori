@@ -3,6 +3,10 @@
 use crate::gesture::{Gesture, Recognizer};
 use crate::link::Event;
 use crate::melody::{self, Buzz, Player};
+use kivori_protocol::buoy::displays::{
+    ClockFace, Control, ControlKind, ControlStatus, Display, DisplaySettings, Hold, Load, Media,
+    UsageDetail, UsageDetails, UsageFace, Welcome,
+};
 use kivori_protocol::buoy::{
     Action, ActionKind, AgentState, Agents, Alert, AlertKind, LocalTime, ResultKind, Usage,
 };
@@ -15,6 +19,7 @@ const RETURN_MS: u64 = 60_000;
 const RESULT_MS: u64 = 3_000;
 const RETRY_MS: u64 = 500;
 const PAGE_MS: u64 = 4_000;
+const FOCUS_MS: u64 = 25 * 60_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkState {
@@ -35,6 +40,55 @@ pub enum Screen {
     AllAccounts,
     Clock,
     Agents,
+    SeaA,
+    Rings,
+    FuelDial,
+    Forecast,
+    Hands,
+    ClockWithUsage,
+    Focus,
+    Music,
+    Load,
+}
+
+impl Screen {
+    const fn display(self) -> Display {
+        match self {
+            Self::LivingSea
+            | Self::AllAccounts
+            | Self::SeaA
+            | Self::Rings
+            | Self::FuelDial
+            | Self::Forecast => Display::Usage,
+            Self::Clock | Self::Hands | Self::ClockWithUsage => Display::Clock,
+            Self::Agents => Display::Agents,
+            Self::Focus => Display::Focus,
+            Self::Music => Display::Music,
+            Self::Load => Display::Load,
+        }
+    }
+
+    const fn for_display(display: Display, settings: DisplaySettings) -> Self {
+        match display {
+            Display::Usage => match settings.usage_face {
+                UsageFace::LivingSeaB => Self::LivingSea,
+                UsageFace::LivingSeaA => Self::SeaA,
+                UsageFace::Rings => Self::Rings,
+                UsageFace::FuelDial => Self::FuelDial,
+                UsageFace::AllAccounts => Self::AllAccounts,
+                UsageFace::WillItLast => Self::Forecast,
+            },
+            Display::Clock => match settings.clock_face {
+                ClockFace::Digital => Self::Clock,
+                ClockFace::Hands => Self::Hands,
+                ClockFace::ClockWithUsage => Self::ClockWithUsage,
+            },
+            Display::Agents => Self::Agents,
+            Display::Focus => Self::Focus,
+            Display::Music => Self::Music,
+            Display::Load => Self::Load,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +99,8 @@ pub enum Sign {
     Pending,
     NotConfirmed,
     Result(ResultKind),
+    FocusDone,
+    Control(ControlStatus),
 }
 
 /// Everything needed to draw, taken as a small copy before starting the display transfer.
@@ -61,6 +117,143 @@ pub struct Picture {
     pub time: Option<LocalTime>,
     pub alert: Option<Alert>,
     pub sign: Option<Sign>,
+    pub extras: Extras,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extras {
+    pub detail: UsageDetail,
+    pub twelve_hour: bool,
+    pub focus: Focus,
+    pub music: Option<Media>,
+    pub load: Option<Load>,
+    pub memory: bool,
+    pub welcome: Option<Welcome>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Focus {
+    pub seconds: u16,
+    pub running: bool,
+    /// There is a timer to show on a powered board without the host.
+    pub started: bool,
+}
+
+struct Timer {
+    remaining: u64,
+    ends: Option<u64>,
+}
+
+impl Timer {
+    const fn new() -> Self {
+        Self {
+            remaining: FOCUS_MS,
+            ends: None,
+        }
+    }
+
+    fn view(&self, now: u64) -> Focus {
+        Focus {
+            seconds: self
+                .ends
+                .map_or(self.remaining, |end| end.saturating_sub(now))
+                .div_ceil(1_000) as u16,
+            running: self.ends.is_some(),
+            started: self.ends.is_some() || self.remaining != FOCUS_MS,
+        }
+    }
+
+    fn toggle(&mut self, now: u64) {
+        if let Some(end) = self.ends.take() {
+            self.remaining = end.saturating_sub(now);
+        } else {
+            if self.remaining == 0 {
+                self.remaining = FOCUS_MS;
+            }
+            self.ends = Some(now + self.remaining);
+        }
+    }
+
+    fn finished(&mut self, now: u64) -> bool {
+        if self.ends.is_some_and(|end| now >= end) {
+            self.ends = None;
+            self.remaining = 0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+struct DisplayData {
+    settings: DisplaySettings,
+    active: bool,
+    ready: bool,
+    twelve_hour: bool,
+    usage_seq: Option<u16>,
+    details: Option<UsageDetails>,
+    media: Option<(Media, u64)>,
+    load: Option<(Load, u64)>,
+    memory: bool,
+    welcome: Option<(Welcome, u64)>,
+    last_welcome: Option<u32>,
+    timer: Timer,
+}
+
+impl DisplayData {
+    const fn new() -> Self {
+        Self {
+            settings: DisplaySettings::DEFAULT,
+            active: false,
+            ready: false,
+            twelve_hour: false,
+            usage_seq: None,
+            details: None,
+            media: None,
+            load: None,
+            memory: false,
+            welcome: None,
+            last_welcome: None,
+            timer: Timer::new(),
+        }
+    }
+
+    fn first(&self) -> Screen {
+        self.settings
+            .order
+            .into_iter()
+            .find(|&display| self.settings.shows(display))
+            .map_or(Screen::LivingSea, |display| {
+                Screen::for_display(display, self.settings)
+            })
+    }
+
+    fn advance(&self, screen: Screen) -> Screen {
+        let order = self.settings.order;
+        let index = order
+            .iter()
+            .position(|&display| display == screen.display())
+            .unwrap_or(0);
+        for offset in 1..=order.len() {
+            let display = order[(index + offset) % order.len()];
+            if self.settings.shows(display) {
+                return Screen::for_display(display, self.settings);
+            }
+        }
+        self.first()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Request {
+    Agent(ActionKind),
+    Control(ControlKind),
+}
+
+#[derive(Clone, Copy)]
+enum Deferred {
+    Request(Request),
+    Focus,
 }
 
 #[derive(Clone, Copy)]
@@ -73,7 +266,7 @@ struct Tap {
 
 struct Pending {
     id: u32,
-    kind: ActionKind,
+    request: Request,
     deadline: u64,
     next: u64,
 }
@@ -94,12 +287,13 @@ pub struct App {
     quiet: bool,
     sign: Option<(Sign, u64)>,
     tap: Option<Tap>,
-    deferred: Option<ActionKind>,
+    deferred: Option<Deferred>,
     pending: Option<Pending>,
     next_id: u32,
     last_touch: u64,
     input: Recognizer,
     player: Player,
+    displays: DisplayData,
 }
 
 impl Default for App {
@@ -131,6 +325,7 @@ impl App {
             last_touch: 0,
             input: Recognizer::new(),
             player: Player::new(),
+            displays: DisplayData::new(),
         }
     }
 
@@ -179,52 +374,189 @@ impl App {
             } else {
                 self.sign.map(|(sign, _)| sign)
             },
+            extras: Extras {
+                detail: usage
+                    .and_then(|_| self.displays.details)
+                    .map_or_else(UsageDetail::default, |details| {
+                        details.accounts[self.account]
+                    }),
+                twelve_hour: self.displays.twelve_hour,
+                focus: if self.screen == Screen::Focus
+                    || !matches!(self.link, LinkState::Connected(_))
+                {
+                    self.displays.timer.view(now)
+                } else {
+                    Focus::default()
+                },
+                music: self
+                    .displays
+                    .media
+                    .filter(|(_, at)| now.saturating_sub(*at) < DATA_MS)
+                    .map(|(media, _)| Media {
+                        session: 0,
+                        ..media
+                    }),
+                load: self
+                    .displays
+                    .load
+                    .filter(|(_, at)| now.saturating_sub(*at) < DATA_MS)
+                    .map(|(load, _)| Load { session: 0, ..load }),
+                memory: self.displays.memory,
+                welcome: self.displays.welcome.map(|(welcome, _)| welcome),
+            },
         }
     }
 
     pub fn receive(&mut self, event: Event, now: u64) {
         let message = match event {
             Event::State(link) => {
-                self.link = link;
-                self.screen = Screen::LivingSea;
-                self.account = 0;
-                self.screen_at = now;
-                self.show_date = false;
-                self.usage = None;
-                self.agents = None;
-                self.time = None;
-                self.alert = None;
-                self.latest_alert = None;
-                self.seen = None;
-                self.tap = None;
-                self.deferred = None;
-                self.pending = None;
-                self.sign = None;
-                self.player.stop();
+                self.set_link(link, false, now);
+                return;
+            }
+            Event::DisplaysConnected(session) => {
+                self.set_link(LinkState::Connected(session), true, now);
+                return;
+            }
+            Event::Usage(usage, seq) => {
+                self.displays.usage_seq = Some(seq);
+                self.displays.details = None;
+                self.receive_usage(usage, now);
                 return;
             }
             Event::Data(message) => message,
         };
         match message {
-            Message::BuoyUsage(mut usage) => {
-                usage.count = usage.count.min(usage.accounts.len() as u8);
-                let count = usize::from(usage.count);
-                self.account = self.account.min(count.saturating_sub(1));
-                self.usage = Some((usage, now));
-            }
+            Message::BuoyUsage(usage) => self.receive_usage(usage, now),
             Message::BuoyAgents(mut agents) => {
                 agents.count = agents.count.min(agents.agents.len() as u8);
                 self.agents = Some((agents, now));
             }
             Message::BuoyTime(time) => self.time = time.local.map(|time| (time, now)),
-            Message::BuoyAlert(alert) => self.receive_alert(alert, now),
+            Message::BuoyAlert(alert) if !self.displays.active || self.displays.ready => {
+                self.receive_alert(alert, now);
+            }
             Message::BuoyResult(result)
-                if self.pending.as_ref().is_some_and(|p| p.id == result.id) =>
+                if self.pending.as_ref().is_some_and(|p| {
+                    p.id == result.id && matches!(p.request, Request::Agent(_))
+                }) =>
             {
                 self.pending = None;
                 self.show(Sign::Result(result.kind), now);
             }
+            Message::BuoySettings(preferences) if preferences.settings.valid() => {
+                self.apply_settings(preferences.settings, preferences.twelve_hour, now);
+            }
+            Message::BuoyUsageDetails(details)
+                if self.displays.usage_seq == Some(details.usage_seq) =>
+            {
+                self.displays.details = Some(details);
+            }
+            Message::BuoyMedia(media) if self.displays.settings.shows(Display::Music) => {
+                self.displays.media = Some((media, now));
+            }
+            Message::BuoyLoad(load) if self.displays.settings.shows(Display::Load) => {
+                self.displays.load = Some((load, now));
+            }
+            Message::BuoyWelcome(welcome) => self.receive_welcome(welcome, now),
+            Message::BuoyControlResult(result)
+                if self.pending.as_ref().is_some_and(|p| p.id == result.id) =>
+            {
+                self.pending = None;
+                self.show(Sign::Control(result.status), now);
+            }
             _ => {}
+        }
+    }
+
+    fn set_link(&mut self, link: LinkState, displays: bool, now: u64) {
+        self.link = link;
+        self.displays.active = displays;
+        self.displays.ready = false;
+        self.screen = if self.displays.timer.view(now).started {
+            Screen::Focus
+        } else if displays {
+            self.displays.first()
+        } else {
+            Screen::LivingSea
+        };
+        self.account = 0;
+        self.screen_at = now;
+        self.show_date = false;
+        self.usage = None;
+        self.agents = None;
+        self.time = None;
+        self.alert = None;
+        self.latest_alert = None;
+        self.seen = None;
+        self.tap = None;
+        self.deferred = None;
+        self.pending = None;
+        if self.sign.is_none_or(|(sign, _)| sign != Sign::FocusDone) {
+            self.sign = None;
+            self.player.stop();
+        }
+        self.displays.usage_seq = None;
+        self.displays.details = None;
+        self.displays.media = None;
+        self.displays.load = None;
+        self.displays.welcome = None;
+        self.displays.last_welcome = None;
+        self.last_touch = now;
+    }
+
+    fn receive_usage(&mut self, mut usage: Usage, now: u64) {
+        usage.count = usage.count.min(usage.accounts.len() as u8);
+        let count = usize::from(usage.count);
+        self.account = self.account.min(count.saturating_sub(1));
+        self.usage = Some((usage, now));
+    }
+
+    fn apply_settings(&mut self, settings: DisplaySettings, twelve_hour: bool, now: u64) {
+        let first = !self.displays.ready;
+        self.displays.ready = true;
+        self.displays.twelve_hour = twelve_hour;
+        if !first && self.displays.settings == settings {
+            return;
+        }
+        let current = self.screen.display();
+        self.displays.settings = settings;
+        self.screen =
+            if !settings.shows(current) || (first && !self.displays.timer.view(now).started) {
+                self.displays.first()
+            } else {
+                Screen::for_display(current, settings)
+            };
+        self.screen_at = now;
+        self.last_touch = now;
+        if !settings.welcome || !settings.by_itself {
+            self.displays.welcome = None;
+        }
+        if !settings.shows(Display::Music) {
+            self.displays.media = None;
+        }
+        if !settings.shows(Display::Load) {
+            self.displays.load = None;
+        }
+        if settings.volume == 0 {
+            self.player.stop();
+        }
+    }
+
+    fn receive_welcome(&mut self, welcome: Welcome, now: u64) {
+        if self.displays.last_welcome == Some(welcome.id) {
+            return;
+        }
+        self.displays.last_welcome = Some(welcome.id);
+        let settings = self.displays.settings;
+        if self.displays.ready
+            && settings.by_itself
+            && settings.welcome
+            && (welcome.finished != 0 || welcome.needs_you != 0)
+            && !self.quiet
+            && self.alert.is_none()
+            && self.displays.timer.ends.is_none()
+        {
+            self.displays.welcome = Some((welcome, now + ALERT_MS));
         }
     }
 
@@ -259,7 +591,7 @@ impl App {
             return;
         }
         self.latest_alert = Some((alert.id, false));
-        if self.quiet {
+        if self.quiet || (self.displays.timer.ends.is_some() && alert.kind != AlertKind::NeedsYou) {
             return;
         }
         let notes = match alert.kind {
@@ -270,8 +602,9 @@ impl App {
             AlertKind::Cleared => return,
         };
         self.alert = Some((alert, now));
+        self.displays.welcome = None;
         self.sign = None;
-        self.player.start(notes, now);
+        self.play(notes, now);
     }
 
     /// Samples the sensor and services the buzzer. No wire I/O or drawing runs here.
@@ -293,8 +626,33 @@ impl App {
             self.pending = None;
             self.show(Sign::NotConfirmed, now);
         }
-        if self.alert.is_none() && !self.quiet && now.saturating_sub(self.last_touch) >= RETURN_MS {
-            self.screen = Screen::LivingSea;
+        if self.displays.welcome.is_some_and(|(_, until)| now >= until) {
+            self.displays.welcome = None;
+        }
+        if self.displays.timer.finished(now) {
+            if !self.quiet && self.alert.is_none() {
+                self.show(Sign::FocusDone, now);
+                self.play(melody::DONE, now);
+            }
+            self.last_touch = now;
+        }
+        if self.alert.is_none()
+            && self.sign.is_none()
+            && !self.quiet
+            && self.displays.welcome.is_none()
+            && self.displays.timer.ends.is_none()
+            && self.displays.settings.by_itself
+            && now.saturating_sub(self.last_touch) >= RETURN_MS
+        {
+            let home = if self.displays.active {
+                self.displays.first()
+            } else {
+                Screen::LivingSea
+            };
+            if self.screen != home {
+                self.screen = home;
+                self.screen_at = now;
+            }
         }
         if let Some(gesture) = self.input.update(touched, now) {
             self.last_touch = now;
@@ -307,11 +665,22 @@ impl App {
         if self.quiet && gesture != Gesture::Hold {
             return;
         }
-        if !matches!(self.link, LinkState::Connected(_)) && gesture != Gesture::Hold {
+        if !matches!(self.link, LinkState::Connected(_))
+            && gesture != Gesture::Hold
+            && !self.displays.timer.view(now).started
+        {
             return;
         }
         match gesture {
             Gesture::Tap => {
+                if self.displays.welcome.take().is_some() {
+                    self.tap = None;
+                    if self.displays.settings.shows(Display::Agents) {
+                        self.screen = Screen::Agents;
+                        self.screen_at = now;
+                    }
+                    return;
+                }
                 let alert = self.alert.map(|(alert, _)| alert);
                 self.tap = Some(Tap {
                     screen: self.screen,
@@ -342,7 +711,7 @@ impl App {
                     .and_then(|tap| tap.alert)
                     .filter(|alert| alert.kind == AlertKind::NeedsYou)
                 {
-                    self.request(ActionKind::OpenAlert(alert.id), now);
+                    self.request(Request::Agent(ActionKind::OpenAlert(alert.id)), now);
                 }
             }
             Gesture::DoubleTap => {
@@ -350,22 +719,23 @@ impl App {
                     self.screen = tap.screen;
                     self.screen_at = tap.screen_at;
                     self.deferred = if let Some(alert) = tap.alert {
-                        (alert.kind == AlertKind::NeedsYou)
-                            .then_some(ActionKind::OpenAlert(alert.id))
+                        (alert.kind == AlertKind::NeedsYou).then_some(Deferred::Request(
+                            Request::Agent(ActionKind::OpenAlert(alert.id)),
+                        ))
                     } else {
                         self.double_tap(tap.open_agent)
                     };
                 }
             }
-            Gesture::DoubleSettled => {
-                if let Some(action) = self.deferred.take() {
-                    self.request(action, now);
-                }
-            }
+            Gesture::DoubleSettled => match self.deferred.take() {
+                Some(Deferred::Request(request)) => self.request(request, now),
+                Some(Deferred::Focus) => self.displays.timer.toggle(now),
+                None => {}
+            },
             Gesture::TripleTap => {
                 self.deferred = None;
                 self.show(Sign::Tickle, now);
-                self.player.start(melody::TICKLE, now);
+                self.play(melody::TICKLE, now);
             }
             Gesture::Hold => {
                 self.tap = None;
@@ -374,11 +744,22 @@ impl App {
                     .alert
                     .filter(|(alert, _)| alert.kind == AlertKind::NeedsYou)
                 {
-                    self.request(ActionKind::Later(alert.id), now);
+                    self.request(Request::Agent(ActionKind::Later(alert.id)), now);
+                } else if self.displays.ready
+                    && !self.quiet
+                    && self.displays.settings.hold != Hold::Quiet
+                {
+                    let kind = if self.displays.settings.hold == Hold::Microphone {
+                        ControlKind::Microphone
+                    } else {
+                        ControlKind::Lock
+                    };
+                    self.request(Request::Control(kind), now);
                 } else {
                     self.quiet = !self.quiet;
                     if self.quiet {
                         self.alert = None;
+                        self.displays.welcome = None;
                         self.player.stop();
                     } else {
                         self.show(Sign::Awake, now);
@@ -388,16 +769,30 @@ impl App {
         }
     }
 
-    fn double_tap(&mut self, open_agent: Option<u16>) -> Option<ActionKind> {
+    fn double_tap(&mut self, open_agent: Option<u16>) -> Option<Deferred> {
         match self.screen {
-            Screen::LivingSea => {
+            Screen::LivingSea
+            | Screen::SeaA
+            | Screen::Rings
+            | Screen::FuelDial
+            | Screen::Forecast => {
                 let count = self
                     .usage
                     .map_or(1, |(usage, _)| usize::from(usage.count).max(1));
                 self.account = (self.account + 1) % count;
             }
-            Screen::Clock => self.show_date = !self.show_date,
-            Screen::Agents => return open_agent.map(ActionKind::OpenAgent),
+            Screen::Clock | Screen::Hands | Screen::ClockWithUsage => {
+                self.show_date = !self.show_date
+            }
+            Screen::Agents => {
+                return open_agent
+                    .map(|id| Deferred::Request(Request::Agent(ActionKind::OpenAgent(id))))
+            }
+            Screen::Focus => return Some(Deferred::Focus),
+            Screen::Music => {
+                return Some(Deferred::Request(Request::Control(ControlKind::PlayPause)))
+            }
+            Screen::Load => self.displays.memory = !self.displays.memory,
             Screen::AllAccounts => {}
         }
         None
@@ -405,11 +800,20 @@ impl App {
 
     fn advance(&mut self, now: u64) {
         self.screen_at = now;
+        if self.displays.active
+            || self.screen == Screen::Focus && !matches!(self.link, LinkState::Connected(_))
+        {
+            if matches!(self.link, LinkState::Connected(_)) {
+                self.screen = self.displays.advance(self.screen);
+            }
+            return;
+        }
         self.screen = match self.screen {
             Screen::LivingSea => Screen::AllAccounts,
             Screen::AllAccounts => Screen::Clock,
             Screen::Clock => Screen::Agents,
             Screen::Agents => Screen::LivingSea,
+            _ => self.displays.first(),
         };
     }
 
@@ -423,11 +827,11 @@ impl App {
             .map(|agent| agent.id)
     }
 
-    fn request(&mut self, kind: ActionKind, now: u64) {
+    fn request(&mut self, request: Request, now: u64) {
         if !matches!(self.link, LinkState::Connected(_)) || self.pending.is_some() {
             return;
         }
-        if matches!(kind, ActionKind::OpenAlert(id) | ActionKind::Later(id)
+        if matches!(request, Request::Agent(ActionKind::OpenAlert(id) | ActionKind::Later(id))
             if self.alert.is_some_and(|(alert, _)| alert.id == id))
         {
             self.alert = None;
@@ -436,7 +840,7 @@ impl App {
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.pending = Some(Pending {
             id: self.next_id,
-            kind,
+            request,
             deadline: now + RESULT_MS,
             next: now,
         });
@@ -465,6 +869,9 @@ impl App {
             });
         }
         let pending = self.pending.as_mut()?;
+        let Request::Agent(kind) = pending.request else {
+            return None;
+        };
         if now < pending.next || now >= pending.deadline {
             return None;
         }
@@ -472,7 +879,44 @@ impl App {
         Some(Action {
             session,
             id: pending.id,
-            kind: pending.kind,
+            kind,
         })
+    }
+
+    pub fn control(&mut self, now: u64) -> Option<Control> {
+        let LinkState::Connected(session) = self.link else {
+            return None;
+        };
+        let pending = self.pending.as_mut()?;
+        let Request::Control(kind) = pending.request else {
+            return None;
+        };
+        if now < pending.next || now >= pending.deadline {
+            return None;
+        }
+        pending.next = now + RETRY_MS;
+        Some(Control {
+            session,
+            id: pending.id,
+            kind,
+        })
+    }
+
+    fn play(&mut self, notes: &'static [melody::Note], now: u64) {
+        if self.volume() > 0 {
+            self.player.start(notes, now);
+        }
+    }
+
+    pub const fn volume(&self) -> u8 {
+        self.displays.settings.volume
+    }
+
+    pub const fn buzzer_output(&self) -> Buzz {
+        self.player.output()
+    }
+
+    pub const fn brightness(&self) -> u8 {
+        self.displays.settings.brightness
     }
 }

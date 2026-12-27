@@ -8,7 +8,7 @@
 pub const SPI_HZ: u32 = 31_250_000;
 
 /// Backlight brightness in percent. Too low: a dim picture.
-pub const BACKLIGHT_PERCENT: u8 = 100;
+pub const BACKLIGHT_STEPS: [u8; 5] = [25, 40, 60, 80, 100];
 /// The backlight is on when its pin is high. Wrong: the screen stays dark, though a torch shows a
 /// faint picture. A screen without a BLK pin ignores this.
 pub const BACKLIGHT_ON_HIGH: bool = true;

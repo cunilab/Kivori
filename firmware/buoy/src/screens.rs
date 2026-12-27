@@ -1,9 +1,12 @@
-//! The part 1 pictures. The board and PNG example draw the same 240×240 framebuffer.
+//! The board and PNG example draw the same 240×240 framebuffer.
 
 use crate::app::{LinkState, Picture, Screen, Sign};
 use crate::canvas::{Align, Canvas, Color, Style, U};
 use core::fmt::Write as _;
 use heapless::String;
+use kivori_protocol::buoy::displays::{
+    AgentHost, ControlStatus, Forecast, LimitKind, MediaState, Welcome,
+};
 use kivori_protocol::buoy::{Account, AgentState, Alert, AlertKind, Limit, LocalTime, ResultKind};
 
 const BG: Color = Color::rgb(0x05_0506);
@@ -21,12 +24,30 @@ pub fn is_animated(picture: &Picture) -> bool {
         && (picture.sign == Some(Sign::Tickle)
             || (picture.sign.is_none()
                 && picture.alert.is_none()
-                && picture.screen == Screen::LivingSea
-                && picture.usage.count != 0))
+                && picture.extras.welcome.is_none()
+                && ((matches!(picture.screen, Screen::LivingSea | Screen::SeaA)
+                    && picture.usage.count != 0)
+                    || (picture.screen == Screen::Music
+                        && picture.extras.music.is_some_and(|music| {
+                            crate::font::width(music.title.text(), 23, true) > 191
+                                || crate::font::width(music.artist.text(), 17, false) > 175
+                        })))))
 }
 
 pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
     canvas.clear(BG);
+    if picture.sign == Some(Sign::FocusDone) {
+        draw_sign(canvas, Sign::FocusDone, time_ms);
+        return;
+    }
+    if !matches!(picture.link, LinkState::Connected(_)) && picture.extras.focus.started {
+        if let Some(sign) = picture.sign {
+            draw_sign(canvas, sign, time_ms);
+        } else {
+            focus(canvas, picture);
+        }
+        return;
+    }
     match picture.link {
         LinkState::Waiting => card(
             canvas,
@@ -45,9 +66,18 @@ pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
                 draw_sign(canvas, sign, time_ms);
             } else if let Some(alert) = picture.alert {
                 draw_alert(canvas, alert);
+            } else if let Some(welcome) = picture.extras.welcome {
+                draw_welcome(canvas, welcome);
             } else {
                 match picture.screen {
-                    Screen::LivingSea | Screen::AllAccounts if picture.usage.count == 0 => {
+                    Screen::LivingSea
+                    | Screen::AllAccounts
+                    | Screen::SeaA
+                    | Screen::Rings
+                    | Screen::FuelDial
+                    | Screen::Forecast
+                        if picture.usage.count == 0 =>
+                    {
                         if picture.has_usage {
                             card(
                                 canvas,
@@ -60,10 +90,22 @@ pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
                             card(canvas, "AI usage", "Waiting for readings", "", BLUE);
                         }
                     }
-                    Screen::LivingSea => living_sea(canvas, picture, time_ms),
+                    Screen::LivingSea | Screen::SeaA => living_sea(canvas, picture, time_ms),
                     Screen::AllAccounts => accounts(canvas, picture),
-                    Screen::Clock => clock(canvas, picture.time, picture.show_date),
+                    Screen::Clock => clock(
+                        canvas,
+                        picture.time,
+                        picture.show_date,
+                        picture.extras.twelve_hour,
+                    ),
                     Screen::Agents => agents(canvas, picture),
+                    Screen::Rings => rings(canvas, picture),
+                    Screen::FuelDial => fuel(canvas, picture),
+                    Screen::Forecast => forecast(canvas, picture),
+                    Screen::Hands | Screen::ClockWithUsage => extra_clock(canvas, picture),
+                    Screen::Focus => focus(canvas, picture),
+                    Screen::Music => music(canvas, picture, time_ms),
+                    Screen::Load => load(canvas, picture),
                 }
             }
         }
@@ -180,6 +222,8 @@ fn draw_sign(c: &mut Canvas<'_>, sign: Sign, time: u64) {
         }
         Sign::Pending => card(c, "One moment", "", "", BLUE),
         Sign::NotConfirmed => card(c, "Not confirmed", "Check Kivori on your PC", "", AMBER),
+        Sign::FocusDone => face_card(c, ("Focus complete", "Well done!", ""), Face::Happy),
+        Sign::Control(status) => control(c, status),
         Sign::Result(result) => match result {
             ResultKind::AgentOpened => {
                 face_card(c, ("Agent opened", "On your PC", ""), Face::Happy)
@@ -257,7 +301,13 @@ fn notice(account: &Account, limit: Limit) -> &'static str {
 }
 
 fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
-    let account = &picture.usage.accounts[picture.account.min(picture.usage.accounts.len() - 1)];
+    let account = active_account(picture);
+    let sea_a = picture.screen == Screen::SeaA;
+    let primary = if sea_a {
+        account.headline
+    } else {
+        account.week
+    };
     if let Some(local) = picture.time {
         let hour = i32::from(local.time.hour);
         let day = (6..18).contains(&hour);
@@ -267,7 +317,7 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         c.disc(x, y, 9, if day { AMBER } else { Color::rgb(0xDF_E6FF) });
     }
     let mut eye_y = 83;
-    if let Some(left) = account.week.left() {
+    if let Some(left) = primary.left() {
         let surface = 240 - i32::from(left) * 24 / 10;
         eye_y = (surface - 20).clamp(66, 100);
         let fill = match left {
@@ -277,7 +327,7 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         };
         c.water(119, 4, fill, color(left), |x| wave(surface, time, x));
     }
-    if let Some(five) = account.five_hours.left() {
+    if let Some(five) = account.five_hours.left().filter(|_| !sea_a) {
         c.ring(120, 120, 114, 9, TRACK);
         c.arc(
             120,
@@ -293,8 +343,19 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         .any(|limit| limit.left().is_some_and(|left| left <= 20));
     let eye_y = eye_y + bob(time, 3_390, 4);
     eyes(c, eye_y, worried, WHITE);
-    let readout = number(account.week);
-    let name = fit_name(account.name.text(), Style::new(18, WHITE).bold(), 152);
+    let readout = number(primary);
+    let mut text = String::<28>::new();
+    if sea_a {
+        let _ = write!(
+            text,
+            "{}, {}",
+            account.name.text(),
+            kind_label(picture.extras.detail.headline)
+        );
+    } else {
+        let _ = text.push_str(account.name.text());
+    }
+    let name = fit_name(&text, Style::new(18, WHITE).bold(), 158);
     for (text, y, size) in [(&*readout, eye_y + 66, 42), (&*name, eye_y + 88, 18)] {
         c.text(
             text,
@@ -307,9 +368,21 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         );
         c.text(text, 120, y, Style::new(size, WHITE).bold());
     }
+    let note = notice(account, primary);
+    let mut other = String::<20>::new();
+    if sea_a && note.is_empty() {
+        let other_limit = match picture.extras.detail.headline {
+            LimitKind::Week => Some(("5h", account.five_hours)),
+            LimitKind::FiveHours => Some(("week", account.week)),
+            _ => None,
+        };
+        if let Some((name, limit)) = other_limit.filter(|(_, limit)| limit.left().is_some()) {
+            let _ = write!(other, "{name} {}", number(limit));
+        }
+    }
     label(
         c,
-        notice(account, account.week),
+        if other.is_empty() { note } else { &other },
         (eye_y + 108).min(208),
         13,
         WHITE,
@@ -359,7 +432,7 @@ fn accounts(c: &mut Canvas<'_>, picture: &Picture) {
     }
 }
 
-fn clock(c: &mut Canvas<'_>, time: Option<LocalTime>, expanded: bool) {
+fn clock(c: &mut Canvas<'_>, time: Option<LocalTime>, expanded: bool, twelve_hour: bool) {
     let Some(local) = time else {
         card(c, "Clock", "Waiting for PC time", "", BLUE);
         return;
@@ -371,9 +444,13 @@ fn clock(c: &mut Canvas<'_>, time: Option<LocalTime>, expanded: bool) {
             c.round_rect(x - 8, 51, 16, 23, 8, WHITE);
         }
     }
+    let (clock, period) = time_text(
+        u16::from(local.time.hour) * 60 + u16::from(local.time.minute),
+        twelve_hour,
+    );
     let mut text = String::<24>::new();
-    let _ = write!(text, "{:02}:{:02}", local.time.hour, local.time.minute);
-    c.text(&text, 120, 148, Style::new(52, WHITE).bold());
+    c.text(&clock, 120, 148, Style::new(52, WHITE).bold());
+    label(c, period, 162, 12, DIM);
     let day = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     let long = [
         "Monday",
@@ -404,6 +481,487 @@ fn clock(c: &mut Canvas<'_>, time: Option<LocalTime>, expanded: bool) {
             local.day
         );
         label(c, &text, 183, 19, DIM);
+    }
+}
+
+fn active_account(picture: &Picture) -> &Account {
+    &picture.usage.accounts[picture.account.min(picture.usage.accounts.len() - 1)]
+}
+
+fn kind_label(kind: LimitKind) -> &'static str {
+    match kind {
+        LimitKind::Week => "week",
+        LimitKind::FiveHours => "5h",
+        LimitKind::Other => "limit",
+        LimitKind::Unknown => "usage",
+    }
+}
+
+fn progress_ring(c: &mut Canvas<'_>, radius: i32, width: i32, left: Option<u8>, tint: Color) {
+    c.ring(120, 120, radius, width, TRACK);
+    if let Some(value) = left.filter(|&value| value <= 100) {
+        c.arc(
+            120,
+            120,
+            radius,
+            width,
+            i32::from(value) * 65536 / 100,
+            tint,
+        );
+    }
+}
+
+fn time_text(total_minute: u16, twelve: bool) -> (String<8>, &'static str) {
+    let hour = total_minute / 60 % 24;
+    let minute = total_minute % 60;
+    let mut text = String::new();
+    if twelve {
+        let hour12 = (hour + 11) % 12 + 1;
+        let _ = write!(text, "{hour12}:{minute:02}");
+        (text, if hour < 12 { "AM" } else { "PM" })
+    } else {
+        let _ = write!(text, "{hour:02}:{minute:02}");
+        (text, "")
+    }
+}
+
+fn time_context(minute: u16, weekday: Option<u8>, twelve: bool) -> String<24> {
+    let (time, period) = time_text(minute, twelve);
+    let mut text = String::new();
+    if let Some(day) = weekday.filter(|day| (1..=7).contains(day)) {
+        let day = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][usize::from(day - 1)];
+        let _ = write!(text, "{day} ");
+    }
+    let _ = text.push_str(&time);
+    if !period.is_empty() {
+        let _ = write!(text, " {period}");
+    }
+    text
+}
+
+fn rings(c: &mut Canvas<'_>, picture: &Picture) {
+    let account = active_account(picture);
+    progress_ring(
+        c,
+        106,
+        16,
+        account.week.left(),
+        account.week.left().map_or(DIM, color),
+    );
+    if account.five_hours != Limit::Absent {
+        progress_ring(c, 87, 7, account.five_hours.left(), BLUE);
+    }
+    label(
+        c,
+        &fit_name(account.name.text(), Style::new(19, DIM), 145),
+        84,
+        19,
+        DIM,
+    );
+    label(c, &number(account.headline), 135, 47, WHITE);
+    let note = notice(account, account.headline);
+    let mut header = String::<20>::new();
+    let _ = write!(
+        header,
+        "{} left",
+        kind_label(picture.extras.detail.headline)
+    );
+    label(
+        c,
+        if note.is_empty() { &header } else { note },
+        158,
+        15,
+        DIM,
+    );
+    if note.is_empty() {
+        let detail = picture.extras.detail;
+        if let Some(minute) = detail.reset_minute {
+            label(
+                c,
+                &time_context(minute, detail.reset_weekday, picture.extras.twelve_hour),
+                178,
+                14,
+                DIM,
+            );
+        } else {
+            label(c, "Reset unknown", 178, 14, DIM);
+        }
+    }
+}
+
+/// Points on a watch face in 6-degree steps. Quarter-turn reduction keeps the table small.
+fn point(step: i32, radius: i32) -> (i32, i32) {
+    const SIN: [i32; 16] = [
+        0, 105, 208, 309, 407, 500, 588, 669, 743, 809, 866, 914, 951, 978, 995, 1000,
+    ];
+    let sin = |angle: i32| {
+        let angle = angle.rem_euclid(60) as usize;
+        match angle {
+            0..=15 => SIN[angle],
+            16..=30 => SIN[30 - angle],
+            31..=45 => -SIN[angle - 30],
+            _ => -SIN[60 - angle],
+        }
+    };
+    (
+        120 + sin(step) * radius / 1000,
+        120 - sin(step + 15) * radius / 1000,
+    )
+}
+
+fn fuel(c: &mut Canvas<'_>, picture: &Picture) {
+    let account = active_account(picture);
+    for step in 0..=10 {
+        let major = step % 5 == 0;
+        let angle = -20 + step * 4;
+        c.line(
+            point(angle, 108),
+            point(angle, if major { 90 } else { 98 }),
+            if major { 5 } else { 3 },
+            if step <= 2 { RED } else { WHITE },
+        );
+    }
+    if let Some(left) = account.headline.left() {
+        c.line(
+            (120, 120),
+            point(-20 + (i32::from(left) * 40 + 50) / 100, 81),
+            7,
+            AMBER,
+        );
+        c.disc(120, 120, 10, AMBER);
+    } else {
+        label(c, notice(account, account.headline), 122, 17, DIM);
+    }
+    label(c, &number(account.headline), 176, 34, WHITE);
+    let name = fit_name(account.name.text(), Style::new(17, DIM), 140);
+    label(c, &name, 199, 17, DIM);
+    if matches!(account.headline, Limit::Stale { .. }) {
+        label(c, "Last reading", 218, 12, AMBER);
+    }
+}
+
+fn forecast(c: &mut Canvas<'_>, picture: &Picture) {
+    let account = active_account(picture);
+    let detail = picture.extras.detail;
+    let valid = matches!(account.headline, Limit::Fresh { .. });
+    let result = if valid {
+        detail.forecast
+    } else {
+        Forecast::Unavailable
+    };
+    match result {
+        Forecast::MayRunOut(minute) => {
+            eyes(c, 66, true, WHITE);
+            label(
+                c,
+                &time_context(minute, detail.forecast_weekday, picture.extras.twelve_hour),
+                148,
+                27,
+                AMBER,
+            );
+            label(c, "May run out", 173, 18, WHITE);
+        }
+        Forecast::Lasts => {
+            expression(c, Face::Happy, 66, 65);
+            label(c, "Likely lasts", 148, 28, GREEN);
+            label(c, "At this pace", 173, 18, WHITE);
+        }
+        Forecast::Learning => {
+            expression(c, Face::Wide, 66, 55);
+            label(c, "Still learning", 150, 24, WHITE);
+        }
+        Forecast::Unavailable => {
+            expression(c, Face::Sleep, 66, 65);
+            label(c, "No estimate", 148, 26, WHITE);
+            let note = if valid {
+                "Reset or window unknown"
+            } else {
+                notice(account, account.headline)
+            };
+            label(c, note, 173, 14, DIM);
+        }
+    }
+    label(
+        c,
+        &fit_name(account.name.text(), Style::new(18, DIM), 160),
+        111,
+        18,
+        DIM,
+    );
+    if valid {
+        if let Some(minute) = detail.reset_minute {
+            let reset = time_context(minute, detail.reset_weekday, picture.extras.twelve_hour);
+            let mut caption = String::<32>::new();
+            let _ = write!(caption, "Resets {reset}");
+            label(c, &caption, 197, 14, DIM);
+        }
+    }
+}
+
+fn extra_clock(c: &mut Canvas<'_>, picture: &Picture) {
+    let Some(local) = picture.time else {
+        card(c, "Clock", "Waiting for PC time", "", BLUE);
+        return;
+    };
+    if picture.screen == Screen::Hands {
+        for step in 0..12 {
+            let major = step % 3 == 0;
+            let angle = step * 5;
+            c.line(
+                point(angle, 109),
+                point(angle, if major { 92 } else { 100 }),
+                if major { 5 } else { 3 },
+                WHITE,
+            );
+        }
+        let minute = i32::from(local.time.minute);
+        c.line(
+            (120, 120),
+            point(i32::from(local.time.hour) * 5 + minute / 12, 54),
+            9,
+            WHITE,
+        );
+        c.line((120, 120), point(minute, 83), 6, WHITE);
+        c.line(
+            (120, 120),
+            point(i32::from(local.time.second), 90),
+            3,
+            AMBER,
+        );
+        c.disc(120, 120, 7, AMBER);
+    } else {
+        let limit = active_account(picture).headline;
+        progress_ring(c, 109, 12, limit.left(), limit.left().map_or(DIM, color));
+        let total = u16::from(local.time.hour) * 60 + u16::from(local.time.minute);
+        let (text, period) = time_text(total, picture.extras.twelve_hour);
+        label(c, &text, 134, 51, WHITE);
+        label(c, period, 151, 14, DIM);
+        if !picture.show_date {
+            if picture.usage.count == 0 || limit.left().is_none() {
+                label(c, "Usage unknown", 177, 16, DIM);
+            } else if matches!(limit, Limit::Stale { .. }) {
+                label(c, "Last reading", 177, 16, AMBER);
+            } else {
+                let mut text = String::<28>::new();
+                let _ = write!(
+                    text,
+                    "{} {}",
+                    active_account(picture).name.text(),
+                    number(limit)
+                );
+                label(c, &text, 177, 16, DIM);
+            }
+        }
+    }
+    if picture.show_date {
+        let months = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        if let Some(month) = months.get(usize::from(local.month).wrapping_sub(1)) {
+            let mut text = String::<12>::new();
+            let _ = write!(text, "{} {month}", local.day);
+            c.round_rect(81, 158, 78, 22, 7, BG);
+            label(c, &text, 176, 17, AMBER);
+        }
+    }
+}
+
+fn focus(c: &mut Canvas<'_>, picture: &Picture) {
+    let focus = picture.extras.focus;
+    progress_ring(c, 108, 12, Some((focus.seconds / 15).min(100) as u8), BLUE);
+    if focus.running {
+        eyes(c, 72, false, WHITE);
+    } else {
+        expression(c, Face::Sleep, 72, 55);
+    }
+    let mut time = String::<8>::new();
+    let _ = write!(time, "{:02}:{:02}", focus.seconds / 60, focus.seconds % 60);
+    label(c, &time, 143, 42, WHITE);
+    label(
+        c,
+        if focus.running {
+            "Focus"
+        } else if focus.seconds == 0 || !focus.started {
+            "Double tap to start"
+        } else {
+            "Double tap to resume"
+        },
+        172,
+        16,
+        DIM,
+    );
+}
+
+fn moving_text(c: &mut Canvas<'_>, text: &str, (y, width): (i32, i32), style: Style, time: u64) {
+    if crate::font::width(text, style.size, style.bold) <= width {
+        c.text(text, 120, y, style);
+        return;
+    }
+    let mut end = text.len();
+    while crate::font::width(&text[..end], style.size, style.bold) > width {
+        end -= 1;
+    }
+    let travel = text.len() - end;
+    let step = (time / 175) as usize % (travel + 16);
+    let start = step.saturating_sub(8).min(travel);
+    let mut end = start + 1;
+    while end < text.len()
+        && crate::font::width(&text[start..=end], style.size, style.bold) <= width
+    {
+        end += 1;
+    }
+    c.text(&text[start..end], 120, y, style);
+}
+
+fn music(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
+    let Some(media) = picture.extras.music else {
+        card(c, "Music", "Waiting for your PC", "", BLUE);
+        return;
+    };
+    let message = match media.state {
+        MediaState::Unknown => "Music unavailable",
+        MediaState::Stopped => "Nothing playing",
+        MediaState::Playing => "Song playing",
+        MediaState::Paused => "Song paused",
+    };
+    c.line((104, 92), (104, 48), 7, BLUE);
+    c.line((104, 48), (142, 40), 7, BLUE);
+    c.line((142, 40), (142, 84), 7, BLUE);
+    c.disc(96, 92, 10, BLUE);
+    c.disc(134, 84, 10, BLUE);
+    let title = media.title.text();
+    moving_text(
+        c,
+        if title.is_empty() { message } else { title },
+        (137, 191),
+        Style::new(23, WHITE).bold(),
+        time,
+    );
+    moving_text(
+        c,
+        media.artist.text(),
+        (162, 175),
+        Style::new(17, DIM),
+        time,
+    );
+    match media.state {
+        MediaState::Playing => {
+            for x in [109, 129] {
+                c.round_rect(x - 4, 180, 8, 25, 4, WHITE);
+            }
+        }
+        MediaState::Paused => c.path("M110 178L134 192L110 206L110 178", 4, WHITE),
+        _ => {}
+    }
+}
+
+fn load(c: &mut Canvas<'_>, picture: &Picture) {
+    let load = picture.extras.load.unwrap_or_default();
+    let value = if picture.extras.memory {
+        load.memory
+    } else {
+        load.cpu
+    }
+    .filter(|&v| v <= 100);
+    progress_ring(c, 108, 12, value, BLUE);
+    label(
+        c,
+        if picture.extras.memory {
+            "Memory"
+        } else {
+            "Processor"
+        },
+        94,
+        21,
+        DIM,
+    );
+    if let Some(value) = value {
+        let mut text = String::<8>::new();
+        let _ = write!(text, "{value}%");
+        label(c, &text, 148, 48, WHITE);
+        if !picture.extras.memory {
+            label(
+                c,
+                if load.high {
+                    "Computer is busy"
+                } else {
+                    "Computer is fine"
+                },
+                176,
+                17,
+                if load.high { AMBER } else { GREEN },
+            );
+        }
+    } else {
+        label(c, "--", 144, 44, WHITE);
+        label(c, "Reading unavailable", 177, 16, DIM);
+    }
+}
+
+fn draw_welcome(c: &mut Canvas<'_>, welcome: Welcome) {
+    expression(c, Face::Happy, 57, 60);
+    label(c, "Welcome back", 100, 21, DIM);
+    let mut text = String::<24>::new();
+    if welcome.finished != 0 {
+        let _ = write!(text, "{} finished", welcome.finished);
+        label(c, &text, 132, 23, GREEN);
+        text.clear();
+    }
+    if welcome.needs_you != 0 {
+        let _ = write!(
+            text,
+            "{} need{} you",
+            welcome.needs_you,
+            if welcome.needs_you == 1 { "s" } else { "" }
+        );
+        label(c, &text, 161, 23, AMBER);
+        text.clear();
+    }
+    if welcome.minutes == 0 {
+        let _ = text.push_str("Away under a minute");
+    } else {
+        let _ = write!(text, "Away {} min", welcome.minutes);
+    }
+    label(c, &text, 192, 16, DIM);
+}
+
+fn control(c: &mut Canvas<'_>, status: ControlStatus) {
+    match status {
+        ControlStatus::MediaDispatched | ControlStatus::Unconfirmed => {
+            card(c, "Not confirmed", "Check your PC", "", AMBER);
+        }
+        ControlStatus::Unavailable => card(c, "Unavailable", "On this computer", "", AMBER),
+        ControlStatus::Locked => face_card(c, ("PC locked", "See you soon", ""), Face::Sleep),
+        ControlStatus::AgentAttention => card(c, "Look at the taskbar", "", "", AMBER),
+        ControlStatus::AgentOpened(host) => {
+            let title = match host {
+                AgentHost::Agent => "Agent opened",
+                AgentHost::Orca => "Orca opened",
+                AgentHost::WindowsTerminal => "Terminal opened",
+                AgentHost::VsCode => "VS Code opened",
+            };
+            face_card(c, (title, "On your PC", ""), Face::Happy);
+        }
+        ControlStatus::MicrophoneOn | ControlStatus::MicrophoneMuted => {
+            let muted = status == ControlStatus::MicrophoneMuted;
+            let tint = if muted { WHITE } else { GREEN };
+            c.round_frame(102, 48, 36, 65, 17, 6, tint);
+            c.path(
+                "M86 92Q86 128 120 128Q154 128 154 92M120 128L120 148",
+                7,
+                tint,
+            );
+            if muted {
+                c.line((78, 46), (162, 148), 9, RED);
+            }
+            label(
+                c,
+                if muted { "Mic muted" } else { "Mic on" },
+                187,
+                23,
+                if muted { RED } else { GREEN },
+            );
+        }
     }
 }
 

@@ -15,7 +15,8 @@ const VERSION: ProtocolVersion = ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_M
 const CAPS: Capabilities = Capabilities::PRODUCT_IDENTITY_V1
     .union(Capabilities::HOST_TAKEOVERS_V1)
     .union(Capabilities::BUOY_LINK_V1)
-    .union(Capabilities::BUOY_ATTENTION_V1);
+    .union(Capabilities::BUOY_ATTENTION_V1)
+    .union(Capabilities::BUOY_DISPLAYS_V1);
 
 /// The RP2040 CDC bootloader gesture, matching Pip.
 pub const fn requests_bootloader(baud: u32, dtr: bool) -> bool {
@@ -29,6 +30,8 @@ include!(concat!(env!("OUT_DIR"), "/identity.rs"));
 pub enum Event {
     State(LinkState),
     Data(Message),
+    DisplaysConnected(u32),
+    Usage(kivori_protocol::buoy::Usage, u16),
 }
 
 pub struct Link {
@@ -108,6 +111,12 @@ impl Link {
                 hw_rev: None,
                 source: IdentitySource::Build,
             }));
+            if ready
+                .negotiated_caps
+                .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::BUOY_DISPLAYS_V1))
+            {
+                return Some(Event::DisplaysConnected(nonce));
+            }
             return Some(Event::State(
                 if ready.negotiated_caps.contains(Capabilities::BUOY_LINK_V1) {
                     LinkState::Connected(nonce)
@@ -118,6 +127,7 @@ impl Link {
         }
 
         let (nonce, caps) = self.online?;
+        let displays = caps.contains(Capabilities::BUOY_DISPLAYS_V1);
         let for_session = match message {
             Message::Ping(ping) => {
                 self.last_rx = now;
@@ -133,10 +143,19 @@ impl Link {
             Message::BuoyTime(data) => data.session,
             Message::BuoyAlert(data) => data.session,
             Message::BuoyResult(data) => data.session,
+            Message::BuoySettings(data) if displays => data.session,
+            Message::BuoyUsageDetails(data) if displays => data.session,
+            Message::BuoyMedia(data) if displays => data.session,
+            Message::BuoyLoad(data) if displays => data.session,
+            Message::BuoyWelcome(data) if displays => data.session,
+            Message::BuoyControlResult(data) if displays => data.session,
             _ => return None,
         };
         if for_session == nonce && caps.contains(Capabilities::BUOY_LINK_V1) {
             self.last_rx = now;
+            if let Message::BuoyUsage(usage) = message {
+                return Some(Event::Usage(usage, header.seq));
+            }
             return Some(Event::Data(message));
         }
         None
@@ -208,6 +227,14 @@ impl Link {
             nonce == action.session && caps.contains(Capabilities::BUOY_LINK_V1)
         }) {
             self.send(&Message::BuoyAction(action));
+        }
+    }
+
+    pub fn send_control(&mut self, control: kivori_protocol::buoy::displays::Control) {
+        if self.online.is_some_and(|(nonce, caps)| {
+            nonce == control.session && caps.contains(Capabilities::BUOY_DISPLAYS_V1)
+        }) {
+            self.send(&Message::BuoyControl(control));
         }
     }
 

@@ -130,12 +130,13 @@ impl BuzzerPin for BuzzerGpio {
     }
 }
 
-/// A square wave of this pitch on both channels of a slice.
-fn set_pitch<I: SliceId>(slice: &mut Slice<I, FreeRunning>, divider: u8, top: u16) {
+/// Equal positive and negative pulses on the bridge, separated by a quiet portion of the period.
+fn set_pitch<I: SliceId>(slice: &mut Slice<I, FreeRunning>, divider: u8, top: u16, volume: u8) {
     slice.set_div_int(divider);
     slice.set_top(top);
-    let _ = slice.channel_a.set_duty_cycle(top / 2);
-    let _ = slice.channel_b.set_duty_cycle(top / 2);
+    let pulse = (u32::from(top) * u32::from(volume) / 200) as u16;
+    let _ = slice.channel_a.set_duty_cycle(pulse);
+    let _ = slice.channel_b.set_duty_cycle(top - pulse);
 }
 
 /// Starts or stops the bridge's two slices in one write, so that their counters run in step.
@@ -156,18 +157,21 @@ struct Buzzer {
     /// The louder wiring's slices. Channel B of each is upside down.
     bridge: (Slice<Pwm5, FreeRunning>, Slice<Pwm6, FreeRunning>),
     clock_hz: u32,
+    volume: u8,
 }
 
 impl Buzzer {
-    fn apply(&mut self, buzz: Buzz) {
+    fn apply(&mut self, buzz: Buzz, volume: u8) {
+        self.volume = volume;
+        let buzz = if volume == 0 { Buzz::Silent } else { buzz };
         if let Buzz::Tone(hz) = buzz {
             let (divider, top) = pwm_for(self.clock_hz, hz);
-            set_pitch(&mut self.single, divider, top);
+            set_pitch(&mut self.single, divider, top, volume);
             // Out of step the bridge gets quiet, so its slices count from 0 again together.
             run_bridge(false);
             let (first, second) = &mut self.bridge;
-            set_pitch(first, divider, top);
-            set_pitch(second, divider, top);
+            set_pitch(first, divider, top, volume);
+            set_pitch(second, divider, top, volume);
             first.set_counter(0);
             second.set_counter(0);
             run_bridge(true);
@@ -205,8 +209,11 @@ fn TIMER_IRQ_0() {
         let _ = tick.alarm.schedule(TICK);
         let now = now_ms(&tick.timer);
         let touched = tick.touch.is_high().unwrap_or(false);
-        if let Some(buzz) = tick.app.sample(touched, now) {
-            tick.buzzer.apply(buzz);
+        let changed = tick.app.sample(touched, now);
+        let volume = tick.app.volume();
+        if changed.is_some() || tick.buzzer.volume != volume {
+            tick.buzzer
+                .apply(changed.unwrap_or_else(|| tick.app.buzzer_output()), volume);
         }
     });
 }
@@ -353,6 +360,7 @@ fn main() -> ! {
                 single,
                 bridge,
                 clock_hz,
+                volume: 100,
             },
         });
     });
@@ -385,6 +393,7 @@ fn main() -> ! {
     let mut drawn: Option<Picture> = None;
     let mut next_frame = 0;
     let mut lit = false;
+    let mut current_brightness = 0;
     let mut retry_transfer = false;
     loop {
         watchdog.feed();
@@ -408,8 +417,20 @@ fn main() -> ! {
         if let Some(action) = with_tick(|tick| tick.app.action(now)).flatten() {
             link.send_action(action);
         }
+        if let Some(control) = with_tick(|tick| tick.app.control(now)).flatten() {
+            link.send_control(control);
+        }
         link.consume(usb::write(link.outgoing()));
-        let picture = with_tick(|tick| tick.app.picture(now)).expect("touch tick is installed");
+        let (picture, brightness) =
+            with_tick(|tick| (tick.app.picture(now), tick.app.brightness()))
+                .expect("touch tick is installed");
+        if lit && current_brightness != brightness {
+            let duty = config::BACKLIGHT_STEPS[usize::from(brightness - 1)];
+            let _ = backlight
+                .channel_b
+                .set_duty_cycle_percent(backlight_duty(duty));
+            current_brightness = brightness;
+        }
         let redraw =
             drawn != Some(picture) || (screens::is_animated(&picture) && now >= next_frame);
         if !(redraw || (retry_transfer && now >= next_frame)) {
@@ -440,10 +461,12 @@ fn main() -> ! {
                 .is_ok()
         });
         if !lit && !retry_transfer {
+            let duty = config::BACKLIGHT_STEPS[usize::from(brightness - 1)];
             let _ = backlight
                 .channel_b
-                .set_duty_cycle_percent(backlight_duty(config::BACKLIGHT_PERCENT));
+                .set_duty_cycle_percent(backlight_duty(duty));
             lit = true;
+            current_brightness = brightness;
         }
     }
 }

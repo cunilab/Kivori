@@ -123,6 +123,11 @@ impl Player {
         self.sweeping = false;
     }
 
+    /// Output after the last tick, used to update volume during an unchanged note.
+    pub const fn output(&self) -> Buzz {
+        self.out
+    }
+
     /// The pitch the sound check is on, to the nearest 100 Hz, for the screen.
     pub fn sweep_label_hz(&self) -> Option<u16> {
         match self.out {

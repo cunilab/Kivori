@@ -1,5 +1,6 @@
 use kivori_buoy::app::{App, LinkState, Screen, Sign};
 use kivori_buoy::link::Event;
+use kivori_protocol::buoy::displays::{Display, DisplaySettings, Preferences, Welcome};
 use kivori_protocol::buoy::{
     Account, ActionKind, Agent, AgentState, Agents, Alert, AlertKind, Limit, Name, Usage,
 };
@@ -9,6 +10,94 @@ fn sample(app: &mut App, touched: bool, start: u64, end: u64) {
     for at in start..end {
         app.sample(touched, at);
     }
+}
+
+fn preferences(app: &mut App, session: u32, settings: DisplaySettings, now: u64) {
+    app.receive(
+        Event::Data(Message::BuoySettings(Preferences {
+            session,
+            settings,
+            twelve_hour: true,
+        })),
+        now,
+    );
+}
+
+#[test]
+fn focus_survives_host_exit_and_reconnect_and_only_requests_interrupt_it() {
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    let mut settings = DisplaySettings::default();
+    settings.order.swap(0, Display::Focus as usize);
+    preferences(&mut app, 1, settings, 0);
+    assert_eq!(app.picture(0).screen, Screen::Focus);
+    for at in [1, 151] {
+        sample(&mut app, true, at, at + 60);
+        sample(&mut app, false, at + 60, at + 149);
+    }
+    sample(&mut app, false, 300, 600);
+    assert!(app.picture(600).extras.focus.running);
+    for (at, kind) in [
+        (700, AlertKind::Finished),
+        (800, AlertKind::UsageLow),
+        (900, AlertKind::LimitReset),
+        (1_000, AlertKind::NeedsYou),
+    ] {
+        app.receive(
+            Event::Data(Message::BuoyAlert(Alert {
+                session: 1,
+                id: at as u32,
+                kind,
+                name: Name::from_text("Claude"),
+            })),
+            at,
+        );
+        assert_eq!(app.picture(at).alert.is_some(), kind == AlertKind::NeedsYou);
+    }
+    app.receive(Event::State(LinkState::Closed), 2_000);
+    assert!(app.picture(5_000).extras.focus.running);
+    app.receive(Event::DisplaysConnected(2), 6_000);
+    preferences(&mut app, 2, settings, 6_000);
+    assert!(app.picture(10_000).extras.focus.seconds <= 1_491);
+    app.sample(false, 1_501_000);
+    assert_eq!(app.picture(1_501_000).sign, Some(Sign::FocusDone));
+}
+
+#[test]
+fn settings_arrive_before_alerts_and_manual_mode_blocks_welcome() {
+    let mut app = App::new();
+    let alert = Message::BuoyAlert(Alert {
+        session: 1,
+        id: 7,
+        kind: AlertKind::NeedsYou,
+        name: Name::from_text("Claude"),
+    });
+    app.receive(Event::DisplaysConnected(1), 0);
+    app.receive(Event::Data(alert), 10);
+    assert!(app.picture(10).alert.is_none());
+    assert!(app.action(10).is_none());
+    let settings = DisplaySettings {
+        by_itself: false,
+        volume: 0,
+        brightness: 1,
+        ..DisplaySettings::default()
+    };
+    preferences(&mut app, 1, settings, 30);
+    app.receive(
+        Event::Data(Message::BuoyWelcome(Welcome {
+            session: 1,
+            id: 1,
+            finished: 2,
+            needs_you: 1,
+            minutes: 10,
+        })),
+        40,
+    );
+    assert!(app.picture(40).extras.welcome.is_none());
+    app.receive(Event::Data(alert), 50);
+    assert!(app.picture(50).alert.is_some());
+    assert!(app.sample(false, 51).is_none());
+    assert_eq!(app.brightness(), 1);
 }
 
 #[test]
