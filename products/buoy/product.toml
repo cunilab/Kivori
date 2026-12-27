@@ -2,6 +2,9 @@ display_name = "Kivori Buoy"
 short_name = "Buoy"
 model = "KV-B1"
 public_catalog = false
+announced = false
+recognition_hint = "Round screen with a touch sensor"
+desktop_features = ["usage-displays", "ai-accounts", "touch"]
 required_capabilities = ["PRODUCT_IDENTITY_V1", "HOST_TAKEOVERS_V1", "BUOY_LINK_V1"]
 
 [boards.rp2040-zero]
