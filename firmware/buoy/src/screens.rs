@@ -1,6 +1,6 @@
 //! The board and PNG example draw the same 240×240 framebuffer.
 
-use crate::app::{LinkState, Picture, Screen, Sign, TouchMotion};
+use crate::app::{Layer, LinkState, Picture, Screen, Sign, TouchMotion};
 use crate::canvas::{Align, Canvas, Color, Style, U};
 use core::fmt::Write as _;
 use heapless::String;
@@ -21,17 +21,15 @@ const TRACK: Color = Color::rgb(0x2A_2A30);
 #[must_use]
 pub fn is_animated(picture: &Picture) -> bool {
     matches!(picture.link, LinkState::Connected(_))
-        && (picture.sign == Some(Sign::Tickle)
-            || (picture.sign.is_none()
-                && picture.alert.is_none()
-                && picture.extras.welcome.is_none()
-                && ((matches!(picture.screen, Screen::LivingSea | Screen::SeaA)
-                    && picture.usage.count != 0)
-                    || (picture.screen == Screen::Music
-                        && picture.extras.music.is_some_and(|music| {
-                            crate::font::width(music.title.text(), 23, true) > 191 * U
-                                || crate::font::width(music.artist.text(), 17, false) > 175 * U
-                        })))))
+        && match picture.layer() {
+            Layer::Sign(sign) => sign == Sign::Tickle,
+            Layer::Display(Screen::LivingSea | Screen::SeaA) => picture.usage.count != 0,
+            Layer::Display(Screen::Music) => picture.extras.music.is_some_and(|music| {
+                crate::font::width(music.title.text(), 23, true) > 191 * U
+                    || crate::font::width(music.artist.text(), 17, false) > 175 * U
+            }),
+            _ => false,
+        }
 }
 
 pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
@@ -45,19 +43,18 @@ pub fn draw(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
 
 fn draw_picture(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
     canvas.clear(BG);
-    if picture.sign == Some(Sign::FocusDone) {
-        draw_sign(canvas, Sign::FocusDone, time_ms);
-        return;
+    match picture.layer() {
+        Layer::Sign(sign) => draw_sign(canvas, sign, time_ms),
+        Layer::Offline => draw_offline(canvas, picture.link),
+        Layer::Welcome(welcome) => draw_welcome(canvas, welcome),
+        Layer::Alert(alert) => draw_alert(canvas, alert),
+        Layer::Display(screen) => draw_display(canvas, picture, screen, time_ms),
     }
-    if !matches!(picture.link, LinkState::Connected(_)) && picture.extras.focus.started {
-        if let Some(sign) = picture.sign {
-            draw_sign(canvas, sign, time_ms);
-        } else {
-            focus(canvas, picture);
-        }
-        return;
-    }
-    match picture.link {
+}
+
+fn draw_offline(canvas: &mut Canvas<'_>, link: LinkState) {
+    match link {
+        LinkState::Connected(_) => {}
         LinkState::Waiting => card(
             canvas,
             "Waiting for Kivori",
@@ -70,54 +67,47 @@ fn draw_picture(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
         LinkState::UpdateApp => card(canvas, "Update Kivori", "On your PC", "", AMBER),
         LinkState::UpdateBuoy => card(canvas, "Update Buoy", "In Kivori on your PC", "", AMBER),
         LinkState::Updating => card(canvas, "Updating Buoy", "", "", BLUE),
-        LinkState::Connected(_) => {
-            if let Some(sign) = picture.sign {
-                draw_sign(canvas, sign, time_ms);
-            } else if let Some(welcome) = picture.extras.welcome {
-                draw_welcome(canvas, welcome);
-            } else if let Some(alert) = picture.alert {
-                draw_alert(canvas, alert);
+    }
+}
+
+fn draw_display(canvas: &mut Canvas<'_>, picture: &Picture, screen: Screen, time_ms: u64) {
+    match screen {
+        Screen::LivingSea
+        | Screen::AllAccounts
+        | Screen::SeaA
+        | Screen::Rings
+        | Screen::FuelDial
+        | Screen::Forecast
+            if picture.usage.count == 0 =>
+        {
+            if picture.has_usage {
+                card(
+                    canvas,
+                    "Hello!",
+                    "Open AI accounts",
+                    "in Kivori on your PC",
+                    BLUE,
+                );
             } else {
-                match picture.screen {
-                    Screen::LivingSea
-                    | Screen::AllAccounts
-                    | Screen::SeaA
-                    | Screen::Rings
-                    | Screen::FuelDial
-                    | Screen::Forecast
-                        if picture.usage.count == 0 =>
-                    {
-                        if picture.has_usage {
-                            card(
-                                canvas,
-                                "Hello!",
-                                "Open AI accounts",
-                                "in Kivori on your PC",
-                                BLUE,
-                            );
-                        } else {
-                            card(canvas, "AI usage", "Waiting for readings", "", BLUE);
-                        }
-                    }
-                    Screen::LivingSea | Screen::SeaA => living_sea(canvas, picture, time_ms),
-                    Screen::AllAccounts => accounts(canvas, picture),
-                    Screen::Clock => clock(
-                        canvas,
-                        picture.time,
-                        picture.show_date,
-                        picture.extras.twelve_hour,
-                    ),
-                    Screen::Agents => agents(canvas, picture),
-                    Screen::Rings => rings(canvas, picture),
-                    Screen::FuelDial => fuel(canvas, picture),
-                    Screen::Forecast => forecast(canvas, picture),
-                    Screen::Hands | Screen::ClockWithUsage => extra_clock(canvas, picture),
-                    Screen::Focus => focus(canvas, picture),
-                    Screen::Music => music(canvas, picture, time_ms),
-                    Screen::Load => load(canvas, picture),
-                }
+                card(canvas, "AI usage", "Waiting for readings", "", BLUE);
             }
         }
+        Screen::LivingSea | Screen::SeaA => living_sea(canvas, picture, time_ms),
+        Screen::AllAccounts => accounts(canvas, picture),
+        Screen::Clock => clock(
+            canvas,
+            picture.time,
+            picture.show_date,
+            picture.extras.twelve_hour,
+        ),
+        Screen::Agents => agents(canvas, picture),
+        Screen::Rings => rings(canvas, picture),
+        Screen::FuelDial => fuel(canvas, picture),
+        Screen::Forecast => forecast(canvas, picture),
+        Screen::Hands | Screen::ClockWithUsage => extra_clock(canvas, picture),
+        Screen::Focus => focus(canvas, picture),
+        Screen::Music => music(canvas, picture, time_ms),
+        Screen::Load => load(canvas, picture),
     }
 }
 

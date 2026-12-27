@@ -1,6 +1,6 @@
 use kivori_buoy::app::{App, LinkState, Screen, Sign};
 use kivori_buoy::link::Event;
-use kivori_protocol::buoy::displays::{Display, DisplaySettings, Preferences, Welcome};
+use kivori_protocol::buoy::displays::{Display, DisplaySettings, Hold, Preferences, Welcome};
 use kivori_protocol::buoy::{
     Account, ActionKind, Agent, AgentState, Agents, Alert, AlertKind, Limit, Name, Usage,
 };
@@ -164,8 +164,13 @@ fn a_triple_tap_on_needs_you_never_requests_an_open_and_hold_requests_later() {
     sample(&mut app, false, 480, 1000);
     assert!(app.action(1000).is_none());
 
-    sample(&mut app, true, 1000, 2001);
-    assert_eq!(app.action(2001).unwrap().kind, ActionKind::Later(7));
+    // Kivori repeats a waiting request every second.
+    alert(&mut app, 42, 7, AlertKind::NeedsYou, 2_000);
+    assert_eq!(app.action(2_000).unwrap().kind, ActionKind::Seen(7));
+    sample(&mut app, false, 1000, 2_400);
+    assert_eq!(app.picture(2_400).sign, None);
+    sample(&mut app, true, 2_400, 3_401);
+    assert_eq!(app.action(3_401).unwrap().kind, ActionKind::Later(7));
 }
 
 #[test]
@@ -296,4 +301,86 @@ fn another_touch_ends_the_slide_and_still_counts() {
         }
     }
     assert_eq!(app.picture(700).screen, Screen::Agents);
+}
+
+fn alert(app: &mut App, session: u32, id: u32, kind: AlertKind, now: u64) {
+    app.receive(
+        Event::Data(Message::BuoyAlert(Alert {
+            session,
+            id,
+            kind,
+            name: Name::from_text("Claude"),
+        })),
+        now,
+    );
+}
+
+/// A connected board with the given hold choice.
+fn holding(hold: Hold) -> App {
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    preferences(&mut app, 1, with_hold(hold), 0);
+    app
+}
+
+fn with_hold(hold: Hold) -> DisplaySettings {
+    DisplaySettings {
+        hold,
+        ..DisplaySettings::default()
+    }
+}
+
+/// Nothing was asked of the PC and no quiet mode or result was shown.
+fn assert_nothing_done(app: &mut App, now: u64, what: &str) {
+    assert_eq!(app.action(now), None, "{what}");
+    assert_eq!(app.control(now), None, "{what}");
+    assert_eq!(app.picture(now).sign, None, "{what}");
+}
+
+const HOLDS: [Hold; 3] = [Hold::Quiet, Hold::Microphone, Hold::Lock];
+
+#[test]
+fn a_hold_to_say_later_does_nothing_else_when_the_request_is_resolved_meanwhile() {
+    for hold in HOLDS {
+        let mut app = holding(hold);
+        alert(&mut app, 1, 7, AlertKind::NeedsYou, 10);
+        assert_eq!(app.action(10).unwrap().kind, ActionKind::Seen(7));
+        sample(&mut app, true, 100, 600);
+        alert(&mut app, 1, 7, AlertKind::Cleared, 600);
+        sample(&mut app, true, 600, 1_300);
+        assert_nothing_done(&mut app, 1_300, &format!("{hold:?}"));
+    }
+}
+
+#[test]
+fn a_request_that_arrives_during_a_hold_is_not_put_off() {
+    for hold in HOLDS {
+        let mut app = holding(hold);
+        sample(&mut app, true, 100, 600);
+        alert(&mut app, 1, 7, AlertKind::NeedsYou, 600);
+        assert_eq!(app.action(600).unwrap().kind, ActionKind::Seen(7));
+        sample(&mut app, true, 600, 1_300);
+        assert_nothing_done(&mut app, 1_300, &format!("{hold:?}"));
+        assert_eq!(app.picture(1_300).alert.map(|a| a.id), Some(7));
+    }
+}
+
+#[test]
+fn a_hold_does_nothing_after_a_new_session_or_a_new_hold_choice() {
+    let mut app = holding(Hold::Lock);
+    sample(&mut app, true, 100, 600);
+    app.receive(Event::DisplaysConnected(2), 600);
+    preferences(&mut app, 2, with_hold(Hold::Lock), 600);
+    sample(&mut app, true, 600, 1_300);
+    assert_nothing_done(&mut app, 1_300, "another session");
+
+    let mut app = holding(Hold::Quiet);
+    sample(&mut app, true, 100, 600);
+    preferences(&mut app, 1, with_hold(Hold::Lock), 600);
+    sample(&mut app, true, 600, 1_300);
+    assert_nothing_done(&mut app, 1_300, "another choice");
+    // The next hold is for what is there now.
+    sample(&mut app, false, 1_300, 1_400);
+    sample(&mut app, true, 1_400, 2_500);
+    assert!(app.control(2_500).is_some());
 }

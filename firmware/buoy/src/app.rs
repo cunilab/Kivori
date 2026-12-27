@@ -122,6 +122,43 @@ pub struct Picture {
     pub motion: TouchMotion,
 }
 
+/// What a picture shows on top. Drawing and touch both take it from [`Picture::layer`], so a touch
+/// cannot be for something that another thing covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    /// A passing sign, over everything else.
+    Sign(Sign),
+    /// The plain screen that says there is no link.
+    Offline,
+    Welcome(Welcome),
+    Alert(Alert),
+    Display(Screen),
+}
+
+impl Picture {
+    pub fn layer(&self) -> Layer {
+        if self.sign == Some(Sign::FocusDone) {
+            return Layer::Sign(Sign::FocusDone);
+        }
+        let connected = matches!(self.link, LinkState::Connected(_));
+        // Without the link only a running or paused focus timer is left to show.
+        if !connected && !self.extras.focus.started {
+            return Layer::Offline;
+        }
+        if let Some(sign) = self.sign {
+            Layer::Sign(sign)
+        } else if !connected {
+            Layer::Display(Screen::Focus)
+        } else if let Some(welcome) = self.extras.welcome {
+            Layer::Welcome(welcome)
+        } else if let Some(alert) = self.alert {
+            Layer::Alert(alert)
+        } else {
+            Layer::Display(self.screen)
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TouchMotion {
     #[default]
@@ -266,6 +303,16 @@ enum Deferred {
     Focus,
 }
 
+/// What a hold would do, as it stood when the finger came down.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Held {
+    link: LinkState,
+    layer: Layer,
+    hold: Hold,
+    /// Saved settings are in, so the PC can be asked.
+    ready: bool,
+}
+
 #[derive(Clone, Copy)]
 struct Tap {
     screen: Screen,
@@ -297,6 +344,7 @@ pub struct App {
     quiet: bool,
     sign: Option<(Sign, u64)>,
     tap: Option<Tap>,
+    held: Option<Held>,
     deferred: Option<Deferred>,
     pending: Option<Pending>,
     next_id: u32,
@@ -332,6 +380,7 @@ impl App {
             quiet: false,
             sign: None,
             tap: None,
+            held: None,
             deferred: None,
             pending: None,
             next_id: 0,
@@ -697,10 +746,13 @@ impl App {
         }
         let pressed = self.input.pressing();
         let gesture = self.input.update(touched, now);
-        if !pressed && self.input.pressing() && self.touch_enabled(now) {
-            self.last_touch = now;
-            self.slide_at = None;
-            self.nudged = self.tap.is_none() && self.deferred.is_none();
+        if !pressed && self.input.pressing() {
+            self.held = Some(self.hold_for(now));
+            if self.touch_enabled(now) {
+                self.last_touch = now;
+                self.slide_at = None;
+                self.nudged = self.tap.is_none() && self.deferred.is_none();
+            }
         }
         if self
             .input
@@ -714,6 +766,15 @@ impl App {
             self.on_gesture(gesture, now);
         }
         self.player.poll(now)
+    }
+
+    fn hold_for(&self, now: u64) -> Held {
+        Held {
+            link: self.link,
+            layer: self.picture(now).layer(),
+            hold: self.displays.settings.hold,
+            ready: self.displays.ready,
+        }
     }
 
     fn touch_enabled(&self, now: u64) -> bool {
@@ -787,11 +848,18 @@ impl App {
                 self.nudged = false;
                 self.tap = None;
                 self.deferred = None;
-                if let Some((alert, _)) = self
-                    .alert
-                    .filter(|(alert, _)| alert.kind == AlertKind::NeedsYou)
+                // What the finger came down for may be gone, or something new may cover it.
+                let held = self.hold_for(now);
+                if self.held.take() != Some(held) {
+                    return;
+                }
+                if let Layer::Alert(Alert {
+                    kind: AlertKind::NeedsYou,
+                    id,
+                    ..
+                }) = held.layer
                 {
-                    self.request(Request::Agent(ActionKind::Later(alert.id)), now);
+                    self.request(Request::Agent(ActionKind::Later(id)), now);
                 } else if !self.quiet && self.displays.settings.hold != Hold::Quiet {
                     let kind = if self.displays.settings.hold == Hold::Microphone {
                         ControlKind::Microphone
