@@ -3,7 +3,7 @@
 
 use kivori_model::desk::ClockTime;
 use kivori_protocol::buoy::LocalTime;
-use windows::Win32::Foundation::FILETIME;
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
@@ -63,6 +63,56 @@ pub fn local_time() -> Option<ClockTime> {
 pub fn local_date_time() -> Option<LocalTime> {
     // SAFETY: `GetLocalTime` takes no arguments and cannot fail.
     let t = unsafe { GetLocalTime() };
+    local_from_system_time(t)
+}
+
+pub fn local_at(unix_ms: u64) -> Option<LocalTime> {
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    let ticks = unix_ms
+        .checked_mul(10_000)?
+        .checked_add(116_444_736_000_000_000)?;
+    let file_time = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: outputs are writable; None selects the current system time zone.
+    unsafe {
+        FileTimeToSystemTime(&file_time, &mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?;
+    }
+    local_from_system_time(local)
+}
+
+pub fn twelve_hour() -> Option<bool> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_ITIME};
+    let mut format = [0_u16; 2];
+    // SAFETY: null selects the user's locale and the supplied buffer is writable.
+    let count = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_ITIME, Some(&mut format)) };
+    match (count, format[0]) {
+        (2, 48) => Some(true),
+        (2, 49) => Some(false),
+        _ => None,
+    }
+}
+
+pub fn idle_ms() -> Option<u64> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: the structure has the size required by GetLastInputInfo.
+    unsafe {
+        GetLastInputInfo(&mut info)
+            .as_bool()
+            .then(|| u64::from(GetTickCount().wrapping_sub(info.dwTime)))
+    }
+}
+
+fn local_from_system_time(t: SYSTEMTIME) -> Option<LocalTime> {
     Some(LocalTime {
         time: clock_from_parts(t.wHour, t.wMinute, t.wSecond)?,
         month: t.wMonth.try_into().ok()?,
@@ -90,6 +140,66 @@ fn clock_from_parts(hour: u16, minute: u16, second: u16) -> Option<ClockTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Times read-only Windows observations without launching the desktop app"]
+    fn buoy_observation_cost() {
+        use std::hint::black_box;
+        use std::time::{Duration, Instant};
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let probe = WindowsSystemProbe;
+        let measure = |name, sample: &dyn Fn()| {
+            let started = Instant::now();
+            for _ in 0..2000 {
+                sample();
+            }
+            println!(
+                "{name}: {:.2} us/observation",
+                started.elapsed().as_secs_f64() * 1e6 / 2000.0
+            );
+        };
+        measure("CPU and RAM", &|| {
+            black_box(probe.cpu_times().expect("CPU sample"));
+            black_box(probe.ram_percent().expect("memory sample"));
+        });
+        measure("last input", &|| {
+            black_box(idle_ms());
+        });
+        measure("local clock", &|| {
+            black_box(local_date_time());
+        });
+        let media = super::super::WindowsMediaObserver::new();
+        std::thread::sleep(Duration::from_secs(1));
+        let own_cpu = || {
+            let [mut birth, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+            // SAFETY: the process pseudo-handle and all four writable outputs are valid.
+            unsafe {
+                GetProcessTimes(
+                    GetCurrentProcess(),
+                    &mut birth,
+                    &mut exit,
+                    &mut kernel,
+                    &mut user,
+                )
+            }
+            .expect("process CPU time");
+            filetime_ticks(kernel) + filetime_ticks(user)
+        };
+        let mut monitor = crate::platform::system::SystemMonitor::new(probe);
+        let started = Instant::now();
+        let cpu = own_cpu();
+        for tick in 1..=6 {
+            black_box(monitor.sample());
+            black_box(crate::ai::buoy::displays::media(1, &media));
+            black_box(local_date_time());
+            if tick == 1 {
+                black_box(idle_ms());
+            }
+            std::thread::sleep(Duration::from_secs(tick).saturating_sub(started.elapsed()));
+        }
+        let cpu_ms = (own_cpu() - cpu) as f64 / 10_000.0;
+        println!("six seconds with the native observers: {cpu_ms:.2} ms process CPU");
+    }
 
     #[test]
     fn filetime_joins_high_and_low_halves() {

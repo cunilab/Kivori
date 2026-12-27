@@ -5,7 +5,7 @@
 //! properties), storing the mapped result for the (Sync) public API. The blocking
 //! `RequestAsync().join()` / `TryGetMediaPropertiesAsync().join()` are acceptable there because
 //! nothing else runs on that thread. Titles and artists are never logged (ADR-0005).
-//! The thread stops (within ~100 ms of its sleep slice) when the observer is dropped.
+//! Dropping the observer wakes the worker immediately if it is between polls.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,8 +21,7 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITH
 
 use crate::platform::{MediaObserver, NowPlaying};
 
-const POLL_SLICES: u32 = 10;
-const SLICE: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_secs(1);
 
 type View = (Option<MediaStatus>, Option<NowPlaying>);
 type Shared = Arc<Mutex<View>>;
@@ -61,6 +60,7 @@ impl Drop for WindowsMediaObserver {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }
@@ -157,12 +157,7 @@ fn poll_loop(shared: &Shared, stop: &AtomicBool) {
         };
         *shared.lock().expect("media status mutex") = next;
 
-        for _ in 0..POLL_SLICES {
-            if stop.load(Ordering::SeqCst) {
-                return;
-            }
-            std::thread::sleep(SLICE);
-        }
+        std::thread::park_timeout(POLL);
     }
 }
 

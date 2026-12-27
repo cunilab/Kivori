@@ -707,6 +707,14 @@ impl AiService {
         Snapshot { accounts, sessions }
     }
 
+    /// Looks up local process metadata only for an action targeting this agent.
+    pub fn buoy_agent_origin(
+        &self,
+        key: &super::buoy::AgentKey,
+    ) -> Option<super::wire::AgentOrigin> {
+        lock(&self.shared.state).sessions.origin(key).cloned()
+    }
+
     /// Looks for sign-ins of the installed tools and adds those it finds. Without `again` only the
     /// very first search runs. It answers at once; the tools are asked in the background.
     pub fn search(&self, again: bool) -> Snapshot {
@@ -1158,6 +1166,16 @@ impl AiService {
                 report.at,
                 now,
             );
+            if let Some(origin) = report.origin.as_ref().filter(|origin| origin.valid()) {
+                state.sessions.observe_origin(
+                    super::buoy::AgentKey {
+                        account: report.account.clone(),
+                        session: report.session.clone(),
+                    },
+                    report.at.min(now),
+                    origin.clone(),
+                );
+            }
             if changed && report.event == AgentEvent::Finished {
                 state
                     .usage
@@ -1625,6 +1643,7 @@ mod tests {
                 agent: None,
                 event,
                 at: self.now().up - late,
+                origin: None,
             });
         }
 
@@ -1866,6 +1885,7 @@ mod tests {
             agent: None,
             event: AgentEvent::Started,
             at: setup.now().up,
+            origin: None,
         });
         setup.hear(&work, "s", AgentEvent::Started);
         assert_eq!(setup.service.snapshot().sessions.len(), 1);

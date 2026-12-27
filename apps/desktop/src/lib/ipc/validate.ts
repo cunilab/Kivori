@@ -11,6 +11,11 @@ import {
   AI_USAGE_PROBLEMS,
   AI_WINDOW_KINDS,
   BRIGHTNESS_STEPS,
+  BUOY_CLOCK_FACES,
+  BUOY_CLOCK_FORMATS,
+  BUOY_DISPLAYS,
+  BUOY_HOLD_ACTIONS,
+  BUOY_USAGE_FACES,
   CAPABILITY_NAMES,
   CONTROL_LAYOUTS,
   CHIP_MODELS,
@@ -66,6 +71,7 @@ import type {
   ActionSpec,
   ActivityEventDto,
   ButtonDto,
+  BuoySettingsDto,
   ConfigDto,
   DeviceInternalsDto,
   DiagnosticsDto,
@@ -121,6 +127,38 @@ function bool(name: string, value: unknown): boolean {
 function boolOrNull(name: string, value: unknown): boolean | null {
   if (value === null || typeof value === 'boolean') return value;
   throw new Error(`Kivori: invalid ${name}.`);
+}
+
+export function parseBuoySettings(input: unknown): BuoySettingsDto {
+  if (!input || typeof input !== 'object') throw new Error('Kivori: invalid Buoy settings.');
+  const raw = input as Record<string, unknown>;
+  const { order, enabled } = raw;
+  if (
+    !Array.isArray(order) ||
+    order.length !== BUOY_DISPLAYS.length ||
+    !Array.isArray(enabled) ||
+    enabled.length !== BUOY_DISPLAYS.length
+  )
+    throw new Error('Kivori: invalid Buoy display list.');
+  const displays = order.map((value) => oneOf('Buoy display', BUOY_DISPLAYS, value));
+  const visible = enabled.map((value) => bool('Buoy display enabled', value));
+  if (new Set(displays).size !== BUOY_DISPLAYS.length || !visible.includes(true)) {
+    throw new Error('Kivori: invalid Buoy display list.');
+  }
+  const volume = percentOrNull('Buoy volume', raw.volume);
+  if (volume === null) throw new Error('Kivori: invalid Buoy volume.');
+  return {
+    order: displays as BuoySettingsDto['order'],
+    enabled: visible as BuoySettingsDto['enabled'],
+    usageFace: oneOf('Buoy usage face', BUOY_USAGE_FACES, raw.usageFace),
+    clockFace: oneOf('Buoy clock face', BUOY_CLOCK_FACES, raw.clockFace),
+    hold: oneOf('Buoy hold action', BUOY_HOLD_ACTIONS, raw.hold),
+    byItself: bool('Buoy automatic display selection', raw.byItself),
+    welcome: bool('Buoy welcome', raw.welcome),
+    clockFormat: oneOf('Buoy clock format', BUOY_CLOCK_FORMATS, raw.clockFormat),
+    brightness: brightness(raw.brightness),
+    volume,
+  };
 }
 
 // Free text from the OS media session (any player can set it). Clamped rather than rejected, so one

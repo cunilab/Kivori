@@ -10,6 +10,7 @@ import type {
   ActionSpec,
   ActivityEventDto,
   AppInfoDto,
+  BuoySettingsDto,
   CompanionState,
   ConfigDto,
   DeviceInternalsDto,
@@ -38,6 +39,7 @@ import type {
   SlotSpec,
 } from './types';
 import {
+  BUOY_DISPLAYS,
   CAPABILITY_NAMES,
   CONTROL_REFS,
   COMPANION_STATES,
@@ -45,11 +47,34 @@ import {
   PREVIEW_DIM,
   PROFILE_LIMITS,
 } from './types';
+import { parseBuoySettings } from './validate';
 
 /// A unique marker string; `scripts/check-mock-excluded.mjs` fails if it appears in a prod bundle.
 export const MOCK_BUILD_SENTINEL = 'kivori-ipc-browser-mock-must-not-ship';
 
 export * from './mock-ai';
+
+let buoySettings: BuoySettingsDto = {
+  order: [...BUOY_DISPLAYS],
+  enabled: [true, true, true, true, true, true],
+  usageFace: 'livingSeaB',
+  clockFace: 'digital',
+  hold: 'quiet',
+  byItself: true,
+  welcome: true,
+  clockFormat: 'system',
+  brightness: 5,
+  volume: 100,
+};
+
+export function mockGetBuoySettings(): BuoySettingsDto {
+  return parseBuoySettings(buoySettings);
+}
+
+export function mockSetBuoySettings(settings: BuoySettingsDto): BuoySettingsDto {
+  buoySettings = parseBuoySettings(settings);
+  return mockGetBuoySettings();
+}
 
 export function mockAppInfo(): AppInfoDto {
   return {

@@ -309,6 +309,7 @@ pub struct DeskRuntime {
     ladder: FeedbackLadder,
     publisher: StatusPublisher,
     monitor: SystemMonitor<Box<dyn SystemProbe>>,
+    sample_system: bool,
     volume: Arc<dyn VolumeBackend>,
     mic: Arc<dyn MicBackend>,
     /// Every active capture device as last read, with what the OS says about each one.
@@ -395,6 +396,7 @@ impl DeskRuntime {
             ladder: FeedbackLadder::default(),
             publisher: StatusPublisher::default(),
             monitor: SystemMonitor::new(system),
+            sample_system: true,
             volume,
             mic,
             mic_devices: Vec::new(),
@@ -953,6 +955,14 @@ impl DeskRuntime {
         self.worker.cancel_pending();
     }
 
+    /// Suspends Pip's load samples when no Pip session can use them.
+    pub fn set_system_sampling(&mut self, enabled: bool) {
+        if self.sample_system != enabled {
+            self.monitor.reset();
+            self.sample_system = enabled;
+        }
+    }
+
     /// Samples on schedule, collects finished actions and ladder steps, and returns what the
     /// device should receive now.
     pub fn tick(&mut self, now: Duration, observe: &mut impl FnMut(SessionActivity)) -> DeskOutput {
@@ -962,7 +972,11 @@ impl DeskRuntime {
                 volume_percent: self.volume.read().ok(),
                 muted: self.volume.read_mute().ok(),
                 media: self.media.status(),
-                system: self.monitor.sample(),
+                system: if self.sample_system {
+                    self.monitor.sample()
+                } else {
+                    SystemSample::default()
+                },
             });
             self.now_playing = self.media.now_playing();
             self.sample_mic();

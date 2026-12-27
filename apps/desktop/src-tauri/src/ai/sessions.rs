@@ -7,7 +7,11 @@
 //!
 //! All times here are on the clock of [`super::clock::up_ms`], which nobody can set.
 
+use std::collections::HashMap;
+
+use super::buoy::AgentKey;
 use super::model::SessionState;
+use super::wire::AgentOrigin;
 
 const MINUTE: u64 = 60_000;
 /// A session that says nothing for this long is taken to be gone.
@@ -405,6 +409,7 @@ pub struct Sessions {
     /// The sessions that are shown, each as its track gives it.
     list: Vec<Session>,
     tracks: Vec<Track>,
+    origins: HashMap<AgentKey, (u64, AgentOrigin)>,
 }
 
 const fn limit(state: SessionState) -> u64 {
@@ -419,6 +424,21 @@ impl Sessions {
     #[must_use]
     pub fn list(&self) -> &[Session] {
         &self.list
+    }
+
+    pub fn origin(&self, key: &AgentKey) -> Option<&AgentOrigin> {
+        self.origins.get(key).map(|(_, origin)| origin)
+    }
+
+    pub fn observe_origin(&mut self, key: AgentKey, at: u64, origin: AgentOrigin) {
+        if self
+            .list
+            .iter()
+            .any(|session| session.is(&key.account, &key.session))
+            && self.origins.get(&key).is_none_or(|(old, _)| at >= *old)
+        {
+            self.origins.insert(key, (at, origin));
+        }
     }
 
     /// Applies one event of one agent (`""` for the main one) that happened at `at`. Returns whether
@@ -527,6 +547,10 @@ impl Sessions {
         let list = &self.list;
         self.tracks
             .retain(|track| now < track.forget_at || list.iter().any(|shown| track.is(shown)));
+        self.origins.retain(|key, _| {
+            list.iter()
+                .any(|session| session.is(&key.account, &key.session))
+        });
     }
 
     /// Drops the oldest session of an account that shows too many.
@@ -592,6 +616,7 @@ impl Sessions {
         self.list.retain(|s| s.account_id != account_id);
         self.tracks
             .retain(|track| track.checkpoint.account_id != account_id);
+        self.origins.retain(|key, _| key.account != account_id);
     }
 }
 

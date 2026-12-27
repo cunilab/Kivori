@@ -1,9 +1,10 @@
-//! Part 1 acceptance over the real framed link, with a deterministic clock and no OS actions.
+//! Buoy acceptance over the real framed link, with deterministic clocks and fake OS actions.
 
 use super::{ConnectionManager, HostEnd, ManagerEvent, Orchestrator, Session, SessionConfig, Wire};
-use kivori_buoy::app::{App, LinkState, Screen, Sign};
+use kivori_buoy::app::{App, LinkState, Screen, Sign, TouchMotion};
 use kivori_buoy::link::Link;
 use kivori_buoy::melody::Buzz;
+use kivori_desktop::ai::buoy::displays::UsageHistory;
 use kivori_desktop::ai::buoy::{AgentKey, AgentReading, Host, Reading, Snapshot};
 use kivori_desktop::ai::clock::Now;
 use kivori_desktop::ai::model::{Provider, SessionState, UsageWindow, WindowKind};
@@ -11,6 +12,10 @@ use kivori_desktop::ai::service::UsageDto;
 use kivori_desktop::device::nonce::FixedNonceSource;
 use kivori_model::desk::ClockTime;
 use kivori_model::{Capabilities, ProtocolVersion};
+use kivori_protocol::buoy::displays::{
+    ClockFace, ControlKind, ControlResult, ControlStatus, Display, DisplaySettings, Hold, Load,
+    Media, MediaState, MediaText, Preferences, UsageFace, Welcome,
+};
 use kivori_protocol::buoy::{AlertKind, LocalTime, ResultKind};
 use kivori_protocol::{ByeReason, Message, PROTOCOL_MAJOR};
 
@@ -30,6 +35,8 @@ struct Rig {
     lose_requests: bool,
     lose_renewals: bool,
     tones: Vec<Buzz>,
+    controls: Vec<ControlKind>,
+    history: UsageHistory,
 }
 
 impl Rig {
@@ -53,7 +60,17 @@ impl Rig {
             lose_requests: false,
             lose_renewals: false,
             tones: Vec::new(),
+            controls: Vec::new(),
+            history: UsageHistory::default(),
         }
+    }
+
+    fn part_one() -> Self {
+        let config = SessionConfig {
+            protocol_version: ProtocolVersion::new(PROTOCOL_MAJOR, 6),
+            ..SessionConfig::default()
+        };
+        Self::new(config)
     }
 
     fn connect(&mut self) {
@@ -89,6 +106,9 @@ impl Rig {
                     self.link.send_action(action);
                 }
             }
+            if let Some(control) = self.buoy.control(self.now) {
+                self.link.send_control(control);
+            }
             while !self.link.outgoing().is_empty() {
                 self.wire.device_to_desktop.extend(self.link.outgoing());
                 self.link.consume(self.link.outgoing().len());
@@ -114,11 +134,45 @@ impl Rig {
                     }
                 }
             }
+            for control in self.session.take_buoy_controls() {
+                self.controls.push(control.kind);
+                let status = match control.kind {
+                    ControlKind::PlayPause => ControlStatus::MediaDispatched,
+                    ControlKind::Microphone => ControlStatus::MicrophoneMuted,
+                    ControlKind::Lock => ControlStatus::Locked,
+                };
+                self.session
+                    .send_buoy(
+                        &mut HostEnd(&mut self.wire),
+                        &Message::BuoyControlResult(ControlResult {
+                            session: control.session,
+                            id: control.id,
+                            status,
+                        }),
+                    )
+                    .unwrap();
+            }
             if self.wire.desktop_to_device.is_empty() && self.wire.device_to_desktop.is_empty() {
                 return;
             }
         }
         panic!("wire never drained");
+    }
+
+    fn send(&mut self, message: Message) {
+        self.session
+            .send_buoy(&mut HostEnd(&mut self.wire), &message)
+            .unwrap();
+        self.exchange();
+    }
+
+    fn configure(&mut self, settings: DisplaySettings, twelve_hour: bool) {
+        let session = self.session.current_session().unwrap();
+        self.send(Message::BuoySettings(Preferences {
+            session,
+            settings,
+            twelve_hour,
+        }));
     }
 
     fn publish(&mut self, snapshot: &Snapshot, wall: u64) {
@@ -147,9 +201,28 @@ impl Rig {
             {
                 continue;
             }
+            let usage_seq = self.session.next_outbound_sequence();
             self.session
                 .send_buoy(&mut HostEnd(&mut self.wire), &message)
                 .unwrap();
+            if self.session.supports_buoy_displays() && matches!(message, Message::BuoyUsage(_)) {
+                let details = self.history.details(
+                    nonce,
+                    usage_seq,
+                    snapshot,
+                    Now {
+                        up: self.now + self.host_offset,
+                        wall,
+                    },
+                    |_| Some(clock),
+                );
+                self.session
+                    .send_buoy(
+                        &mut HostEnd(&mut self.wire),
+                        &Message::BuoyUsageDetails(details),
+                    )
+                    .unwrap();
+            }
         }
         self.exchange();
     }
@@ -181,7 +254,7 @@ impl Rig {
 
 #[test]
 fn refused_focus_shows_the_waiting_result_then_restores_the_popup_silently() {
-    let mut rig = Rig::new(SessionConfig::default());
+    let mut rig = Rig::part_one();
     rig.open_result = ResultKind::KivoriWaiting;
     rig.connect();
     let mut snapshot = sample_data();
@@ -207,7 +280,7 @@ fn refused_focus_shows_the_waiting_result_then_restores_the_popup_silently() {
 
 #[test]
 fn a_still_open_request_recovers_silently_after_lost_renewals_and_actions() {
-    let mut rig = Rig::new(SessionConfig::default());
+    let mut rig = Rig::part_one();
     rig.connect();
     let mut snapshot = sample_data();
     snapshot.sessions[0].state = SessionState::NeedsYou;
@@ -284,7 +357,7 @@ fn sample_data() -> Snapshot {
 
 #[test]
 fn actual_buoy_firmware_gets_usage_agents_and_time_and_reconnects_after_link_loss() {
-    let mut rig = Rig::new(SessionConfig::default());
+    let mut rig = Rig::part_one();
     rig.connect();
     assert!(rig.session.supports_buoy());
     assert_eq!(rig.session.identity().unwrap().product, 2);
@@ -298,12 +371,11 @@ fn actual_buoy_firmware_gets_usage_agents_and_time_and_reconnects_after_link_los
     );
     assert_eq!(rig.picture().time.unwrap().time.hour, 17);
 
-    rig.tap();
-    assert_eq!(
-        rig.picture().screen,
-        Screen::AllAccounts,
-        "tap reacts within 42ms of the lift"
-    );
+    rig.sample(true, 21);
+    assert_eq!(rig.picture().motion, TouchMotion::Nudge);
+    rig.sample(true, 39);
+    rig.sample(false, 42);
+    assert_eq!(rig.picture().screen, Screen::LivingSea);
     rig.tap();
     assert_eq!(rig.picture().screen, Screen::LivingSea);
     assert_eq!(
@@ -317,8 +389,8 @@ fn actual_buoy_firmware_gets_usage_agents_and_time_and_reconnects_after_link_los
     rig.tap();
     rig.sample(false, 350);
     rig.tap();
-    assert_eq!(rig.picture().screen, Screen::Clock);
     rig.sample(false, 350);
+    assert_eq!(rig.picture().screen, Screen::Clock);
     rig.tap();
     rig.tap();
     assert!(rig.picture().show_date);
@@ -347,7 +419,7 @@ fn actual_buoy_firmware_gets_usage_agents_and_time_and_reconnects_after_link_los
 
 #[test]
 fn actual_buoy_receives_each_alert_and_a_lost_open_reply_does_not_repeat_focus() {
-    let mut rig = Rig::new(SessionConfig::default());
+    let mut rig = Rig::part_one();
     rig.connect();
     let mut snapshot = sample_data();
     rig.publish(&snapshot, 1_000);
@@ -363,6 +435,9 @@ fn actual_buoy_receives_each_alert_and_a_lost_open_reply_does_not_repeat_focus()
     rig.sample(false, 19);
     assert!(rig.picture().alert.is_some());
     rig.sample(false, 23);
+    assert!(rig.picture().alert.is_some());
+    assert_eq!(rig.picture().motion, TouchMotion::Nudge);
+    rig.sample(false, 209);
     assert!(rig.picture().alert.is_none());
     assert!(rig.tones.contains(&Buzz::Low));
     rig.sample(false, 4_100);
@@ -411,6 +486,202 @@ fn actual_buoy_receives_each_alert_and_a_lost_open_reply_does_not_repeat_focus()
         rig.picture().sign,
         Some(Sign::Result(ResultKind::KivoriOpened))
     );
+}
+
+#[test]
+fn part_two_wire_applies_every_face_and_restores_settings_on_reconnect() {
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.connect();
+    assert!(rig.session.supports_buoy_displays());
+    let mut settings = DisplaySettings {
+        brightness: 2,
+        volume: 0,
+        ..DisplaySettings::default()
+    };
+    for (face, screen) in [
+        (UsageFace::LivingSeaA, Screen::SeaA),
+        (UsageFace::LivingSeaB, Screen::LivingSea),
+        (UsageFace::Rings, Screen::Rings),
+        (UsageFace::FuelDial, Screen::FuelDial),
+        (UsageFace::WillItLast, Screen::Forecast),
+        (UsageFace::AllAccounts, Screen::AllAccounts),
+    ] {
+        settings.usage_face = face;
+        rig.configure(settings, true);
+        assert_eq!(rig.picture().screen, screen);
+    }
+    assert_eq!(rig.buoy.brightness(), 2);
+    assert_eq!(rig.buoy.volume(), 0);
+    rig.tap();
+    assert_eq!(rig.picture().screen, Screen::AllAccounts);
+    rig.sample(false, 211);
+    assert_eq!(rig.picture().screen, Screen::Clock);
+    for (face, screen) in [
+        (ClockFace::Hands, Screen::Hands),
+        (ClockFace::ClockWithUsage, Screen::ClockWithUsage),
+        (ClockFace::Digital, Screen::Clock),
+    ] {
+        settings.clock_face = face;
+        rig.configure(settings, true);
+        assert_eq!(rig.picture().screen, screen);
+        assert!(rig.picture().extras.twelve_hour);
+    }
+    settings.order = [
+        Display::Load,
+        Display::Music,
+        Display::Focus,
+        Display::Agents,
+        Display::Clock,
+        Display::Usage,
+    ];
+    settings.enabled = [false, false, false, true, true, true];
+    settings.by_itself = false;
+    rig.configure(settings, false);
+    assert_eq!(rig.picture().screen, Screen::Load);
+    let session = rig.session.current_session().unwrap();
+    rig.send(Message::BuoyLoad(Load {
+        session,
+        cpu: Some(79),
+        memory: Some(38),
+        high: true,
+    }));
+    assert_eq!(rig.picture().extras.load.unwrap().cpu, Some(79));
+    rig.tap();
+    rig.tap();
+    assert!(rig.picture().extras.memory);
+    rig.sample(false, 350);
+    rig.tap();
+    rig.sample(false, 211);
+    assert_eq!(rig.picture().screen, Screen::Music);
+    rig.send(Message::BuoyMedia(Media {
+        session,
+        state: MediaState::Paused,
+        title: MediaText::from_ascii("Harbour Lights"),
+        artist: MediaText::from_ascii("Example Band"),
+    }));
+    assert_eq!(
+        rig.picture().extras.music.unwrap().title.text(),
+        "Harbour Lights"
+    );
+    rig.tap();
+    rig.tap();
+    rig.sample(false, 211);
+    assert_eq!(rig.controls, [ControlKind::PlayPause]);
+    rig.close(ByeReason::Shutdown);
+    assert!(rig.picture().extras.music.is_none());
+    rig.connect();
+    rig.configure(settings, false);
+    assert_eq!(rig.picture().screen, Screen::Load);
+    assert_eq!(rig.buoy.brightness(), 2);
+    assert!(!rig.picture().extras.twelve_hour);
+}
+
+#[test]
+fn part_two_wire_keeps_focus_clock_and_uses_hold_and_welcome_choices() {
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.connect();
+    let mut settings = DisplaySettings {
+        hold: Hold::Microphone,
+        volume: 0,
+        ..DisplaySettings::default()
+    };
+    settings.order.swap(0, Display::Focus as usize);
+    rig.configure(settings, false);
+    let session = rig.session.current_session().unwrap();
+    let welcome = Message::BuoyWelcome(Welcome {
+        session,
+        id: 1,
+        finished: 2,
+        needs_you: 1,
+        minutes: 42,
+    });
+    rig.send(welcome);
+    assert!(rig.picture().extras.welcome.is_some());
+    rig.tap();
+    assert!(rig.picture().extras.welcome.is_some());
+    rig.sample(false, 211);
+    assert_eq!(rig.picture().screen, Screen::Agents);
+    rig.sample(true, 1_002);
+    assert_eq!(
+        rig.picture().sign,
+        Some(Sign::Control(ControlStatus::MicrophoneMuted))
+    );
+    rig.sample(false, 100);
+    settings.hold = Hold::Lock;
+    settings.by_itself = false;
+    rig.configure(settings, false);
+    rig.send(Message::BuoyWelcome(Welcome {
+        session,
+        id: 2,
+        finished: 2,
+        needs_you: 0,
+        minutes: 10,
+    }));
+    assert!(rig.picture().extras.welcome.is_none());
+    rig.sample(true, 1_002);
+    assert_eq!(
+        rig.picture().sign,
+        Some(Sign::Control(ControlStatus::Locked))
+    );
+    rig.sample(false, 100);
+    settings.enabled = [false, false, false, true, false, false];
+    rig.configure(settings, false);
+    assert_eq!(rig.picture().screen, Screen::Focus);
+    rig.tap();
+    rig.tap();
+    rig.sample(false, 211);
+    assert!(rig.picture().extras.focus.running);
+    let before = rig.picture().extras.focus.seconds;
+    rig.close(ByeReason::Shutdown);
+    rig.sample(false, 2_000);
+    assert_eq!(rig.picture().extras.focus.seconds, before - 2);
+    rig.connect();
+    rig.configure(settings, false);
+    assert_eq!(rig.picture().extras.focus.seconds, before - 2);
+    rig.now += 25 * 60_000;
+    rig.sample(false, 1);
+    assert_eq!(rig.picture().sign, Some(Sign::FocusDone));
+    assert!(rig.tones.is_empty());
+}
+
+#[test]
+fn part_two_wire_applies_muted_settings_before_a_waiting_alert_and_respects_automatic_return() {
+    use kivori_protocol::buoy::displays::{Forecast, LimitKind};
+    const DAY: u64 = 86_400_000;
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.connect();
+    let mut snapshot = sample_data();
+    snapshot.accounts[0].usage.windows[0].resets_at = Some(17 * DAY);
+    snapshot.accounts[0].usage.read_at = Some(13 * DAY);
+    snapshot.sessions[0].state = SessionState::NeedsYou;
+    rig.publish(&snapshot, 13 * DAY);
+    assert!(rig.picture().alert.is_none());
+    let mut settings = DisplaySettings {
+        volume: 0,
+        brightness: 1,
+        usage_face: UsageFace::WillItLast,
+        ..DisplaySettings::default()
+    };
+    rig.configure(settings, false);
+    assert_eq!(rig.buoy.brightness(), 1);
+    rig.publish(&snapshot, 13 * DAY);
+    assert!(rig.picture().alert.is_some());
+    assert_eq!(rig.picture().extras.detail.forecast, Forecast::Lasts);
+    assert_eq!(rig.picture().extras.detail.headline, LimitKind::Week);
+    assert!(rig.tones.is_empty());
+    snapshot.sessions[0].state = SessionState::Working;
+    rig.publish(&snapshot, 13 * DAY);
+    rig.tap();
+    rig.sample(false, 251);
+    assert_eq!(rig.picture().screen, Screen::Clock);
+    rig.sample(false, 60_000);
+    assert_eq!(rig.picture().screen, Screen::Forecast);
+    settings.by_itself = false;
+    rig.configure(settings, false);
+    rig.tap();
+    rig.sample(false, 251);
+    rig.sample(false, 60_000);
+    assert_eq!(rig.picture().screen, Screen::Clock);
 }
 
 #[test]

@@ -40,6 +40,16 @@ popup returns silently after the result. The appended `KivoriWaiting` result req
 `BUOY_ATTENTION_V1` bit, so older Buoy builds keep decoding action results.
 No gesture answers an agent. Screens, immediate local gestures and sound belong to the firmware.
 
+Wire revision 0.7 appends the display extension, gated by `BUOY_DISPLAYS_V1`. Tags 35–41 carry
+settings, usage detail, media, load, welcome and controls. Kivori sends its stored settings before
+alerts on every connection. Buoy retains the last applied settings while powered and runs its focus
+timer from the board clock. The extension leaves tags 29–34 and Pip's capabilities intact.
+
+Windows hook reports can include bounded process identities for finding an agent's host window.
+The app validates the creation time and ownership of a candidate window before requesting focus.
+This evidence identifies a window. Tab selection remains with the host program. The process and
+window identities stay in native memory on the same PC.
+
 ## Consequences
 
 The catalog and shared crates are Pip build inputs, so Pip's next image and build ID change. Old

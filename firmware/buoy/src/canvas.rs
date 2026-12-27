@@ -176,6 +176,7 @@ pub struct Canvas<'a> {
     boxes: [Rect; MAX_BOXES],
     box_count: usize,
     missing: bool,
+    checkpoint: Option<&'a mut dyn FnMut()>,
 }
 
 impl<'a> Canvas<'a> {
@@ -187,6 +188,21 @@ impl<'a> Canvas<'a> {
             boxes: [Rect::default(); MAX_BOXES],
             box_count: 0,
             missing: false,
+            checkpoint: None,
+        }
+    }
+
+    /// Lets the board service a small, urgent transfer between chunks of drawing.
+    pub fn with_checkpoint(mut self, checkpoint: &'a mut dyn FnMut()) -> Self {
+        self.checkpoint = Some(checkpoint);
+        self
+    }
+
+    fn checkpoint(&mut self, index: i32) {
+        if index % 4 == 0 {
+            if let Some(checkpoint) = self.checkpoint.as_deref_mut() {
+                checkpoint();
+            }
         }
     }
 
@@ -214,13 +230,13 @@ impl<'a> Canvas<'a> {
         if offset == 0 || offset >= SIZE as usize {
             return;
         }
-        for row in self.pixels.chunks_exact_mut(SIZE as usize) {
+        for row in self.pixels.as_chunks_mut::<{ SIZE as usize }>().0 {
+            let last = row.len() - offset;
             if pixels > 0 {
-                row.copy_within(..row.len() - offset, offset);
+                row.copy_within(..last, offset);
                 row[..offset].fill(background.0);
             } else {
                 row.copy_within(offset.., 0);
-                let last = row.len() - offset;
                 row[last..].fill(background.0);
             }
         }
@@ -241,6 +257,7 @@ impl<'a> Canvas<'a> {
     /// Fills every pixel of `area` (pixels) by the signed distance of its centre (sub-pixels).
     fn shade(&mut self, area: Rect, color: Color, distance: impl Fn(i32, i32) -> i32) {
         for y in area.y0.max(0)..=area.y1.min(SIZE - 1) {
+            self.checkpoint(y);
             for x in area.x0.max(0)..=area.x1.min(SIZE - 1) {
                 let alpha = coverage(distance(x * U + U / 2, y * U + U / 2));
                 self.blend(x, y, color, alpha);
@@ -271,6 +288,7 @@ impl<'a> Canvas<'a> {
         let near = (inner - U).max(0).pow(2);
         let far = (outer + U).pow(2);
         for y in (cy - reach).max(0)..=(cy + reach).min(SIZE - 1) {
+            self.checkpoint(y);
             for x in (cx - reach).max(0)..=(cx + reach).min(SIZE - 1) {
                 let (dx, dy) = (x * U + U / 2 - cx * U, y * U + U / 2 - cy * U);
                 let square = dx * dx + dy * dy;
@@ -419,6 +437,11 @@ impl<'a> Canvas<'a> {
         self.stroke(&path, width * U / 2, color);
     }
 
+    /// A straight line between two whole-pixel coordinates.
+    pub fn pixel_line(&mut self, from: (i32, i32), to: (i32, i32), width: i32, color: Color) {
+        self.line((from.0 * U, from.1 * U), (to.0 * U, to.1 * U), width, color);
+    }
+
     /// Water from the wave line down, inside a circle of radius `clip` around the middle, with a
     /// line of `width` pixels on top. `surface` gives the line's height in sub-pixels per column.
     pub fn water(
@@ -431,6 +454,7 @@ impl<'a> Canvas<'a> {
     ) {
         let half = width * U / 2;
         for x in 0..SIZE {
+            self.checkpoint(x);
             // Twice the distance from the middle, so that pixel centres stay whole numbers.
             let dx = 2 * x + 1 - SIZE;
             let square = 4 * clip * clip - dx * dx;

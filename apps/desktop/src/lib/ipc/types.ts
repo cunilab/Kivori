@@ -236,6 +236,7 @@ export const CAPABILITY_NAMES = [
   'knobHoldV1',
   'heldTurnModeV1',
   'buoyLinkV1',
+  'buoyDisplaysV1',
 ] as const;
 export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
 
@@ -888,6 +889,36 @@ export interface AnimationTimeline {
   idleLife?: { personality: MascotPersonality; selfPlay: boolean };
 }
 export const MAX_ANIMATION_EVENTS = 256;
+
+export const BUOY_DISPLAYS = ['usage', 'clock', 'agents', 'focus', 'music', 'load'] as const;
+export const BUOY_USAGE_FACES = [
+  'livingSeaB',
+  'livingSeaA',
+  'rings',
+  'fuelDial',
+  'allAccounts',
+  'willItLast',
+] as const;
+export const BUOY_CLOCK_FACES = ['digital', 'hands', 'clockWithUsage'] as const;
+export const BUOY_HOLD_ACTIONS = ['quiet', 'microphone', 'lock'] as const;
+export const BUOY_CLOCK_FORMATS = ['system', 'twelveHour', 'twentyFourHour'] as const;
+
+export type BuoyDisplay = (typeof BUOY_DISPLAYS)[number];
+type Six<T> = [T, T, T, T, T, T];
+
+export interface BuoySettingsDto {
+  order: Six<BuoyDisplay>;
+  /** Indexed by BUOY_DISPLAYS, not by the customized order. */
+  enabled: Six<boolean>;
+  usageFace: (typeof BUOY_USAGE_FACES)[number];
+  clockFace: (typeof BUOY_CLOCK_FACES)[number];
+  hold: (typeof BUOY_HOLD_ACTIONS)[number];
+  byItself: boolean;
+  welcome: boolean;
+  clockFormat: (typeof BUOY_CLOCK_FORMATS)[number];
+  brightness: number;
+  volume: number;
+}
 
 // AI accounts (Buoy). The native core reads usage, receives agent events and owns every file; the
 // webview only shows the result. No prompt, reply or credential ever appears in these shapes.

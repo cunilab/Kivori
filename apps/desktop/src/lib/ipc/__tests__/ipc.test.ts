@@ -22,6 +22,8 @@ import {
   resetAccessibility,
   getActivityLog,
   getConfig,
+  getBuoySettings,
+  setBuoySettings,
   getConnectionStatus,
   isTauri,
   onConfigChanged,
@@ -70,8 +72,27 @@ import {
   acceptFirmwareOffer,
   dismissFirmwareOffer,
 } from '../index';
-import { mockGetConfig } from '../mock';
+import { mockGetBuoySettings, mockGetConfig, mockSetBuoySettings } from '../mock';
 import vocabulary from './vocabulary.json';
+
+it('applies and validates the same Buoy settings through native and mock IPC', async () => {
+  const defaults = mockGetBuoySettings();
+  const settings = { ...defaults, brightness: 1, volume: 0, byItself: false };
+  expect(mockSetBuoySettings(settings)).toEqual(settings);
+  expect(mockGetBuoySettings()).toEqual(settings);
+  expect(() => mockSetBuoySettings({ ...settings, brightness: 0 })).toThrow();
+  expect(() =>
+    mockSetBuoySettings({ ...settings, enabled: [false, false, false, false, false, false] }),
+  ).toThrow();
+  mockSetBuoySettings(defaults);
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  tauri.invoke.mockResolvedValue(settings);
+  expect(await getBuoySettings()).toEqual(settings);
+  expect(await setBuoySettings(settings)).toEqual(settings);
+  expect(tauri.invoke).toHaveBeenLastCalledWith('set_buoy_settings', { settings });
+  tauri.invoke.mockResolvedValue({ ...settings, volume: -1 });
+  await expect(getBuoySettings()).rejects.toThrow();
+});
 import {
   ACTION_SPEC_KINDS,
   AI_HOOK_STATES,

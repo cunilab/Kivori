@@ -31,7 +31,14 @@ fn v2_to_v3(mut raw: Value) -> Result<Value, LoadError> {
     Ok(raw)
 }
 
-const MIGRATIONS: &[Migration] = &[v1_to_v2, v2_to_v3];
+fn v3_to_v4(mut raw: Value) -> Result<Value, LoadError> {
+    raw.as_object_mut()
+        .ok_or(LoadError::Corrupt)?
+        .insert("version".into(), Value::from(4));
+    Ok(raw)
+}
+
+const MIGRATIONS: &[Migration] = &[v1_to_v2, v2_to_v3, v3_to_v4];
 
 /// Upgrades `raw` to the current version. Returns the config and, when a migration ran, the version
 /// it started from.
@@ -64,10 +71,9 @@ pub(crate) fn migrate_with(
     if let Some(fields) = raw.as_object_mut() {
         fields.remove("led");
     }
-    let migrated = version < current;
     let mut file: ConfigFile = serde_json::from_value(raw).map_err(|_| LoadError::Corrupt)?;
     // A pre-v3 `heldRotate` was an unused shortcut pair. A v3 file stores the real binding.
-    if migrated {
+    if version < 3 {
         file.drop_legacy();
     } else {
         file.drop_empty();
@@ -86,6 +92,32 @@ mod tests {
     use crate::config::ProfileId;
 
     #[test]
+    fn bad_buoy_fields_recover_individually() {
+        use kivori_protocol::buoy::displays::{ClockFace, Display, Hold, UsageFace};
+        let (file, _) = migrate(json!({
+            "version": CONFIG_VERSION,
+            "onboarding": {"completed": true},
+            "buoy": {
+                "order": ["clock", "clock", "bad", "focus"],
+                "enabled": [false, false, false, false, false, false],
+                "clockFace": "hands", "usageFace": "bad", "hold": "microphone",
+                "byItself": false, "brightness": 0, "volume": 0
+            }
+        }))
+        .unwrap();
+        assert!(file.onboarding.completed);
+        assert_eq!(file.buoy.clock_face, ClockFace::Hands);
+        assert_eq!(file.buoy.usage_face, UsageFace::LivingSeaB);
+        assert_eq!(file.buoy.hold, Hold::Microphone);
+        assert!(!file.buoy.by_itself);
+        assert_eq!(file.buoy.order[..2], [Display::Clock, Display::Focus]);
+        assert!(file.buoy.shows(Display::Clock));
+        assert_eq!(file.buoy.brightness, 5);
+        assert_eq!(file.buoy.volume, 0);
+        assert!(file.buoy.valid());
+    }
+
+    #[test]
     fn old_files_migrate_and_current_files_load_untouched() {
         let (old, from) = migrate(json!({ "version": 1 })).unwrap();
         assert_eq!(old, ConfigFile::default());
@@ -94,6 +126,9 @@ mod tests {
         assert_eq!(migrated, ConfigFile::default());
         assert_eq!(from, Some(2));
         let (file, from) = migrate(json!({ "version": 3 })).unwrap();
+        assert_eq!(file, ConfigFile::default());
+        assert_eq!(from, Some(3));
+        let (file, from) = migrate(json!({ "version": 4 })).unwrap();
         assert_eq!(file, ConfigFile::default());
         assert_eq!(from, None);
     }
@@ -179,7 +214,7 @@ mod tests {
             },
         }))
         .unwrap();
-        assert_eq!(from, None);
+        assert_eq!(from, Some(3));
         assert_eq!(
             kept.profiles[&ProfileId::General].held_rotate,
             Some(crate::config::RotateSpec::SystemVolume)

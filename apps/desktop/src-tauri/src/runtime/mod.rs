@@ -7,3 +7,4 @@ pub mod splash;
 pub mod state;
 
 pub use state::{AppState, DeviceCommand};
+mod buoy;

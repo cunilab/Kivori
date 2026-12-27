@@ -55,6 +55,8 @@ fn forward(
     if !valid_session(&hook.session_id) || !hook.agent_id.as_deref().is_none_or(valid_session) {
         return None;
     }
+    let mut stream = TcpStream::connect_timeout(&loopback(endpoint.port), WAIT).ok()?;
+    stream.set_write_timeout(Some(WAIT)).ok()?;
     let mut message = serde_json::to_vec(&Report {
         token: endpoint.token,
         provider,
@@ -63,11 +65,13 @@ fn forward(
         session: hook.session_id,
         event,
         at,
+        origin: endpoint
+            .capture_origin
+            .then(crate::platform::buoy::capture_agent_origin)
+            .flatten(),
     })
     .ok()?;
     message.push(b'\n');
-    let mut stream = TcpStream::connect_timeout(&loopback(endpoint.port), WAIT).ok()?;
-    stream.set_write_timeout(Some(WAIT)).ok()?;
     stream.write_all(&message).ok()
 }
 

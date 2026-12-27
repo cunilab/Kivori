@@ -16,14 +16,13 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::action::gesture_value::{GestureValue, ValueUpdate};
 use crate::activity::{
     ActivityEventKind, ActivityLog, ActivityMetadata, RuntimeActivityPlanner,
     RuntimeActivityRequest, SessionActivity,
 };
-use crate::ai::{buoy, clock::Now as AiNow, service::AiService};
 use crate::catalog::Catalog;
 use crate::companion::CompanionDirector;
 use crate::config::ResolvedConfig;
@@ -54,6 +53,7 @@ use crate::orchestrator::Orchestrator;
 use crate::platform::host_events::{HostEvent, HostPresenceTracker, HostSignal, PresenceAction};
 use crate::platform::{self, ActionAvailability, VolumeBackend};
 use crate::presentation::{PresentationResolver, ProductSnapshot};
+use crate::runtime::buoy::BuoyRuntime;
 use crate::runtime::lifecycle;
 use crate::runtime::state::DeviceCommand;
 use kivori_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
@@ -228,7 +228,18 @@ fn device_loop(
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
-    let mut buoy = BuoyRuntime::default();
+    let mut buoy = BuoyRuntime::new(
+        crate::desk::Platform {
+            volume: Arc::clone(&backend),
+            app_volume: Arc::clone(&app_volume),
+            mic: Arc::clone(&mic),
+            synth: Arc::clone(&synth),
+            media: Arc::clone(&media),
+            foreground: Arc::clone(&foreground),
+            launch: platform::launch::launch,
+        },
+        config.buoy,
+    );
 
     let mut last = connection_status(
         &manager,
@@ -306,6 +317,7 @@ fn device_loop(
                 }
                 DeviceCommand::PinProfile(profile) => desk.pin_profile(profile.as_ref()),
                 DeviceCommand::ApplyConfig(config) => {
+                    buoy.set_settings(config.buoy);
                     let now = elapsed_ms(started.elapsed());
                     let (personality, self_play) =
                         (config.buddy.intensity.personality(), config.buddy.reactions);
@@ -566,6 +578,9 @@ fn device_loop(
         // 1b. Apply host presence (sleep/wake, lock, console). The ack goes out after the goodbye
         // is written, which is what the OS callback is waiting on before it lets the machine sleep.
         while let Ok(signal) = host_rx.try_recv() {
+            if signal.confirmed {
+                buoy.presence(signal.event);
+            }
             let actions = presence.on_event(signal.event);
             if let Some(kind) = host_activity(signal.event).filter(|_| !actions.is_empty()) {
                 record_with_metadata(&app, &activity_log, kind, None);
@@ -627,6 +642,7 @@ fn device_loop(
         }
         match link.as_mut() {
             None => {
+                buoy.disconnect();
                 // Asleep, or another user has the console: the port is not ours to open.
                 let ready = presence.may_use_port()
                     && retry_at.is_none_or(|deadline| Instant::now() >= deadline);
@@ -717,13 +733,16 @@ fn device_loop(
                     .pump(open_link, &mut manager, &mut orchestrator)
                     .and_then(|()| {
                         if manager.state().can_drive_device() && !flash.is_busy() {
-                            drive_buoy(&app, open_link, &mut session, &mut buoy)
+                            buoy.drive(&app, open_link, &mut session)
                         } else {
                             buoy.disconnect();
                             Ok(())
                         }
                     })
                     .err();
+                if pump_error.is_some() {
+                    buoy.disconnect();
+                }
                 let now = started.elapsed();
                 let event = if let Some(error) = pump_error {
                     Some(if matches!(error, SessionError::PeerClosed) {
@@ -875,6 +894,26 @@ fn device_loop(
         }
 
         // M1 desk: status and action feedback, each sent only if the session negotiated it.
+        let connected = link.is_some() && manager.state().can_drive_device() && !flash.is_busy();
+        let pip_system = connected
+            && session
+                .effective_caps()
+                .contains(Capabilities::DESK_STATUS_V1);
+        let pip_media = connected
+            && (pip_system
+                || session
+                    .effective_caps()
+                    .contains(Capabilities::MEDIA_INFO_V1));
+        desk.set_system_sampling(pip_system);
+        media.set_observing(
+            pip_media || (connected && session.supports_buoy_displays() && buoy.media_needed()),
+        );
+        let pip_presence = connected
+            && session
+                .identity()
+                .is_some_and(|id| id.product == DeviceIdentity::legacy().product);
+        let buoy_presence = connected && session.supports_buoy_displays() && buoy.welcome_needed();
+        platform::buoy::set_lock_observing(pip_presence || buoy_presence);
         let desk_out = desk.tick(started.elapsed(), &mut |observation| {
             record_observations(&app, &activity_log, [observation]);
         });
@@ -1192,92 +1231,12 @@ fn device_loop(
 
     // Quit: tell the device this is on purpose, so it shows Offline at once instead of waiting
     // out its host-silence timeout. Best effort; `AppState::shutdown` is joining this thread.
+    buoy.disconnect();
+    media.set_observing(false);
+    platform::buoy::set_lock_observing(false);
     if let Some(open_link) = link.as_mut() {
         let _ = session.close(open_link, ByeReason::Shutdown);
     }
-}
-
-#[derive(Default)]
-struct BuoyRuntime {
-    host: buoy::Host,
-    nonce: Option<u32>,
-    focus: Option<lifecycle::BuoyFocus>,
-    revision: u64,
-}
-
-impl BuoyRuntime {
-    fn disconnect(&mut self) {
-        self.host.disconnect();
-        self.focus = None;
-        self.nonce = None;
-    }
-}
-
-fn drive_buoy<L: SerialLink>(
-    app: &AppHandle,
-    link: &mut L,
-    session: &mut Session,
-    buoy: &mut BuoyRuntime,
-) -> Result<(), SessionError<L::Error>> {
-    use kivori_protocol::{buoy::ActionKind, Message};
-
-    let Some(nonce) = session
-        .current_session()
-        .filter(|_| session.supports_buoy())
-    else {
-        buoy.disconnect();
-        return Ok(());
-    };
-    if buoy.nonce != Some(nonce) {
-        buoy.disconnect();
-        buoy.nonce = Some(nonce);
-    }
-    let now = AiNow::read();
-    let actions = session.take_buoy_actions();
-
-    if let Some(kind) = buoy.focus.as_ref().and_then(lifecycle::BuoyFocus::poll) {
-        buoy.focus = None;
-        if let Some(result) = buoy.host.finish_open(kind) {
-            session.send_buoy(link, &Message::BuoyResult(result))?;
-        }
-    }
-    // A receipt starts the transient display interval, even when it shares a pump with a refresh.
-    for &action in actions
-        .iter()
-        .filter(|action| matches!(action.kind, ActionKind::Seen(_)))
-    {
-        buoy.host.action(action, now.up, || None);
-    }
-    if let Some(ai) = app.try_state::<AiService>() {
-        let revision = ai.buoy_revision();
-        if buoy.host.due(nonce, now.up)
-            || buoy.revision != revision
-            || actions
-                .iter()
-                .any(|action| !matches!(action.kind, ActionKind::Seen(_)))
-        {
-            buoy.revision = revision;
-            let snapshot = ai.buoy_snapshot();
-            for message in buoy
-                .host
-                .refresh(nonce, &snapshot, now, platform::local_date_time())
-            {
-                session.send_buoy(link, &message)?;
-            }
-        }
-    }
-    for action in actions
-        .into_iter()
-        .filter(|action| !matches!(action.kind, ActionKind::Seen(_)))
-    {
-        if let Some(result) = buoy.host.action(action, now.up, || {
-            buoy.focus = Some(lifecycle::show_main_for_buoy(app));
-            None
-        }) {
-            session.send_buoy(link, &Message::BuoyResult(result))?;
-        }
-    }
-    Ok(())
 }
 
 /// Writes the device its goodbye before the host sleeps or hands the port away. A device that

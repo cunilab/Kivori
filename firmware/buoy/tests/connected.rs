@@ -261,6 +261,10 @@ fn several_quick_taps_and_a_hold_never_draw_the_next_display() {
     for now in 0..1100 {
         app.sample(true, now);
         assert_eq!(app.picture(now).screen, Screen::LivingSea, "{now}");
+        if now == 300 {
+            assert_eq!(app.picture(now).motion, TouchMotion::Still);
+            assert_eq!(app.picture(now).sign, None);
+        }
     }
     assert_eq!(app.picture(1100).motion, TouchMotion::Still);
     assert_eq!(app.picture(1100).sign, Some(Sign::Quiet));

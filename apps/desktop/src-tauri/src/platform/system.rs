@@ -3,14 +3,15 @@
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn unix_local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
+    unix_local_at(crate::ai::now_ms())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn unix_local_at(unix_ms: u64) -> Option<kivori_protocol::buoy::LocalTime> {
     use kivori_model::desk::ClockTime;
     use kivori_protocol::buoy::LocalTime;
 
-    // SAFETY: `time(NULL)` returns the current time. `localtime_r` writes a valid, local `tm`.
-    let now = unsafe { libc::time(std::ptr::null_mut()) };
-    if now == -1 {
-        return None;
-    }
+    let now = libc::time_t::try_from(unix_ms / 1000).ok()?;
     // SAFETY: all-zero is valid for the integers and null pointer in `tm`.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
@@ -130,6 +131,12 @@ impl<P: SystemProbe> SystemMonitor<P> {
             ram_percent: self.probe.ram_percent(),
             high_load: self.high_load,
         }
+    }
+
+    pub fn reset(&mut self) {
+        self.prev = None;
+        self.high_streak = 0;
+        self.high_load = false;
     }
 
     /// Unknown CPU clears the cue: Kivori never keeps showing load it can no longer observe.

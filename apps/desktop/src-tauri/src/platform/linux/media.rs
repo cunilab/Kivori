@@ -36,8 +36,7 @@ use crate::platform::{InputGuard, MediaKey, MediaObserver, NowPlaying};
 const MPRIS_PREFIX: &str = "org.mpris.MediaPlayer2.";
 const MPRIS_PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
-const POLL_SLICES: u32 = 10;
-const SLICE: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_secs(1);
 /// A player that does not answer a call within this is skipped for the poll.
 const CALL_TIMEOUT: Duration = Duration::from_millis(750);
 /// The whole observer poll (discovery of every player) is bounded by this.
@@ -432,6 +431,7 @@ impl Drop for LinuxMediaObserver {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }
@@ -451,12 +451,7 @@ fn poll_loop(mpris: &Mpris, shared: &Shared, stop: &AtomicBool) {
     while !stop.load(Ordering::SeqCst) {
         let next = mpris.observe();
         *shared.lock().expect("media view mutex") = next;
-        for _ in 0..POLL_SLICES {
-            if stop.load(Ordering::SeqCst) {
-                return;
-            }
-            std::thread::sleep(SLICE);
-        }
+        std::thread::park_timeout(POLL);
     }
 }
 

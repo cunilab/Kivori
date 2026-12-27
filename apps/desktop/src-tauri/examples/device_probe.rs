@@ -140,6 +140,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             Message::BuoyAlert(_) => "BuoyAlert",
                             Message::BuoyAction(_) => "BuoyAction",
                             Message::BuoyResult(_) => "BuoyResult",
+                            Message::BuoySettings(_) => "BuoySettings",
+                            Message::BuoyUsageDetails(_) => "BuoyUsageDetails",
+                            Message::BuoyMedia(_) => "BuoyMedia",
+                            Message::BuoyLoad(_) => "BuoyLoad",
+                            Message::BuoyWelcome(_) => "BuoyWelcome",
+                            Message::BuoyControl(_) => "BuoyControl",
+                            Message::BuoyControlResult(_) => "BuoyControlResult",
                         }
                     ),
                     Err(_) if !packet.is_empty() => invalid += 1,

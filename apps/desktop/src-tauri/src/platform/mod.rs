@@ -10,6 +10,7 @@
 //! decided by the action catalog (`desk::catalog`), not by a probe.
 
 pub mod apps;
+pub mod buoy;
 pub mod foreground;
 pub mod host_events;
 pub mod launch;
@@ -310,6 +311,83 @@ pub trait MediaObserver: Send + Sync {
     /// Title and artist of what is playing, when observable. Never blocks (observers cache).
     fn now_playing(&self) -> Option<NowPlaying> {
         None
+    }
+
+    /// Native observers may be parked while their product has no use for playback.
+    fn set_observing(&self, _enabled: bool) {}
+}
+
+type ActiveMedia = std::sync::Arc<Mutex<Option<std::sync::Arc<dyn MediaObserver>>>>;
+
+struct DemandMedia {
+    desired: std::sync::atomic::AtomicBool,
+    commands: std::sync::mpsc::Sender<bool>,
+    observer: ActiveMedia,
+}
+
+impl DemandMedia {
+    fn new(start: impl Fn() -> std::sync::Arc<dyn MediaObserver> + Send + 'static) -> Self {
+        use std::sync::{mpsc, Arc};
+        let (commands, requests) = mpsc::channel();
+        let observer = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&observer);
+        let _ = std::thread::Builder::new()
+            .name("kivori-media-demand".into())
+            .spawn(move || {
+                while let Ok(first) = requests.recv() {
+                    let enabled = requests.try_iter().last().unwrap_or(first);
+                    if enabled {
+                        if slot.lock().expect("media demand").is_none() {
+                            let next = start();
+                            *slot.lock().expect("media demand") = Some(next);
+                        }
+                    } else {
+                        let old = slot.lock().expect("media demand").take();
+                        drop(old);
+                    }
+                }
+                let old = slot.lock().expect("media demand").take();
+                drop(old);
+            });
+        Self {
+            desired: false.into(),
+            commands,
+            observer,
+        }
+    }
+}
+
+impl MediaObserver for DemandMedia {
+    fn status(&self) -> Option<MediaStatus> {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .and_then(|observer| observer.status())
+    }
+
+    fn now_playing(&self) -> Option<NowPlaying> {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .and_then(|observer| observer.now_playing())
+    }
+
+    fn set_observing(&self, enabled: bool) {
+        if self
+            .desired
+            .swap(enabled, std::sync::atomic::Ordering::Relaxed)
+            != enabled
+        {
+            let _ = self.commands.send(enabled);
+        }
     }
 }
 
@@ -871,7 +949,9 @@ pub fn os_services(main: Option<MainThread>) -> OsServices {
             app_volume: audio,
             mic: Arc::new(windows::WindowsMicBackend::new()),
             synth: Arc::new(synth::EnigoInputSynth::new(main)),
-            media: Arc::new(windows::WindowsMediaObserver::new()),
+            media: Arc::new(DemandMedia::new(|| {
+                Arc::new(windows::WindowsMediaObserver::new())
+            })),
             system: Box::new(windows::WindowsSystemProbe),
             clock: windows::local_time,
             foreground: Arc::new(windows::WindowsForeground::new()),
@@ -886,7 +966,9 @@ pub fn os_services(main: Option<MainThread>) -> OsServices {
             synth: Arc::new(macos::MacInputSynth::new(Arc::new(
                 synth::EnigoInputSynth::new(main),
             ))),
-            media: Arc::new(macos::MacMediaObserver::new()),
+            media: Arc::new(DemandMedia::new(
+                || Arc::new(macos::MacMediaObserver::new()),
+            )),
             system: Box::new(macos::MacSystemProbe),
             clock: macos::local_time,
             foreground: Arc::new(macos::MacForeground),
@@ -904,7 +986,9 @@ pub fn os_services(main: Option<MainThread>) -> OsServices {
             app_volume: audio,
             mic: Arc::new(linux::LinuxMicBackend::new()),
             synth: Arc::new(linux::LinuxInputSynth::new(Arc::clone(&mpris))),
-            media: Arc::new(linux::LinuxMediaObserver::new(mpris)),
+            media: Arc::new(DemandMedia::new(move || {
+                Arc::new(linux::LinuxMediaObserver::new(Arc::clone(&mpris)))
+            })),
             system: Box::new(linux::LinuxSystemProbe),
             clock: linux::local_time,
             foreground: Arc::new(linux::LinuxForeground::new()),

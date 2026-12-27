@@ -355,6 +355,31 @@ fn commit_config(
     Ok(config)
 }
 
+/// The saved Buoy display and touch settings.
+#[tauri::command]
+pub fn get_buoy_settings(
+    app: State<'_, AppState>,
+) -> kivori_protocol::buoy::displays::DisplaySettings {
+    app.config.lock().expect("config lock").file().buoy
+}
+
+/// Validates and saves a complete Buoy preference set, then applies it to the device.
+///
+/// # Errors
+/// Returns a path-free error if the settings cannot be saved.
+#[tauri::command]
+pub fn set_buoy_settings(
+    handle: AppHandle,
+    app: State<'_, AppState>,
+    settings: kivori_protocol::buoy::displays::DisplaySettings,
+) -> Result<kivori_protocol::buoy::displays::DisplaySettings, String> {
+    commit_config(&handle, &app, ActivityEventKind::ConfigSaved, |store| {
+        let next = store.edited(|file| file.buoy = settings);
+        store.save(next)
+    })?;
+    Ok(settings)
+}
+
 /// Sets the home view and what a double press shows (`cycle` = every view in turn).
 ///
 /// # Errors

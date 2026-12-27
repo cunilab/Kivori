@@ -13,6 +13,8 @@ use super::clock::Now;
 use super::model::{Provider, SessionState, UsageWindow, WindowKind};
 use super::service::UsageDto;
 
+pub mod displays;
+
 const REFRESH_MS: u64 = 1_000;
 const REMIND_MS: u64 = 10 * 60_000;
 const TRANSIENT_MS: u64 = 4_000;
@@ -596,6 +598,10 @@ impl Host {
         }
         self.next_refresh = 0;
         Some(self.answer(action, kind))
+    }
+
+    pub fn opening_agent(&self) -> Option<&AgentKey> {
+        self.opening.as_ref().map(|(_, (key, _))| key)
     }
 
     fn answer(&mut self, action: Action, kind: ResultKind) -> buoy::Result {

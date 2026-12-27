@@ -36,6 +36,11 @@ impl Tiles {
         }
     }
 
+    /// An urgent transfer changed this tile outside the regular frame.
+    pub fn invalidate_at(&mut self, x: u16, y: u16) {
+        self.valid[usize::from(y) / TILE] &= !(1 << (usize::from(x) / TILE));
+    }
+
     /// Calls `send` with each changed block; neighbours in one row of tiles come as one block.
     /// The first call sends everything. A failed block stays dirty and returns false for the frame.
     pub fn changed(&mut self, pixels: &[u16], mut send: impl FnMut(Block) -> bool) -> bool {

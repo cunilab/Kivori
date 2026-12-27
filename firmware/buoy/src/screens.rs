@@ -29,8 +29,8 @@ pub fn is_animated(picture: &Picture) -> bool {
                     && picture.usage.count != 0)
                     || (picture.screen == Screen::Music
                         && picture.extras.music.is_some_and(|music| {
-                            crate::font::width(music.title.text(), 23, true) > 191
-                                || crate::font::width(music.artist.text(), 17, false) > 175
+                            crate::font::width(music.title.text(), 23, true) > 191 * U
+                                || crate::font::width(music.artist.text(), 17, false) > 175 * U
                         })))))
 }
 
@@ -73,10 +73,10 @@ fn draw_picture(canvas: &mut Canvas<'_>, picture: &Picture, time_ms: u64) {
         LinkState::Connected(_) => {
             if let Some(sign) = picture.sign {
                 draw_sign(canvas, sign, time_ms);
-            } else if let Some(alert) = picture.alert {
-                draw_alert(canvas, alert);
             } else if let Some(welcome) = picture.extras.welcome {
                 draw_welcome(canvas, welcome);
+            } else if let Some(alert) = picture.alert {
+                draw_alert(canvas, alert);
             } else {
                 match picture.screen {
                     Screen::LivingSea
@@ -127,11 +127,15 @@ fn label(c: &mut Canvas<'_>, text: &str, y: i32, size: i32, color: Color) {
 
 fn fit_name(text: &str, style: Style, pixels: i32) -> String<17> {
     let mut name = String::new();
-    let _ = name.push_str(text);
+    for ch in text.chars() {
+        if name.push(ch).is_err() {
+            break;
+        }
+    }
     let width = |text: &str| crate::font::width(text, style.size, style.bold);
-    if width(text) > pixels * U {
+    if name.len() < text.len() || width(text) > pixels * U {
         let max = pixels * U - width("~ ");
-        while !name.is_empty() && width(&name) > max {
+        while !name.is_empty() && (name.len() == name.capacity() || width(&name) > max) {
             name.pop();
         }
         let _ = name.push('~');
@@ -353,19 +357,18 @@ fn living_sea(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
     let eye_y = eye_y + bob(time, 3_390, 4);
     eyes(c, eye_y, worried, WHITE);
     let readout = number(primary);
+    let style = Style::new(18, WHITE).bold();
     let mut text = String::<28>::new();
     if sea_a {
-        let _ = write!(
-            text,
-            "{}, {}",
-            account.name.text(),
-            kind_label(picture.extras.detail.headline)
-        );
+        let kind = kind_label(picture.extras.detail.headline);
+        let budget = 148 - crate::font::width(kind, style.size, style.bold).div_euclid(U);
+        let name = fit_name(account.name.text(), style, budget);
+        let _ = write!(text, "{name}, {kind}");
     } else {
-        let _ = text.push_str(account.name.text());
+        let name = fit_name(account.name.text(), style, 152);
+        let _ = text.push_str(&name);
     }
-    let name = fit_name(&text, Style::new(18, WHITE).bold(), 158);
-    for (text, y, size) in [(&*readout, eye_y + 66, 42), (&*name, eye_y + 88, 18)] {
+    for (text, y, size) in [(&*readout, eye_y + 66, 42), (&*text, eye_y + 88, 18)] {
         c.text(
             text,
             120,
@@ -623,7 +626,7 @@ fn fuel(c: &mut Canvas<'_>, picture: &Picture) {
     for step in 0..=10 {
         let major = step % 5 == 0;
         let angle = -20 + step * 4;
-        c.line(
+        c.pixel_line(
             point(angle, 108),
             point(angle, if major { 90 } else { 98 }),
             if major { 5 } else { 3 },
@@ -631,7 +634,7 @@ fn fuel(c: &mut Canvas<'_>, picture: &Picture) {
         );
     }
     if let Some(left) = account.headline.left() {
-        c.line(
+        c.pixel_line(
             (120, 120),
             point(-20 + (i32::from(left) * 40 + 50) / 100, 81),
             7,
@@ -716,7 +719,7 @@ fn extra_clock(c: &mut Canvas<'_>, picture: &Picture) {
         for step in 0..12 {
             let major = step % 3 == 0;
             let angle = step * 5;
-            c.line(
+            c.pixel_line(
                 point(angle, 109),
                 point(angle, if major { 92 } else { 100 }),
                 if major { 5 } else { 3 },
@@ -724,14 +727,14 @@ fn extra_clock(c: &mut Canvas<'_>, picture: &Picture) {
             );
         }
         let minute = i32::from(local.time.minute);
-        c.line(
+        c.pixel_line(
             (120, 120),
             point(i32::from(local.time.hour) * 5 + minute / 12, 54),
             9,
             WHITE,
         );
-        c.line((120, 120), point(minute, 83), 6, WHITE);
-        c.line(
+        c.pixel_line((120, 120), point(minute, 83), 6, WHITE);
+        c.pixel_line(
             (120, 120),
             point(i32::from(local.time.second), 90),
             3,
@@ -802,6 +805,7 @@ fn focus(c: &mut Canvas<'_>, picture: &Picture) {
 }
 
 fn moving_text(c: &mut Canvas<'_>, text: &str, (y, width): (i32, i32), style: Style, time: u64) {
+    let width = width * U;
     if crate::font::width(text, style.size, style.bold) <= width {
         c.text(text, 120, y, style);
         return;
@@ -833,9 +837,9 @@ fn music(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         MediaState::Playing => "Song playing",
         MediaState::Paused => "Song paused",
     };
-    c.line((104, 92), (104, 48), 7, BLUE);
-    c.line((104, 48), (142, 40), 7, BLUE);
-    c.line((142, 40), (142, 84), 7, BLUE);
+    c.pixel_line((104, 92), (104, 48), 7, BLUE);
+    c.pixel_line((104, 48), (142, 40), 7, BLUE);
+    c.pixel_line((142, 40), (142, 84), 7, BLUE);
     c.disc(96, 92, 10, BLUE);
     c.disc(134, 84, 10, BLUE);
     let title = media.title.text();
@@ -859,7 +863,16 @@ fn music(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
                 c.round_rect(x - 4, 180, 8, 25, 4, WHITE);
             }
         }
-        MediaState::Paused => c.path("M110 178L134 192L110 206L110 178", 4, WHITE),
+        MediaState::Paused => {
+            for height in 0..=14 {
+                c.pixel_line(
+                    (110 + height * 24 / 14, 192 - (14 - height)),
+                    (110 + height * 24 / 14, 192 + (14 - height)),
+                    2,
+                    WHITE,
+                );
+            }
+        }
         _ => {}
     }
 }
@@ -946,10 +959,17 @@ fn control(c: &mut Canvas<'_>, status: ControlStatus) {
             let title = match host {
                 AgentHost::Agent => "Agent opened",
                 AgentHost::Orca => "Orca opened",
-                AgentHost::WindowsTerminal => "Terminal opened",
+                AgentHost::WindowsTerminal => "Windows Terminal",
                 AgentHost::VsCode => "VS Code opened",
+                AgentHost::Claude => "Claude opened",
+                AgentHost::Codex => "Codex opened",
             };
-            face_card(c, (title, "On your PC", ""), Face::Happy);
+            let subtitle = if host == AgentHost::WindowsTerminal {
+                "Opened on your PC"
+            } else {
+                "On your PC"
+            };
+            face_card(c, (title, subtitle, ""), Face::Happy);
         }
         ControlStatus::MicrophoneOn | ControlStatus::MicrophoneMuted => {
             let muted = status == ControlStatus::MicrophoneMuted;
@@ -961,7 +981,7 @@ fn control(c: &mut Canvas<'_>, status: ControlStatus) {
                 tint,
             );
             if muted {
-                c.line((78, 46), (162, 148), 9, RED);
+                c.pixel_line((78, 46), (162, 148), 9, RED);
             }
             label(
                 c,
@@ -1030,6 +1050,47 @@ fn agents(c: &mut Canvas<'_>, picture: &Picture) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dial_and_watch_draw_in_pixel_coordinates_and_music_labels_fit() {
+        let mut pixels = vec![0; crate::canvas::PIXELS];
+        let mut canvas = Canvas::new(&mut pixels);
+        let dial = Picture {
+            link: LinkState::Connected(1),
+            screen: Screen::FuelDial,
+            usage: kivori_protocol::buoy::Usage {
+                count: 1,
+                accounts: [Account {
+                    headline: Limit::Fresh {
+                        left: 50,
+                        valid_ms: 1000,
+                    },
+                    ..Account::default()
+                }; 12],
+                ..Default::default()
+            },
+            ..Picture::default()
+        };
+        draw(&mut canvas, &dial, 0);
+        assert_eq!(
+            canvas.pixels()[60 * 240 + 120],
+            AMBER.0,
+            "needle above the hub"
+        );
+        assert_eq!(canvas.pixels()[17 * 240 + 120], WHITE.0, "dial tick");
+        canvas = Canvas::new(&mut pixels);
+        moving_text(
+            &mut canvas,
+            "Harbour Lights",
+            (137, 191),
+            Style::new(23, WHITE).bold(),
+            0,
+        );
+        let label = canvas.text_boxes()[0];
+        assert!(label.x1 - label.x0 > 80, "the entire title fits");
+        assert!(label.x0 >= 22 && label.x1 <= 218);
+        assert!(!canvas.lacked_a_glyph());
+    }
 
     #[test]
     fn the_laugh_bounces_and_the_clock_blinks_on_the_sixth_second() {

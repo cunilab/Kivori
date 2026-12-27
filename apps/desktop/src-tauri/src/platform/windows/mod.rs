@@ -14,6 +14,7 @@
 //! identically to `eConsole` is a physical-validation item (Task 14), not an assumption baked in
 //! here.
 
+pub(super) mod agent_window;
 mod app_volume;
 pub mod apps;
 pub mod foreground;

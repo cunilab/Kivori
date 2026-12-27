@@ -8,12 +8,12 @@
 //! runtime-built ObjC classes or blocks and this crate has no objc dependency.
 //!
 //! Lock has no IOKit notification, so a `kivori-lock` thread polls `CGSSessionScreenIsLocked`
-//! (the same read the foreground classifier uses) at 4 Hz and reports the edges.
+//! (the same read the foreground classifier uses) at 4 Hz while a display needs it.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use super::foreground::screen_locked;
@@ -35,6 +35,15 @@ const K_IO_MESSAGE_SYSTEM_HAS_POWERED_ON: u32 = 0xE000_0300;
 
 /// Lock polling rate (4 Hz).
 const LOCK_POLL: Duration = Duration::from_millis(250);
+static LOCK_DEMAND: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+pub fn set_lock_observing(enabled: bool) {
+    let mut demand = LOCK_DEMAND.0.lock().expect("lock demand");
+    if *demand != enabled {
+        *demand = enabled;
+        LOCK_DEMAND.1.notify_all();
+    }
+}
 
 #[link(name = "IOKit", kind = "framework")]
 extern "C" {
@@ -110,6 +119,7 @@ unsafe extern "C" fn on_power_message(
                 .tx
                 .send(HostSignal {
                     event: HostEvent::Suspending,
+                    confirmed: true,
                     ack: Some(ack_tx),
                 })
                 .is_ok();
@@ -200,6 +210,17 @@ pub fn start(tx: Sender<HostSignal>) -> Result<HostEventsGuard, HostEventsError>
         .spawn(move || {
             let mut was_locked = false;
             while !lock_stop.load(Ordering::SeqCst) {
+                let demand = LOCK_DEMAND.0.lock().expect("lock demand");
+                let demand = LOCK_DEMAND
+                    .1
+                    .wait_while(demand, |enabled| {
+                        !*enabled && !lock_stop.load(Ordering::SeqCst)
+                    })
+                    .expect("lock demand");
+                if lock_stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                drop(demand);
                 let locked = screen_locked();
                 if let Some(event) = lock_edge(was_locked, locked) {
                     if tx.send(HostSignal::new(event)).is_err() {
@@ -207,7 +228,8 @@ pub fn start(tx: Sender<HostSignal>) -> Result<HostEventsGuard, HostEventsError>
                     }
                 }
                 was_locked = locked;
-                std::thread::sleep(LOCK_POLL);
+                let demand = LOCK_DEMAND.0.lock().expect("lock demand");
+                let _wait = LOCK_DEMAND.1.wait_timeout(demand, LOCK_POLL);
             }
         });
     if let Err(error) = lock_thread {
@@ -215,7 +237,9 @@ pub fn start(tx: Sender<HostSignal>) -> Result<HostEventsGuard, HostEventsError>
         return Err(HostEventsError::Unavailable(error.to_string()));
     }
     Ok(HostEventsGuard::new(move || {
-        stop.store(true, Ordering::SeqCst)
+        let _demand = LOCK_DEMAND.0.lock().expect("lock demand");
+        stop.store(true, Ordering::SeqCst);
+        LOCK_DEMAND.1.notify_all();
     }))
 }
 

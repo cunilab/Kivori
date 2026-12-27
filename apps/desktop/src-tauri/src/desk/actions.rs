@@ -336,6 +336,58 @@ pub fn execute(action: &Action, platform: &Platform) -> Outcome {
     )
 }
 
+pub enum BuoyOutcome {
+    Ready(kivori_protocol::buoy::displays::ControlStatus),
+    WaitForLock,
+}
+
+/// Runs a Buoy control under the same session guard and input rules as other desk actions.
+pub fn execute_buoy(
+    kind: kivori_protocol::buoy::displays::ControlKind,
+    platform: &Platform,
+    current: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> BuoyOutcome {
+    use kivori_protocol::buoy::displays::{ControlKind, ControlStatus};
+    if !current() {
+        return BuoyOutcome::Ready(ControlStatus::Unconfirmed);
+    }
+    let action = match kind {
+        ControlKind::PlayPause => Action::PlayPause,
+        ControlKind::Microphone => Action::ToggleMicMute,
+        ControlKind::Lock => {
+            return match crate::platform::buoy::request_lock() {
+                Some(true) => BuoyOutcome::WaitForLock,
+                Some(false) => BuoyOutcome::Ready(ControlStatus::Unconfirmed),
+                None => BuoyOutcome::Ready(ControlStatus::Unavailable),
+            }
+        }
+    };
+    let outcome = execute_while(
+        &action,
+        platform,
+        &current,
+        None,
+        &platform.foreground.foreground(),
+    );
+    let status = match (kind, outcome.kind) {
+        (ControlKind::PlayPause, FeedbackKind::Triggered) => ControlStatus::MediaDispatched,
+        (ControlKind::Microphone, FeedbackKind::StateConfirmed) => {
+            match platform
+                .mic
+                .devices()
+                .ok()
+                .and_then(|devices| mics_muted(&devices))
+            {
+                Some(true) => ControlStatus::MicrophoneMuted,
+                Some(false) => ControlStatus::MicrophoneOn,
+                None => ControlStatus::Unconfirmed,
+            }
+        }
+        _ => ControlStatus::Unconfirmed,
+    };
+    BuoyOutcome::Ready(status)
+}
+
 /// Carries the session and original target through worker and main-thread queueing.
 fn execute_while(
     action: &Action,

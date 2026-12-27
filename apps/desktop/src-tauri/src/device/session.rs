@@ -85,7 +85,8 @@ impl Default for SessionConfig {
                 .union(Capabilities::KNOB_HOLD_V1)
                 .union(Capabilities::HELD_TURN_MODE_V1)
                 .union(Capabilities::BUOY_LINK_V1)
-                .union(Capabilities::BUOY_ATTENTION_V1),
+                .union(Capabilities::BUOY_ATTENTION_V1)
+                .union(Capabilities::BUOY_DISPLAYS_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -148,6 +149,7 @@ pub struct Session {
     /// Picks the device made in its profile picker since the last [`Self::take_profile_picks`].
     pending_picks: Vec<ProfilePick>,
     pending_buoy_actions: heapless::Vec<kivori_protocol::buoy::Action, 8>,
+    pending_buoy_controls: heapless::Vec<kivori_protocol::buoy::displays::Control, 8>,
     last_mascot_action_applied: Option<MascotActionApplied>,
     connection_generation: u32,
     activity: Vec<SessionActivity>,
@@ -200,6 +202,7 @@ impl Session {
             pending_inputs: Vec::new(),
             pending_picks: Vec::new(),
             pending_buoy_actions: heapless::Vec::new(),
+            pending_buoy_controls: heapless::Vec::new(),
             last_mascot_action_applied: None,
             connection_generation: 0,
             activity: Vec::new(),
@@ -326,6 +329,15 @@ impl Session {
                 .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
     }
 
+    /// A confirmed Buoy session with the 0.7 display extension.
+    #[must_use]
+    pub fn supports_buoy_displays(&self) -> bool {
+        self.supports_buoy()
+            && self
+                .negotiated_caps
+                .contains(Capabilities::BUOY_DISPLAYS_V1)
+    }
+
     /// Sends a desktop-to-Buoy message for the confirmed session. Periodic data uses the same
     /// silent send path as heartbeat and desk status.
     pub fn send_buoy<L: SerialLink>(
@@ -339,6 +351,12 @@ impl Session {
             Message::BuoyTime(msg) => msg.session,
             Message::BuoyAlert(msg) => msg.session,
             Message::BuoyResult(msg) => msg.session,
+            Message::BuoySettings(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyUsageDetails(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyMedia(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyLoad(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyWelcome(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyControlResult(msg) if self.supports_buoy_displays() => msg.session,
             _ => return Ok(()),
         };
         if self.supports_buoy() && self.current_session == Some(nonce) {
@@ -366,6 +384,19 @@ impl Session {
     /// Takes the current connection's requests. A full queue relies on the device's bounded retry.
     pub fn take_buoy_actions(&mut self) -> heapless::Vec<kivori_protocol::buoy::Action, 8> {
         std::mem::take(&mut self.pending_buoy_actions)
+    }
+
+    /// Takes the current connection's queued Part 2 requests.
+    pub fn take_buoy_controls(
+        &mut self,
+    ) -> heapless::Vec<kivori_protocol::buoy::displays::Control, 8> {
+        std::mem::take(&mut self.pending_buoy_controls)
+    }
+
+    /// Sequence assigned to the next outbound frame, for matching a usage snapshot to its details.
+    #[must_use]
+    pub const fn next_outbound_sequence(&self) -> u16 {
+        self.tx_seq
     }
 
     /// Which product and board the connected device is. `None` with no session, and while a device
@@ -1182,6 +1213,12 @@ impl Session {
             {
                 let _ = self.pending_buoy_actions.push(action);
             }
+            Message::BuoyControl(control)
+                if self.current_session == Some(control.session)
+                    && self.supports_buoy_displays() =>
+            {
+                let _ = self.pending_buoy_controls.push(control);
+            }
             // The device is ending the session: no connection, no session identity.
             Message::Bye(_) => {
                 self.clear_session_identity();
@@ -1277,6 +1314,7 @@ impl Session {
         self.pending_inputs.clear();
         self.pending_picks.clear();
         self.pending_buoy_actions.clear();
+        self.pending_buoy_controls.clear();
         self.rx.clear();
         self.discard_rx = false;
         self.reported = None;

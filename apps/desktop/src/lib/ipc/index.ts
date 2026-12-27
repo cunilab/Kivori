@@ -28,6 +28,7 @@ import type {
   AccessibilityState,
   MascotAction,
   ConfigDto,
+  BuoySettingsDto,
   DeviceInternalsDto,
   DiagnosticsDto,
   AppRefDto,
@@ -47,6 +48,7 @@ import {
   parseAiSnapshot,
   parseCatalog,
   parseConfig,
+  parseBuoySettings,
   parseConnectionStatus,
   parseDeskAction,
   parseDeskStatus,
@@ -428,6 +430,20 @@ export async function getDeviceInternals(): Promise<DeviceInternalsDto> {
 export async function getConfig(): Promise<ConfigDto> {
   if (isTauri()) return parseConfig(await invoke<unknown>('get_config'));
   if (import.meta.env.DEV) return (await devMock()).mockGetConfig();
+  return unavailable();
+}
+
+export async function getBuoySettings(): Promise<BuoySettingsDto> {
+  if (isTauri()) return parseBuoySettings(await invoke<unknown>('get_buoy_settings'));
+  if (import.meta.env.DEV) return (await devMock()).mockGetBuoySettings();
+  return unavailable();
+}
+
+export async function setBuoySettings(settings: BuoySettingsDto): Promise<BuoySettingsDto> {
+  const validated = parseBuoySettings(settings);
+  if (isTauri())
+    return parseBuoySettings(await invoke<unknown>('set_buoy_settings', { settings: validated }));
+  if (import.meta.env.DEV) return (await devMock()).mockSetBuoySettings(validated);
   return unavailable();
 }
 

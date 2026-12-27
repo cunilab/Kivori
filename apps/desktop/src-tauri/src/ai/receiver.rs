@@ -43,6 +43,7 @@ impl Receiver {
         write_private(
             endpoint_file,
             &serde_json::to_vec(&Endpoint {
+                capture_origin: cfg!(windows),
                 port,
                 token: token.clone(),
             })?,
@@ -153,10 +154,11 @@ fn receive(mut stream: TcpStream, token: &str) -> Option<Report> {
             break;
         }
     }
-    let report: Report = serde_json::from_slice(&message).ok()?;
+    let mut report: Report = serde_json::from_slice(&message).ok()?;
     let account =
         report.account.len() <= 32 && report.account.bytes().all(|b| b.is_ascii_hexdigit());
     let ids = valid_session(&report.session) && report.agent.as_deref().is_none_or(valid_session);
+    report.origin = report.origin.filter(|origin| origin.valid());
     (same(&report.token, token) && account && ids).then_some(report)
 }
 
@@ -194,6 +196,7 @@ mod tests {
             agent: None,
             event: AgentEvent::Started,
             at: 1,
+            origin: None,
         })
         .unwrap()
     }

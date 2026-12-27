@@ -1,9 +1,9 @@
 # Kivori Buoy firmware
 
 Buoy uses a Waveshare RP2040-Zero, a 240×240 GC9A01 display, a TTP223 touch sensor and a passive
-buzzer. The firmware connects to the Kivori app over USB CDC. It draws Living sea B, All accounts,
-Digital clock and Agents, and plays the four alert tunes. The app supplies current readings and
-confirms actions it can observe.
+buzzer. The firmware connects to Kivori over USB CDC. It owns the AI and clock faces, Agents,
+the focus timer, Music, and Computer load. Kivori supplies current readings and saved choices
+and reports actions it can confirm.
 
 ## Wiring
 
@@ -41,9 +41,9 @@ protocol and native desktop session with fake AI readings and focus outcomes.
    that the waiting screen is legible and the app identifies the device as Kivori Buoy.
 2. With no AI accounts, check the prompt for the app's AI accounts page. With accounts, compare the
    weekly value, five-hour ring, expired readings, account names and agent status to the app.
-3. Tap through Living sea B, All accounts, Digital clock and Agents. Double tap Living sea B for
-   the next account and Clock for the date. Triple tap for the laugh. Hold to enter Quiet mode,
-   check that it stays quiet on an alert, then hold to wake it.
+3. Press and check that the current picture nudges. Lift and check that a single tap moves after
+   a quarter second. A double tap acts on the current display and a triple tap makes Buoy laugh.
+   Check each AI usage face, all three clocks, and the selected display order.
 4. Check each tune and alert. On Needs you, tap and verify the focus result, or hold and verify the
    reminder after ten minutes if the same request still needs attention. Double tap Agents with an
    agent waiting. The app never accepts an agent's request for you.
@@ -51,3 +51,11 @@ protocol and native desktop session with fake AI readings and focus outcomes.
    your setup allows. Confirm that Buoy clears live numbers and time and reconnects on its own.
 6. For the next update, use the CDC 1200-baud touch with DTR low to re-enter `RPI-RP2`, then apply
    only the Buoy image. Check that a regular connection and disconnect do not enter BOOT mode.
+7. Start focus, close and reopen Kivori without losing USB power, and check that the timer carries
+   on. Verify the quiet completion chime and the happy face. Confirm that Needs you can interrupt
+   a running timer and other alerts leave it visible.
+8. Compare Music and Computer load with the PC, including stopped media and a long title. Verify
+   the configured Hold action and test a return from lock with a real agent update.
+9. Try the five brightness steps and sound off. Reconnect while a request is waiting and verify
+   that the saved brightness and volume apply before its alert. Powering up with Kivori closed
+   uses firmware defaults until the app reconnects.

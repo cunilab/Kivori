@@ -241,6 +241,8 @@ pub enum AgentHost {
     Orca,
     WindowsTerminal,
     VsCode,
+    Claude,
+    Codex,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

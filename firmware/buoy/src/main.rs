@@ -12,7 +12,7 @@ use embedded_graphics_core::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_hal::digital::InputPin;
 use embedded_hal::pwm::SetDutyCycle;
 use embedded_hal_bus::spi::ExclusiveDevice;
-use kivori_buoy::app::{App, Picture};
+use kivori_buoy::app::{App, Picture, TouchMotion};
 use kivori_buoy::canvas::{Canvas, PIXELS};
 use kivori_buoy::config::{self, BoardPins};
 use kivori_buoy::link::Link;
@@ -49,6 +49,41 @@ const TICK: MicrosDurationU32 = MicrosDurationU32::from_ticks(1000);
 const FRAME_MS: u64 = 33;
 /// The backlight's PWM period in system clocks: 25 kHz, above hearing.
 const BACKLIGHT_TOP: u16 = 4999;
+const NUDGE_X: u16 = 224;
+const NUDGE_Y: u16 = 112;
+
+#[derive(Default)]
+struct NudgeCue {
+    announced: bool,
+    wrote_tile: bool,
+}
+
+impl NudgeCue {
+    fn poll(&mut self, lit: bool, send: impl FnOnce() -> bool) {
+        if !lit || !with_tick(|tick| tick.app.nudged()).unwrap_or(false) {
+            self.announced = false;
+        } else if !self.announced && send() {
+            self.announced = true;
+            self.wrote_tile = true;
+        }
+    }
+}
+
+/// The first visible response is one fast tile near the edge. The normal frame supplies the
+/// whole-picture nudge and replaces the tile.
+fn nudge_pixels() -> impl Iterator<Item = Rgb565> {
+    (0..16).flat_map(|y| {
+        (0..16).map(move |x| {
+            let offset = (y - 7_i32).abs();
+            let color = if offset <= 5 && (x - (7 - offset)).abs() <= 1 {
+                0x7d9f
+            } else {
+                0x0020
+            };
+            Rgb565::from(RawU16::new(color))
+        })
+    })
+}
 
 #[used]
 static FW_VERSION: &[u8] =
@@ -210,7 +245,7 @@ fn TIMER_IRQ_0() {
         let now = now_ms(&tick.timer);
         let touched = tick.touch.is_high().unwrap_or(false);
         let changed = tick.app.sample(touched, now);
-        let volume = tick.app.volume();
+        let volume = tick.app.buzzer_volume();
         if changed.is_some() || tick.buzzer.volume != volume {
             tick.buzzer
                 .apply(changed.unwrap_or_else(|| tick.app.buzzer_output()), volume);
@@ -395,6 +430,7 @@ fn main() -> ! {
     let mut lit = false;
     let mut current_brightness = 0;
     let mut retry_transfer = false;
+    let mut nudge_cue = NudgeCue::default();
     loop {
         watchdog.feed();
         let now = now_ms(&timer);
@@ -439,13 +475,35 @@ fn main() -> ! {
             continue;
         }
         next_frame = now + FRAME_MS;
-        let mut canvas = Canvas::new(framebuffer);
         if redraw {
+            let mut checkpoint = || {
+                nudge_cue.poll(lit, || {
+                    display
+                        .set_pixels(NUDGE_X, NUDGE_Y, NUDGE_X + 15, NUDGE_Y + 15, nudge_pixels())
+                        .is_ok()
+                })
+            };
+            let mut canvas = Canvas::new(framebuffer).with_checkpoint(&mut checkpoint);
             screens::draw(&mut canvas, &picture, now);
             drawn = Some(picture);
         }
-        let pixels = canvas.pixels();
+        if core::mem::take(&mut nudge_cue.wrote_tile) {
+            tiles.invalidate_at(NUDGE_X, NUDGE_Y);
+            if picture.motion != TouchMotion::Nudge {
+                retry_transfer = true;
+                continue;
+            }
+        }
+        let pixels = &*framebuffer;
         retry_transfer = !tiles.changed(pixels, |block: Block| {
+            nudge_cue.poll(lit, || {
+                display
+                    .set_pixels(NUDGE_X, NUDGE_Y, NUDGE_X + 15, NUDGE_Y + 15, nudge_pixels())
+                    .is_ok()
+            });
+            if nudge_cue.wrote_tile && picture.motion != TouchMotion::Nudge {
+                return false;
+            }
             let rows = (block.y0..=block.y1).flat_map(|y| {
                 let row = usize::from(y) * 240;
                 &pixels[row + usize::from(block.x0)..=row + usize::from(block.x1)]
@@ -460,6 +518,10 @@ fn main() -> ! {
                 )
                 .is_ok()
         });
+        if core::mem::take(&mut nudge_cue.wrote_tile) {
+            tiles.invalidate_at(NUDGE_X, NUDGE_Y);
+            retry_transfer = true;
+        }
         if !lit && !retry_transfer {
             let duty = config::BACKLIGHT_STEPS[usize::from(brightness - 1)];
             let _ = backlight

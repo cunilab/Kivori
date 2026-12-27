@@ -53,6 +53,11 @@ impl Recognizer {
         self.down && !self.held
     }
 
+    pub fn pressing_for(&self, now_ms: u64) -> Option<u64> {
+        self.pressing()
+            .then(|| now_ms.saturating_sub(self.down_since))
+    }
+
     /// Returns a gesture at the sample that completes it.
     pub fn update(&mut self, touched: bool, now_ms: u64) -> Option<Gesture> {
         if touched != self.raw {

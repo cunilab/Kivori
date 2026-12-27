@@ -3,10 +3,14 @@
 //!
 //! Outside the round screen is painted grey, so anything the panel would cut off shows.
 
-use kivori_buoy::app::{LinkState, Picture, Screen, Sign};
+use kivori_buoy::app::{Focus, LinkState, Picture, Screen, Sign, TouchMotion};
 use kivori_buoy::canvas::{Canvas, PIXELS};
 use kivori_buoy::screens::draw;
 use kivori_model::desk::ClockTime;
+use kivori_protocol::buoy::displays::{
+    AgentHost, ControlStatus, Forecast, LimitKind, Load, Media, MediaState, MediaText, UsageDetail,
+    Welcome,
+};
 use kivori_protocol::buoy::{
     Account, Agent, AgentState, Agents, Alert, AlertKind, Limit, LocalTime, Name, ResultKind, Usage,
 };
@@ -288,6 +292,272 @@ fn pictures() -> Vec<(&'static str, Picture)> {
             ..main
         },
     ));
+    shots.extend(part_two(main));
+    shots
+}
+
+fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
+    main.extras.detail = UsageDetail {
+        headline: LimitKind::FiveHours,
+        reset_minute: Some(17 * 60),
+        forecast: Forecast::MayRunOut(15 * 60 + 40),
+        ..UsageDetail::default()
+    };
+    let mut shots = vec![
+        (
+            "sea-a",
+            Picture {
+                screen: Screen::SeaA,
+                ..main
+            },
+        ),
+        (
+            "rings",
+            Picture {
+                screen: Screen::Rings,
+                ..main
+            },
+        ),
+        (
+            "fuel-dial",
+            Picture {
+                screen: Screen::FuelDial,
+                ..main
+            },
+        ),
+        (
+            "estimate-exhaustion",
+            Picture {
+                screen: Screen::Forecast,
+                ..main
+            },
+        ),
+        (
+            "clock-hands",
+            Picture {
+                screen: Screen::Hands,
+                ..main
+            },
+        ),
+        (
+            "clock-hands-date",
+            Picture {
+                screen: Screen::Hands,
+                show_date: true,
+                ..main
+            },
+        ),
+        (
+            "clock-with-usage",
+            Picture {
+                screen: Screen::ClockWithUsage,
+                ..main
+            },
+        ),
+        (
+            "clock-with-usage-date",
+            Picture {
+                screen: Screen::ClockWithUsage,
+                show_date: true,
+                ..main
+            },
+        ),
+        (
+            "clock-unavailable",
+            Picture {
+                screen: Screen::Hands,
+                time: None,
+                ..main
+            },
+        ),
+        (
+            "touch-nudge",
+            Picture {
+                motion: TouchMotion::Nudge,
+                ..main
+            },
+        ),
+        (
+            "touch-slide",
+            Picture {
+                screen: Screen::Clock,
+                motion: TouchMotion::Slide(7),
+                ..main
+            },
+        ),
+    ];
+    let mut twelve = main;
+    twelve.extras.twelve_hour = true;
+    shots.push((
+        "clock-twelve-hour",
+        Picture {
+            screen: Screen::Clock,
+            ..twelve
+        },
+    ));
+    for (name, forecast) in [
+        ("estimate-lasts", Forecast::Lasts),
+        ("estimate-learning", Forecast::Learning),
+        ("estimate-unavailable", Forecast::Unavailable),
+    ] {
+        let mut picture = Picture {
+            screen: Screen::Forecast,
+            ..main
+        };
+        picture.extras.detail.forecast = forecast;
+        if forecast == Forecast::Unavailable {
+            picture.extras.detail.reset_minute = None;
+        }
+        shots.push((name, picture));
+    }
+    for (name, focus, link) in [
+        (
+            "focus-ready",
+            Focus {
+                seconds: 1500,
+                started: false,
+                running: false,
+            },
+            main.link,
+        ),
+        (
+            "focus-running",
+            Focus {
+                seconds: 1142,
+                started: true,
+                running: true,
+            },
+            main.link,
+        ),
+        (
+            "focus-paused",
+            Focus {
+                seconds: 1000,
+                started: true,
+                running: false,
+            },
+            main.link,
+        ),
+        (
+            "focus-offline",
+            Focus {
+                seconds: 615,
+                started: true,
+                running: true,
+            },
+            LinkState::Closed,
+        ),
+    ] {
+        let mut picture = Picture {
+            screen: Screen::Focus,
+            link,
+            ..main
+        };
+        picture.extras.focus = focus;
+        shots.push((name, picture));
+    }
+    shots.push((
+        "focus-complete",
+        Picture {
+            screen: Screen::Focus,
+            sign: Some(Sign::FocusDone),
+            ..main
+        },
+    ));
+    for (name, state, title, artist) in [
+        (
+            "music-playing",
+            MediaState::Playing,
+            "Harbour Lights",
+            "Example Band",
+        ),
+        (
+            "music-paused",
+            MediaState::Paused,
+            "Harbour Lights",
+            "Example Band",
+        ),
+        (
+            "music-long",
+            MediaState::Playing,
+            "Harbour Lights by Bjork with a very long subtitle",
+            "A very long name with example words",
+        ),
+        ("music-fallback", MediaState::Playing, "", "Bona"),
+        ("music-empty", MediaState::Stopped, "", ""),
+        ("music-unknown", MediaState::Unknown, "", ""),
+    ] {
+        let mut picture = Picture {
+            screen: Screen::Music,
+            ..main
+        };
+        picture.extras.music = Some(Media {
+            session: 1,
+            state,
+            title: MediaText::from_ascii(title),
+            artist: MediaText::from_ascii(artist),
+        });
+        shots.push((name, picture));
+    }
+    for (name, memory, cpu, ram, high) in [
+        ("processor", false, Some(41), Some(68), false),
+        ("processor-busy", false, Some(97), Some(77), true),
+        ("processor-unknown", false, None, Some(68), false),
+        ("memory", true, Some(41), Some(68), false),
+        ("memory-unknown", true, Some(41), None, false),
+    ] {
+        let mut picture = Picture {
+            screen: Screen::Load,
+            ..main
+        };
+        picture.extras.load = Some(Load {
+            session: 1,
+            cpu,
+            memory: ram,
+            high,
+        });
+        picture.extras.memory = memory;
+        shots.push((name, picture));
+    }
+    let mut welcome = main;
+    welcome.extras.welcome = Some(Welcome {
+        session: 1,
+        id: 1,
+        finished: 2,
+        needs_you: 1,
+        minutes: 42,
+    });
+    shots.push(("welcome", welcome));
+    for (name, status) in [
+        ("mic-muted", ControlStatus::MicrophoneMuted),
+        ("mic-on", ControlStatus::MicrophoneOn),
+        ("pc-locked", ControlStatus::Locked),
+        ("pc-action-uncertain", ControlStatus::Unconfirmed),
+        ("pc-action-unavailable", ControlStatus::Unavailable),
+        ("looking-at-taskbar", ControlStatus::AgentAttention),
+        ("orca-opened", ControlStatus::AgentOpened(AgentHost::Orca)),
+        (
+            "claude-opened",
+            ControlStatus::AgentOpened(AgentHost::Claude),
+        ),
+        ("codex-opened", ControlStatus::AgentOpened(AgentHost::Codex)),
+        (
+            "terminal-opened",
+            ControlStatus::AgentOpened(AgentHost::WindowsTerminal),
+        ),
+        (
+            "vs-code-opened",
+            ControlStatus::AgentOpened(AgentHost::VsCode),
+        ),
+    ] {
+        shots.push((
+            name,
+            Picture {
+                sign: Some(Sign::Control(status)),
+                ..main
+            },
+        ));
+    }
     shots
 }
 
@@ -295,6 +565,23 @@ fn main() -> std::io::Result<()> {
     let folder = std::env::args().nth(1).expect("usage: screens <folder>");
     let folder = Path::new(&folder);
     std::fs::create_dir_all(folder)?;
+    if std::env::args().any(|arg| arg == "--timing") {
+        let mut pixels = vec![0; PIXELS];
+        let mut timings = Vec::new();
+        for (name, picture) in pictures() {
+            let start = std::time::Instant::now();
+            let mut canvas = Canvas::new(&mut pixels);
+            for update in 0..100 {
+                draw(&mut canvas, &picture, update * 33);
+                std::hint::black_box(canvas.pixels());
+            }
+            timings.push((start.elapsed().as_micros() / 100, name));
+        }
+        timings.sort_unstable_by(|a, b| b.cmp(a));
+        for (micros, name) in timings.into_iter().take(5) {
+            println!("{name}: {micros} us per host draw");
+        }
+    }
     let shots: Vec<(&str, Vec<u8>)> = pictures()
         .into_iter()
         .map(|(name, picture)| {

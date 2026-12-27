@@ -30,6 +30,7 @@ pub struct ResolvedConfig {
     pub macros: Macros,
     pub display: DisplaySettings,
     pub buddy: BuddySettings,
+    pub buoy: kivori_protocol::buoy::displays::DisplaySettings,
 }
 
 impl Default for ResolvedConfig {
@@ -40,6 +41,7 @@ impl Default for ResolvedConfig {
             macros: Macros::new(),
             display: DisplaySettings::default(),
             buddy: BuddySettings::default(),
+            buoy: Default::default(),
         }
     }
 }

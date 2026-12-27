@@ -17,6 +17,8 @@ pub struct Endpoint {
     pub port: u16,
     /// New on every start.
     pub token: String,
+    #[serde(default)]
+    pub capture_origin: bool,
 }
 
 /// One event, sent as one line of JSON.
@@ -33,6 +35,50 @@ pub struct Report {
     pub event: AgentEvent,
     /// When the forwarder started, which is after the shell that runs it, on the clock of [`super::clock::up_ms`].
     pub at: u64,
+    /// Local process identity only. Used for an explicit request to open this session's window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<AgentOrigin>,
+}
+
+pub const MAX_ANCESTRY: usize = 16;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessIdentity {
+    pub pid: u32,
+    pub created: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ConsoleIdentity {
+    pub window: u64,
+    pub owner: ProcessIdentity,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AgentOrigin {
+    pub ancestry: Vec<ProcessIdentity>,
+    pub console: Option<ConsoleIdentity>,
+}
+
+impl AgentOrigin {
+    pub fn valid(&self) -> bool {
+        !self.ancestry.is_empty()
+            && self.ancestry.len() <= MAX_ANCESTRY
+            && self
+                .ancestry
+                .iter()
+                .all(|process| process.pid != 0 && process.created != 0)
+            && self
+                .ancestry
+                .windows(2)
+                .all(|pair| pair[0].created > pair[1].created)
+            && self.console.is_none_or(|console| {
+                console.window != 0 && console.owner.pid != 0 && console.owner.created != 0
+            })
+    }
 }
 
 /// Whether a session or agent id is safe to keep.

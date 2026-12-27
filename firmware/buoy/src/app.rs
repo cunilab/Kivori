@@ -1,6 +1,6 @@
 //! Screen, touch and sound state shared by the board and the host simulator.
 
-use crate::gesture::{Gesture, Recognizer};
+use crate::gesture::{Gesture, Recognizer, TAP_WINDOW_MS};
 use crate::link::Event;
 use crate::melody::{self, Buzz, Player};
 use kivori_protocol::buoy::displays::{
@@ -306,6 +306,7 @@ pub struct App {
     displays: DisplayData,
     nudged: bool,
     slide_at: Option<u64>,
+    focus_done_pending: bool,
 }
 
 impl Default for App {
@@ -340,6 +341,7 @@ impl App {
             displays: DisplayData::new(),
             nudged: false,
             slide_at: None,
+            focus_done_pending: false,
         }
     }
 
@@ -390,7 +392,7 @@ impl App {
             },
             extras: Extras {
                 detail: usage
-                    .and_then(|_| self.displays.details)
+                    .and(self.displays.details)
                     .map_or_else(UsageDetail::default, |details| {
                         details.accounts[self.account]
                     }),
@@ -573,17 +575,15 @@ impl App {
     }
 
     fn receive_welcome(&mut self, welcome: Welcome, now: u64) {
-        if self.displays.last_welcome == Some(welcome.id) {
+        if !self.displays.ready || self.displays.last_welcome == Some(welcome.id) {
             return;
         }
         self.displays.last_welcome = Some(welcome.id);
         let settings = self.displays.settings;
-        if self.displays.ready
-            && settings.by_itself
+        if settings.by_itself
             && settings.welcome
             && (welcome.finished != 0 || welcome.needs_you != 0)
             && !self.quiet
-            && self.alert.is_none()
             && self.displays.timer.ends.is_none()
         {
             self.displays.welcome = Some((welcome, now + ALERT_MS));
@@ -660,11 +660,15 @@ impl App {
             self.displays.welcome = None;
         }
         if self.displays.timer.finished(now) {
-            if !self.quiet && self.alert.is_none() {
+            self.focus_done_pending = !self.quiet;
+            self.last_touch = now;
+        }
+        if self.focus_done_pending && self.alert.is_none() && self.sign.is_none() {
+            self.focus_done_pending = false;
+            if !self.quiet {
                 self.show(Sign::FocusDone, now);
                 self.play(melody::DONE, now);
             }
-            self.last_touch = now;
         }
         if self.alert.is_none()
             && self.sign.is_none()
@@ -691,6 +695,13 @@ impl App {
             self.slide_at = None;
             self.nudged = self.tap.is_none() && self.deferred.is_none();
         }
+        if self
+            .input
+            .pressing_for(now)
+            .is_some_and(|elapsed| elapsed >= TAP_WINDOW_MS)
+        {
+            self.nudged = false;
+        }
         if let Some(gesture) = gesture {
             self.last_touch = now;
             self.on_gesture(gesture, now);
@@ -710,8 +721,12 @@ impl App {
         }
         match gesture {
             Gesture::Tap => {
-                let alert = self.alert.map(|(alert, _)| alert);
                 let welcome = self.displays.welcome.map(|(welcome, _)| welcome.id);
+                let alert = if welcome.is_none() {
+                    self.alert.map(|(alert, _)| alert)
+                } else {
+                    None
+                };
                 self.tap = Some(Tap {
                     screen: self.screen,
                     alert,
@@ -770,16 +785,17 @@ impl App {
                     .filter(|(alert, _)| alert.kind == AlertKind::NeedsYou)
                 {
                     self.request(Request::Agent(ActionKind::Later(alert.id)), now);
-                } else if self.displays.ready
-                    && !self.quiet
-                    && self.displays.settings.hold != Hold::Quiet
-                {
+                } else if !self.quiet && self.displays.settings.hold != Hold::Quiet {
                     let kind = if self.displays.settings.hold == Hold::Microphone {
                         ControlKind::Microphone
                     } else {
                         ControlKind::Lock
                     };
-                    self.request(Request::Control(kind), now);
+                    if self.displays.ready {
+                        self.request(Request::Control(kind), now);
+                    } else {
+                        self.show(Sign::Control(ControlStatus::Unavailable), now);
+                    }
                 } else {
                     self.quiet = !self.quiet;
                     if self.quiet {
@@ -813,6 +829,8 @@ impl App {
                     self.screen = Screen::Agents;
                     self.screen_at = now;
                     self.slide_at = Some(now);
+                    self.alert = None;
+                    self.player.stop();
                 }
             }
         } else if self.alert.is_none()
@@ -971,11 +989,23 @@ impl App {
         self.displays.settings.volume
     }
 
+    pub fn buzzer_volume(&self) -> u8 {
+        if self.sign.is_some_and(|(sign, _)| sign == Sign::FocusDone) {
+            self.volume().min(45)
+        } else {
+            self.volume()
+        }
+    }
+
     pub const fn buzzer_output(&self) -> Buzz {
         self.player.output()
     }
 
     pub const fn brightness(&self) -> u8 {
         self.displays.settings.brightness
+    }
+
+    pub const fn nudged(&self) -> bool {
+        self.nudged
     }
 }

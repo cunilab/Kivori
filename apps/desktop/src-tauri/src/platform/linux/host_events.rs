@@ -112,6 +112,35 @@ fn session_path(
     Ok(session)
 }
 
+pub fn request_lock() -> Option<bool> {
+    let conn = zbus::blocking::connection::Builder::system()
+        .and_then(|builder| builder.method_timeout(CALL_TIMEOUT).build())
+        .ok()?;
+    let manager = proxy(&conn, MANAGER_PATH, MANAGER_IFACE).ok()?;
+    let session = session_path(&conn, &manager).ok()?;
+    let session = proxy(&conn, session.as_str(), SESSION_IFACE).ok()?;
+    Some(session.call::<_, _, ()>("Lock", &()).is_ok())
+}
+
+pub fn idle_ms() -> Option<u64> {
+    const MUTTER: &str = "org.gnome.Mutter.IdleMonitor";
+    let conn = zbus::blocking::connection::Builder::session()
+        .and_then(|builder| builder.method_timeout(CALL_TIMEOUT).build())
+        .ok()?;
+    let idle = ProxyBuilder::new(&conn)
+        .destination(MUTTER)
+        .ok()?
+        .path("/org/gnome/Mutter/IdleMonitor/Core")
+        .ok()?
+        .interface(MUTTER)
+        .ok()?
+        .cache_properties(CacheProperties::No)
+        .build()
+        .ok()?;
+    let idle: Proxy<'_> = idle;
+    idle.call("GetIdletime", &()).ok()
+}
+
 /// Takes the delay inhibitor that holds a suspend until the goodbye is written.
 fn inhibit(manager: &Proxy<'_>) -> Option<OwnedFd> {
     manager
@@ -212,6 +241,7 @@ fn sleep_loop(
             let sent = tx
                 .send(HostSignal {
                     event: sleep_event(true),
+                    confirmed: true,
                     ack: Some(ack_tx),
                 })
                 .is_ok();
@@ -247,7 +277,14 @@ fn lock_loop(signals: MessageIterator, tx: &Sender<HostSignal>, stopped: &Atomic
         };
         if let Some(event) = session_event(interface.as_str(), member.as_str(), locked_hint) {
             LOCKED.store(event == HostEvent::Locked, Ordering::SeqCst);
-            if tx.send(HostSignal::new(event)).is_err() {
+            if tx
+                .send(HostSignal {
+                    event,
+                    confirmed: locked_hint.is_some(),
+                    ack: None,
+                })
+                .is_err()
+            {
                 break;
             }
         }

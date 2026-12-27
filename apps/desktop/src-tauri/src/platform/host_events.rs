@@ -39,6 +39,8 @@ pub enum HostEvent {
 #[derive(Debug)]
 pub struct HostSignal {
     pub event: HostEvent,
+    /// Some session buses announce a lock request before the screen actually locks.
+    pub confirmed: bool,
     /// Set only for [`HostEvent::Suspending`]: the OS callback blocks (for at most
     /// [`SUSPEND_ACK_BUDGET`]) until the device thread has written its goodbye and sends here.
     pub ack: Option<SyncSender<()>>,
@@ -47,7 +49,11 @@ pub struct HostSignal {
 impl HostSignal {
     #[must_use]
     pub const fn new(event: HostEvent) -> Self {
-        Self { event, ack: None }
+        Self {
+            event,
+            confirmed: true,
+            ack: None,
+        }
     }
 }
 

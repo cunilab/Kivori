@@ -3,8 +3,13 @@
 //! module only performs the resulting OS action and keeps the device thread alive across hide/close.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
+use kivori_protocol::buoy::displays::ControlStatus;
 use kivori_protocol::buoy::ResultKind;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -285,28 +290,62 @@ const FOCUS_WAIT: Duration = Duration::from_millis(1500);
 const FOCUS_SAMPLE: Duration = Duration::from_millis(50);
 
 pub struct BuoyFocus {
-    result: Receiver<ResultKind>,
+    result: Receiver<BuoyFocusResult>,
     deadline: Instant,
 }
 
+pub struct BuoyFocusResult {
+    pub kind: ResultKind,
+    pub detail: Option<ControlStatus>,
+}
+
 impl BuoyFocus {
-    pub fn poll(&self) -> Option<ResultKind> {
+    pub fn poll(&self) -> Option<BuoyFocusResult> {
         match self.result.try_recv() {
             Ok(kind) => Some(kind),
             Err(TryRecvError::Empty) if Instant::now() < self.deadline => None,
-            Err(_) => Some(ResultKind::Unavailable),
+            Err(_) => Some(BuoyFocusResult {
+                kind: ResultKind::Unavailable,
+                detail: None,
+            }),
         }
     }
 }
 
 /// Runs window operations and confirmation away from the serial and UI event loops.
-pub fn show_main_for_buoy(app: &AppHandle) -> BuoyFocus {
+pub fn show_main_for_buoy(
+    app: &AppHandle,
+    origin: Option<crate::ai::wire::AgentOrigin>,
+    active: Arc<AtomicBool>,
+) -> BuoyFocus {
     let (sender, result) = mpsc::channel();
     let app = app.clone();
-    let deadline = Instant::now() + FOCUS_WAIT;
+    let deadline = Instant::now() + FOCUS_WAIT + Duration::from_millis(750);
     tauri::async_runtime::spawn_blocking(move || {
-        if Instant::now() >= deadline {
-            let _ = sender.send(ResultKind::Unavailable);
+        use crate::platform::buoy::AgentFocus;
+        let current = || Instant::now() < deadline && active.load(Ordering::Relaxed);
+        if let Some(origin) = origin.filter(|_| current()) {
+            let outcome = match crate::platform::buoy::focus_agent(&origin, current) {
+                AgentFocus::Opened(host) => Some(BuoyFocusResult {
+                    kind: ResultKind::AgentOpened,
+                    detail: Some(ControlStatus::AgentOpened(host)),
+                }),
+                AgentFocus::Attention => Some(BuoyFocusResult {
+                    kind: ResultKind::Unavailable,
+                    detail: Some(ControlStatus::AgentAttention),
+                }),
+                AgentFocus::Missing => None,
+            };
+            if let Some(outcome) = outcome {
+                let _ = sender.send(outcome);
+                return;
+            }
+        }
+        if !current() {
+            let _ = sender.send(BuoyFocusResult {
+                kind: ResultKind::Unavailable,
+                detail: None,
+            });
             return;
         }
         let kind = app
@@ -343,7 +382,7 @@ pub fn show_main_for_buoy(app: &AppHandle) -> BuoyFocus {
                     },
                     || {
                         let left = deadline.saturating_duration_since(Instant::now());
-                        if left.is_zero() {
+                        if left.is_zero() || !active.load(Ordering::Relaxed) {
                             return false;
                         }
                         std::thread::sleep(left.min(FOCUS_SAMPLE));
@@ -351,7 +390,7 @@ pub fn show_main_for_buoy(app: &AppHandle) -> BuoyFocus {
                     },
                 )
             });
-        let _ = sender.send(kind);
+        let _ = sender.send(BuoyFocusResult { kind, detail: None });
     });
     // Allow the final sample and attention request to be delivered to the device loop.
     BuoyFocus {
