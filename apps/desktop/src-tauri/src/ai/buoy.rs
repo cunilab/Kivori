@@ -420,12 +420,16 @@ impl Host {
                 continue;
             };
             let key = (reading.id.clone(), kind);
+            let old = self.windows.get(&key).copied();
             let next = KnownWindow {
                 resets_at: window.resets_at,
-                used: window.used_percent > 0.0,
+                // A provider may correct a used window back to 0% before it ends.
+                used: window.used_percent > 0.0
+                    || old
+                        .is_some_and(|old| old.used && same_reset(old.resets_at, window.resets_at)),
                 low: left(window).is_some_and(|left| left <= 20),
             };
-            let old = self.windows.insert(key, next);
+            self.windows.insert(key, next);
             // A provider may move the end of an unused window with every reading, so after a
             // long sleep that end has passed without there having been anything to reset.
             let rolled = old
@@ -841,6 +845,28 @@ mod tests {
                 "{used_in_the_evening}% used"
             );
         }
+    }
+
+    #[test]
+    fn a_used_window_corrected_to_zero_still_announces_its_reset() {
+        let mut host = Host::default();
+        let mut snap = Snapshot {
+            accounts: vec![account()],
+            ..Snapshot::default()
+        };
+        let mut read = |wall: u64, used: f64, resets_at: u64| {
+            snap.accounts[0].usage.windows = vec![window(WindowKind::FiveHour, used, resets_at)];
+            let messages = host.refresh(1, &snap, at(wall), None);
+            notice(&messages, AlertKind::LimitReset).is_some()
+        };
+        let reset = 18_000_000;
+        read(0, 60.0, reset);
+        // The provider takes the use back before the window ends.
+        read(1_000, 0.0, reset + 1_000);
+        read(2_000, 0.0, reset);
+        assert!(read(reset + 1_000, 0.0, 2 * reset));
+        // That use belonged to the window that ended, not to the new one.
+        assert!(!read(2 * reset + 1_000, 0.0, 3 * reset));
     }
 
     #[test]
