@@ -1035,5 +1035,35 @@
     "text": "pub mod buoy;",
     "count": 1,
     "reason": "Declares an exact usage display feature module."
+  },
+  {
+    "path": ".github/workflows/firmware.yml",
+    "text": "KIVORI_PRODUCT: pip",
+    "count": 1,
+    "reason": "Selects the product that owns the firmware resource budget and virtual board facts."
+  },
+  {
+    "path": ".github/workflows/firmware.yml",
+    "text": "KIVORI_BOARD: rp2040-zero",
+    "count": 2,
+    "reason": "Selects the exact board for the resource check and the separate usage display build."
+  },
+  {
+    "path": ".github/workflows/firmware.yml",
+    "text": "working-directory: firmware/buoy",
+    "count": 1,
+    "reason": "Runs the usage display firmware tests in their isolated workspace."
+  },
+  {
+    "path": ".github/workflows/firmware.yml",
+    "text": "KIVORI_PRODUCT: buoy",
+    "count": 1,
+    "reason": "Selects the usage display catalog build for its compile-only CI job."
+  },
+  {
+    "path": "justfile",
+    "text": "export KIVORI_PRODUCT=pip KIVORI_BOARD=rp2040-zero",
+    "count": 2,
+    "reason": "Pins the firmware and board that own the audited budget and virtual board facts."
   }
 ]

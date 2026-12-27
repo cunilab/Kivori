@@ -47,6 +47,9 @@ jobs:
         with:
           bun-version: 1.4.2
       - name: Firmware resource budget (resource-budget.json beside the crate) and v2 virtual device facts
+        env:
+          KIVORI_PRODUCT: pip
+          KIVORI_BOARD: rp2040-zero
         run: |
           bun scripts/build-firmware.mjs
           bun scripts/firmware-budget.mjs
@@ -61,6 +64,37 @@ jobs:
           cargo clippy --locked --lib --features physical-st7789 -- -D warnings
           cargo clippy --locked --lib --features physical-st7789,debug-payloads -- -D warnings
           cargo clippy --locked --lib --features physical-st7789,latency-probe -- -D warnings
+
+  usage-display:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv6m-none-eabi
+          components: rustfmt, clippy
+      - name: Check wire tags and no_std in both feature configurations
+        run: |
+          cargo test --locked -p kivori-protocol --no-default-features
+          cargo test --locked -p kivori-protocol --no-default-features --features usage-display
+          cargo check --locked -p kivori-protocol --target thumbv6m-none-eabi --no-default-features
+          cargo check --locked -p kivori-protocol --target thumbv6m-none-eabi --no-default-features --features usage-display
+      - name: Format, lint and test the usage display firmware
+        working-directory: firmware/buoy
+        run: |
+          host_target="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo fmt --all --check
+          cargo clippy --locked --target "$host_target" --all-targets -- -D warnings
+          cargo clippy --locked --target thumbv6m-none-eabi --features embedded -- -D warnings
+          cargo test --locked --target "$host_target"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Compile the usage display release firmware
+        env:
+          KIVORI_PRODUCT: buoy
+          KIVORI_BOARD: rp2040-zero
+        run: bun scripts/build-firmware.mjs
 
   # Predicted compose time of the v1 virtual board (ESP32-C3; no hardware): the real renderer compiled
   # for riscv32imc and run in an instruction-set simulator with an ESP32-C3 cycle model. The v2

@@ -68,6 +68,9 @@ fw-flash-latency:
 # and the worst call chain) and the 64-bit division allowlist, against the crate's resource-budget.json.
 # Needs llvm-objdump (rustup component add llvm-tools, or LLVM_OBJDUMP=...).
 fw-budget:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export KIVORI_PRODUCT=pip KIVORI_BOARD=rp2040-zero
     bun scripts/build-firmware.mjs > /dev/null
     bun scripts/firmware-budget.mjs
     bun scripts/virtual-resource-facts.mjs --check
@@ -76,6 +79,9 @@ fw-budget:
 # (simulator/fixtures/resource-facts-rp2040.json) from the freshly built product ELF; commit the
 # result. `just fw-budget` fails when they drift. The v1 (ESP32-C3) facts are frozen history.
 fw-virtual-facts-update:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export KIVORI_PRODUCT=pip KIVORI_BOARD=rp2040-zero
     bun scripts/build-firmware.mjs > /dev/null
     bun scripts/virtual-resource-facts.mjs --write
 
