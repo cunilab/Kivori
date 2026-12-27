@@ -265,6 +265,30 @@ pub fn resolve_rotate_test(spec: &RotateSpec) -> Result<Action, &'static str> {
     })
 }
 
+/// The most detents one on-screen turn may carry; the window sends a fast spin in several.
+pub const MAX_TURN_DETENTS: i8 = 25;
+
+/// What turning the on-screen knob runs for this binding. Only a volume turns there: a shortcut
+/// pair would press its keys into Kivori's own window, and the profile picker is the device's.
+///
+/// # Errors
+/// A fixed reason for a binding that does not turn a volume, or a turn that is empty or too far.
+pub fn resolve_turn(spec: &RotateSpec, detents: i8) -> Result<Action, &'static str> {
+    if detents == 0 || detents.unsigned_abs() > MAX_TURN_DETENTS.unsigned_abs() {
+        return Err("a turn is 1 to 25 steps either way");
+    }
+    match rotate(spec)? {
+        RotateBinding::Volume => Ok(Action::VolumeTurn { app: None, detents }),
+        RotateBinding::AppVolume { app, .. } => Ok(Action::VolumeTurn {
+            app: Some(app),
+            detents,
+        }),
+        RotateBinding::Shortcuts { .. } | RotateBinding::ProfilePicker => {
+            Err("only a volume can be turned from the app")
+        }
+    }
+}
+
 /// The spec of a built-in or resolved action (for the UI). `None` for a knob step, which no slot
 /// binds.
 #[must_use]
@@ -284,7 +308,9 @@ pub fn action_spec(action: &Action) -> Option<ActionSpec> {
         },
         Action::SwitchView => ActionSpec::SwitchView,
         Action::Macro(m) => ActionSpec::Macro { id: m.id.clone() },
-        Action::AppVolumeStep { .. } | Action::VolumeNudge { .. } => return None,
+        Action::AppVolumeStep { .. } | Action::VolumeNudge { .. } | Action::VolumeTurn { .. } => {
+            return None
+        }
     })
 }
 
@@ -650,6 +676,40 @@ mod tests {
             label: "Tabs".into(),
         };
         assert!(resolve_rotate_test(&bad).is_err());
+    }
+
+    #[test]
+    fn the_on_screen_knob_turns_volumes_only() {
+        assert_eq!(
+            resolve_turn(&RotateSpec::SystemVolume, -3),
+            Ok(Action::VolumeTurn {
+                app: None,
+                detents: -3
+            })
+        );
+        assert_eq!(
+            resolve_turn(
+                &RotateSpec::AppVolume {
+                    app: "Spotify.exe".into(),
+                    label: None
+                },
+                2
+            ),
+            Ok(Action::VolumeTurn {
+                app: Some("spotify.exe".into()),
+                detents: 2
+            })
+        );
+        for detents in [0, 26, i8::MIN] {
+            assert!(resolve_turn(&RotateSpec::SystemVolume, detents).is_err());
+        }
+        assert!(resolve_turn(&RotateSpec::ProfilePicker, 1).is_err());
+        let pair = RotateSpec::Shortcuts {
+            cw: "Ctrl+Tab".into(),
+            ccw: "Ctrl+Shift+Tab".into(),
+            label: "Tabs".into(),
+        };
+        assert!(resolve_turn(&pair, 1).is_err());
     }
 
     #[test]
