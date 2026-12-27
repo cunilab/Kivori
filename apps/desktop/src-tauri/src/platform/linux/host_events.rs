@@ -112,14 +112,15 @@ fn session_path(
     Ok(session)
 }
 
-pub fn request_lock() -> Option<bool> {
+pub fn request_lock(current: &dyn Fn() -> bool) -> Option<bool> {
     let conn = zbus::blocking::connection::Builder::system()
         .and_then(|builder| builder.method_timeout(CALL_TIMEOUT).build())
         .ok()?;
     let manager = proxy(&conn, MANAGER_PATH, MANAGER_IFACE).ok()?;
     let session = session_path(&conn, &manager).ok()?;
     let session = proxy(&conn, session.as_str(), SESSION_IFACE).ok()?;
-    Some(session.call::<_, _, ()>("Lock", &()).is_ok())
+    // Finding the session takes calls of its own: the request may be over by now.
+    Some(current() && session.call::<_, _, ()>("Lock", &()).is_ok())
 }
 
 pub fn idle_ms() -> Option<u64> {

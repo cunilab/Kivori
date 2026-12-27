@@ -195,7 +195,9 @@ pub trait MicBackend: Send + Sync {
     fn devices(&self) -> Result<Vec<MicDevice>, BackendError>;
     /// Mutes (or unmutes) every active capture device, reads each back and returns what it read.
     /// While muted, a device that arrives later is muted and read back too; unmuting ends that.
-    fn set_mute(&self, muted: bool) -> Result<Vec<MicDevice>, BackendError>;
+    /// The guard is asked before each device (see [`InputGuard::each`]); once it says no, the
+    /// rest stay as they are and this is an error.
+    fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError>;
     /// Whether an app is capturing audio right now, where the OS reports it; `None` = unknown
     /// (never "not in use"). A device that is only playing audio does not count.
     fn in_use(&self) -> Option<bool>;
@@ -273,6 +275,32 @@ pub struct InputGuard {
 }
 
 impl InputGuard {
+    /// For a write that no request can outlive.
+    #[must_use]
+    pub fn always() -> Self {
+        Self {
+            deadline: None,
+            current: std::sync::Arc::new(|| true),
+        }
+    }
+
+    /// Writes one device after another and asks again directly before each write, so that a
+    /// request that ended during a slow step changes nothing more.
+    pub fn each<T, R>(
+        &self,
+        devices: impl IntoIterator<Item = T>,
+        mut write: impl FnMut(T) -> R,
+    ) -> Result<Vec<R>, BackendError> {
+        devices
+            .into_iter()
+            .map(|device| {
+                self.check()
+                    .map_err(|_| BackendError::Os("the request ended before the write".into()))?;
+                Ok(write(device))
+            })
+            .collect()
+    }
+
     pub fn check(&self) -> Result<(), ActionError> {
         if !(self.current)()
             || self
@@ -687,16 +715,16 @@ impl MicBackend for FakeMicBackend {
             .collect())
     }
 
-    fn set_mute(&self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
+    fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError> {
         self.available()?;
-        *self.hold_muted.lock().expect("fake mic mutex") = muted;
         let mut devices = self.devices.lock().expect("fake mic mutex");
         if devices.is_empty() {
             return Err(BackendError::NoEndpoint);
         }
-        for (device, quirk) in devices.iter_mut() {
+        guard.each(devices.iter_mut(), |(device, quirk)| {
             device.mute = Self::applied(*quirk, muted, device.mute);
-        }
+        })?;
+        *self.hold_muted.lock().expect("fake mic mutex") = muted;
         Ok(devices.iter().map(|(d, _)| d.clone()).collect())
     }
 

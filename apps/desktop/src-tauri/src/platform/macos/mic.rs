@@ -42,8 +42,8 @@ use super::audio::{
     SCOPE_GLOBAL, SCOPE_OUTPUT, SYSTEM_OBJECT,
 };
 use crate::platform::{
-    ActionAvailability, BackendError, ChangeOrigin, ConfirmationClass, MicBackend, MicChange,
-    MicDevice, MicMute,
+    ActionAvailability, BackendError, ChangeOrigin, ConfirmationClass, InputGuard, MicBackend,
+    MicChange, MicDevice, MicMute,
 };
 
 #[link(name = "CoreAudio", kind = "framework")]
@@ -105,7 +105,11 @@ const ECHO_WINDOW: Duration = Duration::from_millis(250);
 
 enum Command {
     Devices(Sender<Result<Vec<MicDevice>, BackendError>>),
-    SetMute(bool, Sender<Result<Vec<MicDevice>, BackendError>>),
+    SetMute(
+        bool,
+        InputGuard,
+        Sender<Result<Vec<MicDevice>, BackendError>>,
+    ),
     InUse(Sender<Option<bool>>),
     /// A mute listener fired on a capture device.
     Changed,
@@ -225,8 +229,8 @@ impl MicBackend for MacMicBackend {
         self.call(Command::Devices).ok_or_else(gone)?
     }
 
-    fn set_mute(&self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
-        self.call(|reply| Command::SetMute(muted, reply))
+    fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError> {
+        self.call(|reply| Command::SetMute(muted, guard, reply))
             .ok_or_else(gone)?
     }
 
@@ -603,16 +607,21 @@ impl Mic {
         Ok(snapshot(&ids))
     }
 
-    fn set_mute(&mut self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
+    fn set_mute(
+        &mut self,
+        muted: bool,
+        guard: &InputGuard,
+    ) -> Result<Vec<MicDevice>, BackendError> {
         let ids = self.rescan()?;
         if ids.is_empty() {
             return Err(BackendError::NoEndpoint);
         }
+        // Cut off, the standing mute stays as it was; the listeners report what was written.
+        let mutes = guard.each(&ids, |&id| {
+            self.last_write = Some(Instant::now());
+            write_mute(id, muted)
+        })?;
         self.hold_muted = muted;
-        let mutes = ids
-            .iter()
-            .map(|&id| write_mute(id, muted))
-            .collect::<Vec<_>>();
         let devices = ids
             .iter()
             .zip(mutes)
@@ -702,8 +711,8 @@ fn mic_thread(
                 set_available(result.as_ref().is_ok_and(|d| !d.is_empty()));
                 let _ = reply.send(result);
             }
-            Ok(Command::SetMute(muted, reply)) => {
-                let _ = reply.send(mic.set_mute(muted));
+            Ok(Command::SetMute(muted, guard, reply)) => {
+                let _ = reply.send(mic.set_mute(muted, &guard));
             }
             Ok(Command::InUse(reply)) => {
                 let _ = reply.send(mic.rescan().ok().and_then(|ids| in_use_of(&ids)));

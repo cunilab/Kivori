@@ -50,8 +50,8 @@ use windows::Win32::System::Registry::{
 
 use crate::platform::mic_coverage;
 use crate::platform::{
-    ActionAvailability, BackendError, ChangeOrigin, ConfirmationClass, MicBackend, MicChange,
-    MicDevice, MicMute,
+    ActionAvailability, BackendError, ChangeOrigin, ConfirmationClass, InputGuard, MicBackend,
+    MicChange, MicDevice, MicMute,
 };
 
 /// Identifies mute changes Kivori itself originated (see the output-volume backend's context).
@@ -59,7 +59,11 @@ const KIVORI_MIC_EVENT_CONTEXT: GUID = GUID::from_u128(0x4b49_564f_5249_0003_000
 
 enum Command {
     Devices(Sender<Result<Vec<MicDevice>, BackendError>>),
-    SetMute(bool, Sender<Result<Vec<MicDevice>, BackendError>>),
+    SetMute(
+        bool,
+        InputGuard,
+        Sender<Result<Vec<MicDevice>, BackendError>>,
+    ),
     /// A device came, went or changed state: rescan on the owning thread.
     Rescan,
     /// A mute callback fired; the origin was classified by its event context.
@@ -151,8 +155,8 @@ impl MicBackend for WindowsMicBackend {
         self.call(Command::Devices).ok_or_else(gone)?
     }
 
-    fn set_mute(&self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
-        self.call(|reply| Command::SetMute(muted, reply))
+    fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError> {
+        self.call(|reply| Command::SetMute(muted, guard, reply))
             .ok_or_else(gone)?
     }
 
@@ -324,19 +328,20 @@ impl Mic {
         Ok(devices)
     }
 
-    fn set_mute(&mut self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
+    fn set_mute(
+        &mut self,
+        muted: bool,
+        guard: &InputGuard,
+    ) -> Result<Vec<MicDevice>, BackendError> {
         self.rescan();
         if !self.available() {
             self.report(Vec::new(), ChangeOrigin::EndpointRebind);
             return Err(BackendError::NoEndpoint);
         }
+        // Cut off, the standing mute stays as it was; the callbacks report what was written.
+        let written = guard.each(&self.endpoints, |e| e.device(e.write(muted)))?;
         self.hold_muted = muted;
-        let devices = self.observe(
-            self.endpoints
-                .iter()
-                .map(|e| e.device(e.write(muted)))
-                .collect(),
-        );
+        let devices = self.observe(written);
         self.report(devices.clone(), ChangeOrigin::Kivori);
         Ok(devices)
     }
@@ -422,8 +427,8 @@ fn mic_thread(
                 available.store(mic.available(), Ordering::SeqCst);
                 let _ = reply.send(result);
             }
-            Ok(Command::SetMute(muted, reply)) => {
-                let result = mic.set_mute(muted);
+            Ok(Command::SetMute(muted, guard, reply)) => {
+                let result = mic.set_mute(muted, &guard);
                 available.store(mic.available(), Ordering::SeqCst);
                 let _ = reply.send(result);
             }

@@ -68,7 +68,11 @@ impl MicBackend for UnimplementedMicBackend {
         Err(BackendError::NoEndpoint)
     }
 
-    fn set_mute(&self, _muted: bool) -> Result<Vec<MicDevice>, BackendError> {
+    fn set_mute(
+        &self,
+        _muted: bool,
+        _guard: super::InputGuard,
+    ) -> Result<Vec<MicDevice>, BackendError> {
         Err(BackendError::NoEndpoint)
     }
 

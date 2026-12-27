@@ -93,16 +93,19 @@ pub fn idle_ms() -> Option<u64> {
 }
 
 /// True means the lock request was accepted. The caller still needs a lock observation.
-pub fn request_lock() -> Option<bool> {
+pub fn request_lock(current: &dyn Fn() -> bool) -> Option<bool> {
     #[cfg(windows)]
     {
         // SAFETY: requests the normal lock on the app's interactive desktop.
-        Some(unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.is_ok())
+        Some(current() && unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.is_ok())
     }
     #[cfg(target_os = "linux")]
-    return super::linux::host_events::request_lock();
+    return super::linux::host_events::request_lock(current);
     #[cfg(not(any(windows, target_os = "linux")))]
-    None
+    {
+        let _ = current;
+        None
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -2712,7 +2712,8 @@ mod mic_tests {
         let mic = two_mics();
         let mut desk = desk(&mic);
         let _ = tick(&mut desk, 0);
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         assert_eq!(tick(&mut desk, 1_100).mic.unwrap().muted, Some(true));
 
         let mut devices = mic.devices().unwrap();
@@ -2814,7 +2815,8 @@ mod mic_tests {
         let mic = two_mics();
         let mut desk = desk(&mic);
         let _ = tick(&mut desk, 0);
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         // The user unmutes one device in Sound settings: External, shown on the next tick.
         mic.external_mute("USB headset", false);
         let _ = tick(&mut desk, 10);
@@ -2825,7 +2827,8 @@ mod mic_tests {
             .iter()
             .any(|d| d.name == "USB headset" && d.mute == crate::platform::MicMute::Live));
         // A device arrives while mic mute is on: it is muted, and so is everything else again.
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         mic.add_device("Webcam", FakeMicQuirk::Works);
         let _ = tick(&mut desk, 20);
         assert_eq!(desk.mic().0.muted, Some(true));
@@ -2844,7 +2847,8 @@ mod mic_tests {
         );
         let mut desk = desk(&mic);
         let _ = tick(&mut desk, 0);
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         let _ = tick(&mut desk, 1_100);
         assert_eq!(desk.mic().0.muted, Some(true), "idle unmutable is guarded");
         // An app starts recording from the phone: live on the next sample (1 s).
