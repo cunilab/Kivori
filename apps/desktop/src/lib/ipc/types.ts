@@ -39,6 +39,14 @@ export interface DeviceIdentityDto {
 
 /** Physical layouts that the desktop can illustrate. */
 export const CONTROL_LAYOUTS = ['rotary-three-button'] as const;
+export const DESKTOP_FEATURES = [
+  'controls',
+  'display',
+  'usage-displays',
+  'ai-accounts',
+  'touch',
+] as const;
+export type DesktopFeature = (typeof DESKTOP_FEATURES)[number];
 
 /** Customer metadata from the compiled catalog. It never authorizes live features. */
 export interface ProductPresentationDto {
@@ -48,6 +56,13 @@ export interface ProductPresentationDto {
   art: string | null;
   /** Recognized physical control arrangement; null when none is declared. */
   controlLayout: (typeof CONTROL_LAYOUTS)[number] | null;
+  desktopFeatures?: readonly DesktopFeature[];
+  recognitionHint?: string | null;
+}
+
+export interface DeviceCatalogDto {
+  remembered: ProductPresentationDto | null;
+  announced: ProductPresentationDto[];
 }
 
 /** Which exact firmware build a device runs; only a device that reports it has one. */

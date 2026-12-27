@@ -18,6 +18,7 @@ import {
   BUOY_USAGE_FACES,
   CAPABILITY_NAMES,
   CONTROL_LAYOUTS,
+  DESKTOP_FEATURES,
   CHIP_MODELS,
   RESET_REASONS,
   HOST_AVAILABILITIES,
@@ -67,6 +68,8 @@ import type {
   ActionCatalogEntryDto,
   ConnectionStatusDto,
   DeviceIdentityDto,
+  DeviceCatalogDto,
+  DesktopFeature,
   ProductPresentationDto,
   ActionSpec,
   ActivityEventDto,
@@ -250,7 +253,38 @@ function parsePresentation(raw: unknown): ProductPresentationDto | null {
       r.controlLayout == null ? null : oneOf('control layout', CONTROL_LAYOUTS, r.controlLayout),
     displayName: text('product display name', r.displayName, 96),
     model: text('product model', r.model, 96),
+    ...(r.desktopFeatures === undefined
+      ? {}
+      : {
+          desktopFeatures: productFeatures(r.desktopFeatures),
+        }),
+    ...(r.recognitionHint === undefined
+      ? {}
+      : {
+          recognitionHint:
+            r.recognitionHint === null
+              ? null
+              : text('product recognition hint', r.recognitionHint, 96),
+        }),
   };
+}
+
+function productFeatures(raw: unknown): DesktopFeature[] {
+  if (!Array.isArray(raw) || new Set(raw).size !== raw.length) {
+    throw new Error('Kivori: invalid desktop features.');
+  }
+  return raw.map((feature) => oneOf('desktop feature', DESKTOP_FEATURES, feature));
+}
+
+export function parseDeviceCatalog(raw: unknown): DeviceCatalogDto {
+  const r = record('device catalog', raw);
+  if (!Array.isArray(r.announced)) throw new Error('Kivori: invalid device catalog.');
+  const announced = r.announced.map((entry) => {
+    const product = parsePresentation(entry);
+    if (!product) throw new Error('Kivori: invalid announced product.');
+    return product;
+  });
+  return { remembered: parsePresentation(r.remembered), announced };
 }
 
 /** A device identity, or `null` while the device has not reported one. An unknown source is rejected. */

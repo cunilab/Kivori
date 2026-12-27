@@ -16,6 +16,8 @@ import type {
   DeviceInternalsDto,
   DiagnosticsDto,
   DeviceIdentityDto,
+  DeviceCatalogDto,
+  ProductPresentationDto,
   FirmwareOfferDto,
   FirmwareStatusDto,
   OnboardingDto,
@@ -361,6 +363,22 @@ const mockIdentity: DeviceIdentityDto = {
   known: true,
 };
 
+const legacyPresentation: ProductPresentationDto = {
+  displayName: mockIdentity.product,
+  model: 'KV-P1',
+  art: null,
+  controlLayout: 'rotary-three-button',
+  desktopFeatures: ['controls', 'display'],
+  recognitionHint: 'Knob and three buttons',
+};
+
+export function mockDeviceCatalog(): DeviceCatalogDto {
+  return {
+    remembered: scenario() === 'none' ? null : legacyPresentation,
+    announced: [legacyPresentation],
+  };
+}
+
 export function mockFirmwareStatus(): FirmwareStatusDto {
   const base: FirmwareStatusDto = {
     available: true,
@@ -422,12 +440,7 @@ export function mockConnectionStatus(): ConnectionStatusDto {
         connection: 'connected',
         reported: 'idle',
         device: {
-          presentation: {
-            displayName: mockIdentity.product,
-            model: 'KV-P1',
-            art: null,
-            controlLayout: 'rotary-three-button',
-          },
+          presentation: legacyPresentation,
           firmwareVersion: '0.1.0',
           protocolVersion: { major: 0, minor: 1 },
           deviceIdHashShort: '3fa9c1d2',

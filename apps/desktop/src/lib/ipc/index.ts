@@ -16,6 +16,7 @@ import type {
   AppInfoDto,
   CompanionState,
   ConnectionStatusDto,
+  DeviceCatalogDto,
   ActivityEventDto,
   SendableState,
   AnimationTimeline,
@@ -50,6 +51,7 @@ import {
   parseConfig,
   parseBuoySettings,
   parseConnectionStatus,
+  parseDeviceCatalog,
   parseDeskAction,
   parseDeskStatus,
   parseDeviceInternals,
@@ -121,6 +123,12 @@ export async function appReady(): Promise<void> {
 export async function getConnectionStatus(): Promise<ConnectionStatusDto> {
   if (isTauri()) return parseConnectionStatus(await invoke<unknown>('get_connection_status'));
   if (import.meta.env.DEV) return (await devMock()).mockConnectionStatus();
+  return unavailable();
+}
+
+export async function getDeviceCatalog(): Promise<DeviceCatalogDto> {
+  if (isTauri()) return parseDeviceCatalog(await invoke<unknown>('get_device_catalog'));
+  if (import.meta.env.DEV) return (await devMock()).mockDeviceCatalog();
   return unavailable();
 }
 

@@ -1,5 +1,11 @@
 [
   {
+    "path": "apps/desktop/src/lib/device-support.ts",
+    "text": "return hasCapability(connection, 'buoyLinkV1');",
+    "count": 1,
+    "reason": "Maps a negotiated wire capability to AI account availability. Product names and catalog identifiers never select the feature."
+  },
+  {
     "path": ".github/workflows/firmware.yml",
     "text": "working-directory: firmware/pip",
     "count": 5,

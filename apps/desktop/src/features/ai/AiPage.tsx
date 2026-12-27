@@ -181,17 +181,32 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
 }
 
 /** AI accounts and a preview of the usage and alerts Kivori follows. */
-export function AiPage(): ReactElement {
+export function AiPage({ connected = true }: { connected?: boolean } = {}): ReactElement {
   const snapshot = useAiSnapshot();
   const now = useNow();
   const never = snapshot?.search.state === 'never';
   // Opening this page is what starts the first search. Nothing is looked at before.
   useEffect(() => {
-    if (never) search(false);
-  }, [never]);
+    if (connected && never) search(false);
+  }, [connected, never]);
   return (
     <Page title={t.title} description={t.description}>
-      {snapshot ? (
+      {!connected ? (
+        <Card>
+          <CardHeader>
+            <CardDescription>{t.disconnected}</CardDescription>
+          </CardHeader>
+          {snapshot?.accounts.length ? (
+            <CardContent>
+              <ul className="space-y-2 text-sm">
+                {snapshot.accounts.map((account) => (
+                  <li key={account.id}>{account.name}</li>
+                ))}
+              </ul>
+            </CardContent>
+          ) : null}
+        </Card>
+      ) : snapshot ? (
         <PageTabs
           id="ai"
           label={t.tabsLabel}

@@ -105,7 +105,7 @@ fn a_selection_from_a_newer_build_is_preserved_before_a_new_save() {
         path.file_name()
             .unwrap()
             .to_string_lossy()
-                .starts_with("device-selection.v2-")
+            .starts_with("device-selection.v2-")
             .then(|| fs::read_to_string(path).unwrap())
     });
     assert_eq!(saved.as_deref(), Some(future));

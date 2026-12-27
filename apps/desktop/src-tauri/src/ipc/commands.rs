@@ -36,6 +36,26 @@ pub fn get_connection_status(app: State<'_, AppState>) -> ConnectionStatusDto {
     app.status_snapshot()
 }
 
+#[tauri::command]
+pub fn get_device_catalog(app: State<'_, AppState>) -> crate::ipc::dto::DeviceCatalogDto {
+    use crate::ipc::dto::{product_presentation_dto, DeviceCatalogDto};
+
+    DeviceCatalogDto {
+        remembered: app
+            .config
+            .lock()
+            .expect("config lock")
+            .remembered_product()
+            .map(product_presentation_dto),
+        announced: crate::catalog::Catalog::embedded()
+            .products()
+            .iter()
+            .filter(|product| product.announced)
+            .map(product_presentation_dto)
+            .collect(),
+    }
+}
+
 /// All six companion states as wire tokens (all builds).
 #[tauri::command]
 pub fn list_states() -> Vec<String> {

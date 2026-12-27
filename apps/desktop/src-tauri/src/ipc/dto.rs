@@ -377,6 +377,16 @@ pub struct ProductPresentationDto {
     pub model: String,
     pub art: Option<String>,
     pub control_layout: Option<crate::catalog::ControlLayout>,
+    pub desktop_features: Vec<crate::catalog::DesktopFeature>,
+    pub recognition_hint: Option<String>,
+}
+
+/// Catalog metadata needed before a product has identified itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCatalogDto {
+    pub remembered: Option<ProductPresentationDto>,
+    pub announced: Vec<ProductPresentationDto>,
 }
 
 /// Projects customer metadata independently of a product's currently negotiated capabilities.
@@ -387,6 +397,8 @@ pub fn product_presentation_dto(product: &crate::catalog::Product) -> ProductPre
         model: product.model.clone(),
         art: product.image.as_ref().map(|_| product.id.clone()),
         control_layout: product.control_layout,
+        desktop_features: product.desktop_features.clone(),
+        recognition_hint: product.recognition_hint.clone(),
     }
 }
 

@@ -17,6 +17,7 @@ function dial(capabilities: CapabilityName[], generation = 2): ConnectionStatusD
     model: 'KV-T2',
     art: null,
     controlLayout: null,
+    desktopFeatures: ['controls', 'display'],
   };
   return status;
 }

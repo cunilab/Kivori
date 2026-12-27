@@ -12,10 +12,23 @@ import { resetPageTabs } from '../components/kivori/page-tabs';
 import { setDevMode } from '../lib/dev-mode';
 
 const DEV_MODE_KEY = 'kivori.developerMode';
+const navigation = () => within(screen.getByRole('navigation', { name: 'Main navigation' }));
 const navLabels = (): (string | null)[] =>
-  within(screen.getByRole('navigation', { name: 'Main navigation' }))
+  navigation()
     .getAllByRole('button')
     .map((b) => b.textContent);
+
+function usageDisplayConnection(): ConnectionStatusDto {
+  const display = connectionFixture(['buoyLinkV1', 'buoyDisplaysV1']);
+  display.device!.presentation = {
+    displayName: 'Kivori Buoy',
+    model: 'KV-B1',
+    art: null,
+    controlLayout: null,
+    desktopFeatures: ['usage-displays', 'ai-accounts', 'touch'],
+  };
+  return display;
+}
 const goSettings = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: 'Settings' }));
 const goDeveloper = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
@@ -26,20 +39,40 @@ const goDeveloper = async (user: ReturnType<typeof userEvent.setup>): Promise<vo
 beforeEach(() => {
   resetPageTabs();
   localStorage.clear();
+  history.replaceState({}, '', '/');
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('App shell', () => {
-  it('offers the device pages and AI accounts, with Settings last in the same landmark', async () => {
+  it('uses catalog pages, remembers them on disconnect and moves focus on a product switch', async () => {
+    let publish: ((value: ConnectionStatusDto) => void) | undefined;
+    const display = usageDisplayConnection();
+    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(display);
+    vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
+      publish = handler;
+      return () => {};
+    });
     render(<App />);
-    expect(navLabels()).toEqual([
-      'Home',
-      'Controls',
-      'Display',
-      'Device',
-      'AI accounts',
-      'Settings',
-    ]);
+    const user = userEvent.setup();
+    await user.click(await navigation().findByRole('button', { name: 'AI accounts' }));
+    expect(navLabels()).toEqual(['Home', 'Displays', 'AI accounts', 'Touch', 'Device', 'Settings']);
+    act(() =>
+      publish?.({ ...display, connection: 'disconnected', device: null, capabilities: [] }),
+    );
+    expect(screen.getByRole('button', { name: 'AI accounts' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    act(() => publish?.(connectionFixture()));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Home', level: 1 })).toHaveFocus(),
+    );
+    expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
+  });
+  it('offers the remembered device pages with Settings last in the same landmark', async () => {
+    render(<App />);
+    await navigation().findByRole('button', { name: 'Controls' });
+    expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Developer' })).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
@@ -47,19 +80,21 @@ describe('App shell', () => {
 
   it('looks for AI tools only once the AI accounts page is opened', async () => {
     mockResetAi();
+    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(usageDisplayConnection());
+    vi.spyOn(ipc, 'onConnectionStatus').mockResolvedValue(() => {});
     const search = vi.spyOn(ipc, 'searchAiAccounts');
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(search).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'AI accounts' }));
+    await user.click(await navigation().findByRole('button', { name: 'AI accounts' }));
     await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith(false));
   });
 
   it('navigates between sections and marks the current one', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    await user.click(await navigation().findByRole('button', { name: 'Controls' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Controls' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Controls' })).toHaveAttribute(
       'aria-current',
@@ -82,16 +117,10 @@ describe('App shell', () => {
       const user = userEvent.setup();
       render(<App />);
       await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await navigation().findByRole('button', { name: 'Controls' });
       expect(screen.queryByRole('button', { name: 'Toggle sidebar' })).not.toBeInTheDocument();
       expect(screen.queryByRole('dialog', { name: 'Sidebar' })).not.toBeInTheDocument();
-      expect(navLabels()).toEqual([
-        'Home',
-        'Controls',
-        'Display',
-        'Device',
-        'AI accounts',
-        'Settings',
-      ]);
+      expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
       expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
       await user.click(screen.getByRole('button', { name: 'Device' }));
       expect(screen.getByRole('button', { name: 'Device' })).toHaveAttribute(
@@ -136,14 +165,7 @@ describe('App shell', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Show now' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Display' })).toHaveFocus();
     expect(screen.getByRole('radiogroup', { name: 'Default view' })).toBeInTheDocument();
-    expect(navLabels()).toEqual([
-      'Home',
-      'Controls',
-      'Display',
-      'Device',
-      'AI accounts',
-      'Settings',
-    ]);
+    expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
     act(() => publish?.(connectionFixture([], { connection: 'disconnected', device: null })));
     expect(screen.getByRole('heading', { level: 1, name: 'Display' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Buddy' }));
@@ -154,8 +176,12 @@ describe('App shell', () => {
   });
 
   it('shows the plug-in guidance when no Kivori is connected', async () => {
+    history.replaceState({}, '', '/?mock=none');
     render(<App />);
-    expect(await screen.findByText('Plug in your Kivori')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Plug in your Kivori' })).toBeInTheDocument();
+    expect(navLabels()).toEqual(['Home', 'Settings']);
+    expect(screen.getByText('Kivori Pip')).toBeInTheDocument();
+    expect(screen.queryByText('Kivori Buoy')).not.toBeInTheDocument();
   });
 });
 
@@ -163,7 +189,7 @@ describe('Developer mode', () => {
   it('starts off and keeps technical tools away from the device and customer pages', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Device' }));
+    await user.click(await navigation().findByRole('button', { name: 'Device' }));
     expect(screen.getByTestId('device-empty')).toBeInTheDocument();
     expect(screen.queryByText('Protocol')).not.toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Developer mode' })).not.toBeInTheDocument();

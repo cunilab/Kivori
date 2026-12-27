@@ -48,6 +48,8 @@ export const strings = {
     home: 'Home',
     controls: 'Controls',
     display: 'Display',
+    displays: 'Displays',
+    touch: 'Touch',
     activity: 'Activity',
     device: 'Device',
     settings: 'Settings',
@@ -55,6 +57,12 @@ export const strings = {
     ai: 'AI accounts',
     toggle: 'Toggle sidebar',
     version: 'Kivori Desktop {version}',
+  },
+  deviceMenu: {
+    plugTitle: 'Plug in your Kivori',
+    plugBody: 'Connect your device with a USB cable that carries data.',
+    recovery: 'Restore firmware',
+    settingsSoon: 'Connect your device to see what it supports.',
   },
   settings: {
     title: 'Settings',
@@ -75,6 +83,7 @@ export const strings = {
   },
   // AI accounts and the usage preview.
   ai: {
+    disconnected: 'Connect your device to read AI usage and change alerts.',
     title: 'AI accounts',
     description: 'Usage and alerts from Claude Code and Codex, previewed as Buoy will show them.',
     tabsLabel: 'AI account sections',

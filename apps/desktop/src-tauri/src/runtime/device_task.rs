@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::action::gesture_value::{GestureValue, ValueUpdate};
 use crate::activity::{
@@ -256,6 +256,7 @@ fn device_loop(
     events::emit_status(&app, &last);
     lifecycle::refresh_tray(&app, &last);
     let mut previous_state = manager.state();
+    let mut remembered_session = None;
     let mut active_session = None;
     let mut activity_planner = RuntimeActivityPlanner::new();
     record(&app, &activity_log, &manager, started);
@@ -1107,6 +1108,24 @@ fn device_loop(
         )
         .with_identity(session.identity())
         .with_build(session.build_info());
+        if manager.state() == ConnectionState::Connected
+            && remembered_session != Some(snapshot.connection_generation)
+        {
+            let known = session.identity().and_then(|identity| identity.resolve());
+            if let Some(((product, _), state)) =
+                known.zip(app.try_state::<super::state::AppState>())
+            {
+                let result = state
+                    .config
+                    .lock()
+                    .expect("config lock")
+                    .remember_product(product);
+                if result.is_err() {
+                    tracing::warn!("the last known product could not be saved");
+                }
+                remembered_session = Some(snapshot.connection_generation);
+            }
+        }
         if snapshot != last {
             *status.lock().expect("status lock") = snapshot.clone();
             events::emit_status(&app, &snapshot);
