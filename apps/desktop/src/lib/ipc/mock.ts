@@ -49,6 +49,8 @@ import {
 /// A unique marker string; `scripts/check-mock-excluded.mjs` fails if it appears in a prod bundle.
 export const MOCK_BUILD_SENTINEL = 'kivori-ipc-browser-mock-must-not-ship';
 
+export * from './mock-ai';
+
 export function mockAppInfo(): AppInfoDto {
   return {
     appVersion: '0.0.0-dev',

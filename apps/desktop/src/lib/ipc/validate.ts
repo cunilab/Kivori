@@ -3,6 +3,13 @@
 
 import {
   ACTION_SPEC_KINDS,
+  AI_HOOK_STATES,
+  AI_HOOK_TRUST,
+  AI_SEARCH_STATES,
+  AI_PROVIDERS,
+  AI_SESSION_STATES,
+  AI_USAGE_PROBLEMS,
+  AI_WINDOW_KINDS,
   BRIGHTNESS_STEPS,
   CAPABILITY_NAMES,
   CONTROL_LAYOUTS,
@@ -44,6 +51,13 @@ import {
   ROTATE_SPEC_KINDS,
 } from './types';
 import type {
+  AiAccountDto,
+  AiSearchDto,
+  AiHookPreviewDto,
+  AiSessionDto,
+  AiSnapshotDto,
+  AiUsageDto,
+  AiWindowDto,
   MicDto,
   ActionCatalogEntryDto,
   ConnectionStatusDto,
@@ -759,4 +773,114 @@ export function isActivityEvent(raw: unknown): raw is ActivityEventDto {
   if (!(ACTIVITY_EVENT_TYPES as readonly unknown[]).includes(e.type)) return false;
   const action = e.metadata?.action;
   return action === undefined || (typeof action === 'string' && ACTIVITY_ACTIONS.includes(action));
+}
+
+// Paths and hook lines are longer than labels, but still bounded.
+const MAX_AI_PATH = 32 * 1024;
+const MAX_AI_LINES = 64 * 1024;
+
+/** A Unix time in milliseconds. */
+function time(name: string, value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
+  throw new Error(`Kivori: invalid ${name}.`);
+}
+
+function timeOrNull(name: string, value: unknown): number | null {
+  return value === null ? null : time(name, value);
+}
+
+function list(name: string, value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  throw new Error(`Kivori: invalid ${name}.`);
+}
+
+function aiWindow(raw: unknown): AiWindowDto {
+  const r = record('usage window', raw);
+  const used = r.usedPercent;
+  if (typeof used !== 'number' || !Number.isFinite(used) || used < 0) {
+    throw new Error('Kivori: invalid used percent.');
+  }
+  return {
+    kind: oneOf('usage window', AI_WINDOW_KINDS, r.kind),
+    label: r.label === null ? null : text('limit label', r.label, 64),
+    usedPercent: used,
+    resetsAt: timeOrNull('reset time', r.resetsAt),
+    windowMinutes: countOrNull('window length', r.windowMinutes),
+  };
+}
+
+function aiUsage(raw: unknown): AiUsageDto {
+  const r = record('usage', raw);
+  return {
+    windows: list('usage windows', r.windows).map(aiWindow),
+    readAt: timeOrNull('read time', r.readAt),
+    problem: r.problem === null ? null : oneOf('usage problem', AI_USAGE_PROBLEMS, r.problem),
+    stale: bool('stale', r.stale),
+    reading: bool('reading', r.reading),
+  };
+}
+
+function aiAccount(raw: unknown): AiAccountDto {
+  const r = record('account', raw);
+  return {
+    id: text('account id', r.id, 64),
+    provider: oneOf('provider', AI_PROVIDERS, r.provider),
+    name: text('account name', r.name, 64),
+    folder: r.folder === null ? null : text('account folder', r.folder, MAX_AI_PATH),
+    usageEnabled: bool('usage switch', r.usageEnabled),
+    alertsEnabled: bool('alerts switch', r.alertsEnabled),
+    usage: aiUsage(r.usage),
+    hooks: oneOf('hook state', AI_HOOK_STATES, r.hooks),
+    hookTrust: r.hookTrust === null ? null : oneOf('hook trust', AI_HOOK_TRUST, r.hookTrust),
+    alertsNeedVersion:
+      r.alertsNeedVersion === null ? null : text('needed version', r.alertsNeedVersion, 32),
+    hookFile: text('hook file', r.hookFile, MAX_AI_PATH),
+    lastEventAt: timeOrNull('event time', r.lastEventAt),
+    asksAlerts: bool('alerts question', r.asksAlerts),
+  };
+}
+
+function aiSearch(raw: unknown): AiSearchDto {
+  const r = record('search', raw);
+  return {
+    state: oneOf('search state', AI_SEARCH_STATES, r.state),
+    unchecked: list('unchecked folders', r.unchecked).map((folder) =>
+      text('unchecked folder', folder, MAX_AI_PATH),
+    ),
+    costly: list('costly folders', r.costly).map((folder) =>
+      text('costly folder', folder, MAX_AI_PATH),
+    ),
+    full: bool('full list', r.full),
+  };
+}
+
+function aiSession(raw: unknown): AiSessionDto {
+  const r = record('session', raw);
+  return {
+    id: text('session id', r.id, 128),
+    accountId: text('account id', r.accountId, 64),
+    state: oneOf('session state', AI_SESSION_STATES, r.state),
+    since: time('state time', r.since),
+    startedAt: timeOrNull('start time', r.startedAt),
+  };
+}
+
+export function parseAiSnapshot(raw: unknown): AiSnapshotDto {
+  const r = record('AI snapshot', raw);
+  return {
+    accounts: list('accounts', r.accounts).map(aiAccount),
+    sessions: list('sessions', r.sessions).map(aiSession),
+    search: aiSearch(r.search),
+  };
+}
+
+export function parseAiHookPreview(raw: unknown): AiHookPreviewDto {
+  const r = record('hook preview', raw);
+  return {
+    accountId: text('account id', r.accountId, 64),
+    file: text('hook file', r.file, MAX_AI_PATH),
+    backup: r.backup === null ? null : text('backup file', r.backup, MAX_AI_PATH),
+    lines: text('hook lines', r.lines, MAX_AI_LINES),
+    fingerprint: text('fingerprint', r.fingerprint, 128),
+  };
 }

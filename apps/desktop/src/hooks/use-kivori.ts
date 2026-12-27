@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  getAiSnapshot,
   getAppInfo,
   getConfig,
   getConnectionStatus,
@@ -8,6 +9,7 @@ import {
   getSerialAccess,
   getFirmwareStatus,
   getUpdateStatus,
+  onAiSnapshot,
   onConfigChanged,
   onConnectionStatus,
   onDeskStatus,
@@ -17,6 +19,7 @@ import {
   type Unlisten,
 } from '@/lib/ipc';
 import type {
+  AiSnapshotDto,
   AppInfoDto,
   ConfigDto,
   ConnectionStatusDto,
@@ -27,8 +30,9 @@ import type {
 } from '@/lib/ipc/types';
 
 /**
- * Seeds from a snapshot, then follows the native event. A pushed event always wins over a late
- * snapshot, and nothing is applied after unmount. `null` means "not known yet" (render a skeleton).
+ * Follows the native event and seeds from a snapshot. The listener is put in place first, so no
+ * change falls between the two. A pushed event always wins over a late snapshot, and nothing is
+ * applied after unmount. `null` means "not known yet" (render a skeleton).
  */
 function useNative<T>(
   snapshot: () => Promise<T>,
@@ -38,11 +42,14 @@ function useNative<T>(
   useEffect(() => {
     let active = true;
     let unlisten: Unlisten = () => {};
-    void snapshot()
-      .then((first) => {
-        if (active) setValue((current) => current ?? first);
-      })
-      .catch(() => {});
+    const seed = (): void => {
+      if (!active) return;
+      void snapshot()
+        .then((first) => {
+          if (active) setValue((current) => current ?? first);
+        })
+        .catch(() => {});
+    };
     void subscribe((next) => {
       if (active) setValue(next);
     })
@@ -50,7 +57,9 @@ function useNative<T>(
         if (active) unlisten = handle;
         else handle();
       })
-      .catch(() => {});
+      .catch(() => {})
+      // Also without a listener: a first value is better than none.
+      .finally(seed);
     return () => {
       active = false;
       unlisten();
@@ -87,6 +96,11 @@ export function useUpdateAvailable(connection: ConnectionStatusDto | null): bool
   return state === 'connected' && available;
 }
 
+/** AI accounts and agent sessions, following `ai://snapshot`. */
+export function useAiSnapshot(): AiSnapshotDto | null {
+  return useNative(getAiSnapshot, onAiSnapshot);
+}
+
 export function useDeskStatus(): DeskStatusDto | null {
   return useNative(getDeskStatus, onDeskStatus);
 }
@@ -116,15 +130,18 @@ export function useConfig(): ConfigDto | null {
       if (active)
         setConfig((current) => (current && current.revision > next.revision ? current : next));
     };
-    void getConfig()
-      .then(adopt)
-      .catch(() => {});
     void onConfigChanged(adopt)
       .then((handle) => {
         if (active) unlisten = handle;
         else handle();
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active)
+          void getConfig()
+            .then(adopt)
+            .catch(() => {});
+      });
     return () => {
       active = false;
       unlisten();

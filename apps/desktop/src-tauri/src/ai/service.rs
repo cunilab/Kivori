@@ -1,0 +1,3337 @@
+//! The running whole: the account list, each account's latest usage, the agent sessions, when to read
+//! again, and the snapshot the webview shows.
+
+use std::cell::Cell;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use super::clock::Now;
+use super::discovery::{self, Around, Candidate};
+use super::hooks::{self, HookError, Target};
+
+use super::model::{
+    Account, HookState, HookTrust, Provider, SessionState, UsageProblem, UsageWindow,
+};
+use super::process::find_program;
+use super::providers::{self, tool, Alerts, ReadContext, Tool, TrustRead, Version};
+use super::receiver::Receiver;
+use super::sessions::{AgentEvent, Sessions};
+use super::store::{default_folder, identity, AccountError, AccountStore};
+use super::wire::Report;
+
+const ENDPOINT_FILE: &str = "ai-endpoint.json";
+const WORK_DIR: &str = "ai-read";
+/// How often an account is read.
+const POLL_EVERY: u64 = 5 * 60_000;
+/// The longest wait for an account whose tool keeps printing nothing.
+const LONGEST_GAP: u64 = 60 * 60_000;
+/// The soonest an account is read again because an agent finished.
+const AFTER_FINISH_GAP: u64 = 30_000;
+/// Numbers older than this are marked as old.
+const STALE_AFTER: u64 = 3 * POLL_EVERY;
+/// The longest one tool may take to answer.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+const TICK: Duration = Duration::from_secs(5);
+/// How long "last event" may lag behind before the webview is told again.
+const HEARD_EVERY: u64 = 60_000;
+/// The timer runs every few seconds, so a longer silence means the computer slept.
+const SLEPT_AFTER: u64 = 60_000;
+/// How often the installed tools' versions are looked at.
+const VERSIONS_EVERY: u64 = 60 * 60_000;
+/// The time of day was set when it moves this much against the running clock.
+const CLOCK_SET: u64 = 1_000;
+/// How many folders a search asks about at the same time.
+const ASKED_AT_ONCE: usize = 4;
+
+/// Reads one account's usage and, given its alert lines, looks at how they stand. Replaced in tests.
+pub type Reader = dyn Fn(Provider, Option<&Path>, Option<&Alerts>) -> Result<Vec<UsageWindow>, UsageProblem>
+    + Send
+    + Sync;
+/// Has the tool trust Kivori's own alert lines and says how they stand. Replaced in tests.
+pub type Truster = dyn Fn(Provider, Option<&Path>, &Alerts) -> HookTrust + Send + Sync;
+/// Told about every new snapshot.
+pub type Notify = dyn Fn(&Snapshot) + Send + Sync;
+
+/// Asks a tool whether it confirms a sign-in in a folder; `None` = no clear answer. Replaced in tests.
+pub type SignIn = dyn Fn(Provider, Option<&Path>) -> Option<bool> + Send + Sync;
+
+/// Asks an installed tool for its version. Replaced in tests.
+pub type VersionReader = dyn Fn(Provider) -> Option<Version> + Send + Sync;
+/// Tells the time. Replaced in tests.
+pub type Clock = dyn Fn() -> Now + Send + Sync;
+
+/// Where things are on this computer.
+#[derive(Debug, Clone)]
+pub struct Places {
+    /// The person's home folder, where the tools keep their default folders.
+    pub home: PathBuf,
+    /// Kivori's own data folder. `None` when there is none: nothing is then saved.
+    pub data: Option<PathBuf>,
+    /// Kivori's own program, which the hook lines run.
+    pub program: PathBuf,
+    /// Where a search for sign-ins looks besides the home folder.
+    pub around: Around,
+}
+
+/// How the search for sign-ins stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchState {
+    /// No search has run yet.
+    #[default]
+    Never,
+    Running,
+    Done,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SearchDto {
+    pub state: SearchState,
+    /// Folders for which the last search got no clear answer about a sign-in.
+    pub unchecked: Vec<String>,
+    /// Folders without a confirmed sign-in where asking may have cost something. No search asks
+    /// about them again.
+    pub costly: Vec<String>,
+    /// The list was full, so the last search did not ask about every folder.
+    pub full: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageDto {
+    pub windows: Vec<UsageWindow>,
+    pub read_at: Option<u64>,
+    pub problem: Option<UsageProblem>,
+    pub stale: bool,
+    pub reading: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountDto {
+    pub id: String,
+    pub provider: Provider,
+    pub name: String,
+    pub folder: Option<String>,
+    pub usage_enabled: bool,
+    pub alerts_enabled: bool,
+    pub usage: UsageDto,
+    pub hooks: HookState,
+    /// Whether the tool will run the lines, for a tool that asks for them to be trusted. `None`: it
+    /// does not ask, or has not been asked since Kivori started.
+    pub hook_trust: Option<HookTrust>,
+    /// The oldest version alerts are made for, when the installed one is known to be older.
+    pub alerts_need_version: Option<String>,
+    pub hook_file: String,
+    pub last_event_at: Option<u64>,
+    /// A search found it and alerts were never turned on: the one question covers it, once no search
+    /// is running.
+    pub asks_alerts: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDto {
+    pub id: String,
+    pub account_id: String,
+    pub state: SessionState,
+    pub since: u64,
+    pub started_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Snapshot {
+    pub accounts: Vec<AccountDto>,
+    pub sessions: Vec<SessionDto>,
+    pub search: SearchDto,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookPreviewDto {
+    pub account_id: String,
+    pub file: String,
+    pub backup: Option<String>,
+    pub lines: String,
+    pub fingerprint: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewAccount {
+    pub provider: Provider,
+    pub name: String,
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountChange {
+    pub id: String,
+    pub name: String,
+    pub usage_enabled: bool,
+    pub alerts_enabled: bool,
+}
+
+/// Times here and in [`State`] are on the running clock; a snapshot turns them into the time of day.
+#[derive(Debug, Default)]
+struct Usage {
+    windows: Vec<UsageWindow>,
+    /// When the read that gave these numbers began.
+    read_at: Option<u64>,
+    problem: Option<UsageProblem>,
+    reading: bool,
+    /// When the newest read began.
+    started: Option<u64>,
+    /// An agent finished since then.
+    wanted: bool,
+    /// How many reads in a row printed nothing.
+    unanswered: u32,
+}
+
+impl Usage {
+    fn due(&self, now: u64) -> bool {
+        let wait = match self.unanswered {
+            0 if self.wanted => AFTER_FINISH_GAP,
+            0 => POLL_EVERY,
+            times => (POLL_EVERY << (times - 1).min(4)).min(LONGEST_GAP),
+        };
+        !self.reading
+            && self
+                .started
+                .is_none_or(|started| now.saturating_sub(started) >= wait)
+    }
+}
+
+/// One folder of one tool, however it is spelled.
+type Key = (Provider, String);
+
+/// A folder that is being read now. The search and the account reads share these, so there are never
+/// two reads of one folder.
+#[derive(Debug)]
+struct Reading {
+    /// When the read began, on the running clock.
+    started: u64,
+    /// The accounts that take the answer. None while a search asks about a folder that is no account.
+    accounts: Vec<String>,
+}
+
+/// What reserving an account's read left to do.
+enum Reserved {
+    /// Ask the tool about this folder.
+    Ask(Key, Option<PathBuf>),
+    /// A read of the folder is running, and its answer is this account's too.
+    Joined,
+}
+
+#[derive(Debug)]
+struct State {
+    reading: HashMap<Key, Reading>,
+    store: AccountStore,
+    sessions: Sessions,
+    usage: HashMap<String, Usage>,
+    heard: HashMap<String, u64>,
+    versions: HashMap<Provider, Version>,
+    versions_at: Option<u64>,
+    /// The tools whose version is being asked for now.
+    versions_checking: HashSet<Provider>,
+    /// How each account's alert lines stand with its tool, for a tool that asks for trust.
+    trust: HashMap<String, HookTrust>,
+    /// Moves when lines are trusted or taken out, so an answer from before is not taken.
+    trust_turn: u64,
+    /// When the timer or a hook last ran.
+    seen: u64,
+    /// Turns the running clock into the time of day.
+    wall_offset: i64,
+    search: Search,
+}
+
+/// The search for sign-ins, since Kivori started.
+#[derive(Debug, Default)]
+struct Search {
+    running: bool,
+    done: bool,
+    /// Saved when the search is over.
+    unchecked: Vec<(Provider, Option<PathBuf>)>,
+    /// The tools whose default folder this search heard is signed out.
+    signed_out: HashSet<Provider>,
+    full: bool,
+}
+
+impl State {
+    /// Call before the sessions are looked at, so a sleep never makes one expire. Returns whether
+    /// there was one: numbers may have grown old in it.
+    fn wake(&mut self, now: u64) -> bool {
+        let silence = now.saturating_sub(self.seen);
+        self.seen = self.seen.max(now);
+        let slept = silence > SLEPT_AFTER;
+        if slept {
+            self.sessions.slept(silence);
+        }
+        slept
+    }
+
+    fn wall(&self, up: u64) -> u64 {
+        up.saturating_add_signed(self.wall_offset)
+    }
+
+    /// What was known of an account's lines no longer holds.
+    fn forget_trust(&mut self, id: &str) {
+        self.trust_turn += 1;
+        self.trust.remove(id);
+    }
+
+    fn take_trust(&mut self, id: &str, stands: HookTrust) {
+        if self.store.get(id).is_some_and(|a| a.alerts_enabled) {
+            self.trust.insert(id.to_string(), stands);
+        }
+    }
+
+    /// Takes one read's answer into one account.
+    fn apply(&mut self, id: &str, result: Result<Vec<UsageWindow>, UsageProblem>) {
+        // Removed while it was being read.
+        let Some(usage) = self.usage.get_mut(id) else {
+            return;
+        };
+        usage.reading = false;
+        usage.unanswered = match result {
+            Err(UsageProblem::NoAnswer) => usage.unanswered.saturating_add(1),
+            _ => 0,
+        };
+        match result {
+            Ok(windows) => {
+                usage.windows = windows;
+                // Not the end: the computer can sleep between the answer and here.
+                usage.read_at = usage.started;
+                usage.problem = None;
+            }
+            Err(problem) => {
+                usage.problem = Some(problem);
+                // These say the old numbers belong to a sign-in that no longer has them.
+                if matches!(problem, UsageProblem::SignedOut | UsageProblem::NoLimits) {
+                    usage.windows.clear();
+                    usage.read_at = None;
+                }
+                if problem == UsageProblem::CostReported && self.store.set_billed(id, true).is_err()
+                {
+                    tracing::warn!("a paused usage read could not be saved yet");
+                }
+            }
+        }
+    }
+}
+
+struct Shared {
+    state: Mutex<State>,
+    places: Places,
+    reader: Box<Reader>,
+    sign_in: Box<SignIn>,
+    truster: Box<Truster>,
+    version: Box<VersionReader>,
+    notify: Box<Notify>,
+    /// Held while a snapshot is taken and sent, so that an older one never arrives last.
+    publishing: Mutex<()>,
+    clock: Box<Clock>,
+}
+
+/// Cheap to clone; every clone is the same service.
+#[derive(Clone)]
+pub struct AiService {
+    shared: Arc<Shared>,
+    receiver: Arc<Mutex<Option<Receiver>>>,
+}
+
+/// A held lock is never poisoned into uselessness: every change is one complete step.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What a tool check said, or `failed` when it panicked: a check must never leave its folder
+/// reserved, or lose what an earlier check said.
+fn or_if_panicked<T>(failed: T, check: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).unwrap_or(failed)
+}
+
+/// An account's lines, as the tool is to know them.
+fn alerts_of(target: Target, approved: hooks::Approval) -> Alerts {
+    Alerts {
+        target,
+        approved,
+        seen: Cell::default(),
+    }
+}
+
+/// Asks the installed tool about one folder.
+fn with_tool<T>(
+    places: &Places,
+    provider: Provider,
+    folder: Option<&Path>,
+    alerts: Option<&Alerts>,
+    ask: impl FnOnce(&dyn Tool, &ReadContext<'_>) -> T,
+) -> Result<T, UsageProblem> {
+    let tool = tool(provider);
+    let program = find_program(tool.program(), &places.home).ok_or(UsageProblem::NotInstalled)?;
+    let work_dir = places
+        .data
+        .as_ref()
+        .ok_or(UsageProblem::Failed)?
+        .join(WORK_DIR);
+    std::fs::create_dir_all(&work_dir).map_err(|_| UsageProblem::Failed)?;
+    Ok(ask(
+        tool,
+        &ReadContext {
+            program: &program,
+            home: &places.home,
+            folder,
+            work_dir: &work_dir,
+            timeout: READ_TIMEOUT,
+            alerts,
+        },
+    ))
+}
+
+/// Reads through the installed tool.
+fn read_with_tool(
+    places: &Places,
+    provider: Provider,
+    folder: Option<&Path>,
+    alerts: Option<&Alerts>,
+) -> Result<Vec<UsageWindow>, UsageProblem> {
+    with_tool(places, provider, folder, alerts, |tool, context| {
+        tool.read_usage(context)
+    })?
+}
+
+fn trust_with_tool(
+    places: &Places,
+    provider: Provider,
+    folder: Option<&Path>,
+    alerts: &Alerts,
+) -> HookTrust {
+    with_tool(places, provider, folder, Some(alerts), |tool, context| {
+        tool.trust_hooks(context)
+    })
+    .unwrap_or(HookTrust::Needed)
+}
+
+fn sign_in_with_tool(places: &Places, provider: Provider, folder: Option<&Path>) -> Option<bool> {
+    with_tool(places, provider, folder, None, |tool, context| {
+        tool.signed_in(context)
+    })
+    .ok()
+    .flatten()
+}
+
+/// Whether an account may be forgotten after trying to take its lines out.
+fn may_forget(
+    removed: Result<(), HookError>,
+    alerts_enabled: bool,
+    keep_lines: bool,
+) -> Result<(), HookError> {
+    match removed {
+        Ok(()) => Ok(()),
+        // The person has something to do with the file; this must not pass unseen.
+        Err(error @ (HookError::NotRestored { .. } | HookError::SharedPosition(_))) => Err(error),
+        // With alerts never on there is nothing of Kivori's in a file it cannot read.
+        Err(_) if !alerts_enabled => Ok(()),
+        Err(HookError::SettingsUnreadable | HookError::SettingsLinkBroken) if keep_lines => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+impl AiService {
+    /// The service without its listener and timer.
+    #[must_use]
+    pub fn new(
+        places: Places,
+        reader: Box<Reader>,
+        sign_in: Box<SignIn>,
+        truster: Box<Truster>,
+        version: Box<VersionReader>,
+        notify: Box<Notify>,
+        clock: Box<Clock>,
+    ) -> Self {
+        let store = AccountStore::open(places.data.as_deref(), &places.home);
+        let now = clock();
+        Self {
+            shared: Arc::new(Shared {
+                state: Mutex::new(State {
+                    reading: HashMap::new(),
+                    store,
+                    sessions: Sessions::default(),
+                    usage: HashMap::new(),
+                    heard: HashMap::new(),
+                    versions: HashMap::new(),
+                    versions_at: None,
+                    versions_checking: HashSet::new(),
+                    trust: HashMap::new(),
+                    trust_turn: 0,
+                    seen: now.up,
+                    wall_offset: now.wall_offset(),
+                    search: Search::default(),
+                }),
+                places,
+                reader,
+                sign_in,
+                truster,
+                version,
+                notify,
+                publishing: Mutex::new(()),
+                clock,
+            }),
+            receiver: Arc::default(),
+        }
+    }
+
+    /// The service the app runs: listening for hooks and reading usage on a timer.
+    #[must_use]
+    pub fn start(places: Places, notify: Box<Notify>) -> Self {
+        let tools = places.clone();
+        let reader = Box::new(
+            move |provider, folder: Option<&Path>, alerts: Option<&Alerts>| {
+                read_with_tool(&tools, provider, folder, alerts)
+            },
+        );
+        let tools = places.clone();
+        let truster = Box::new(move |provider, folder: Option<&Path>, alerts: &Alerts| {
+            trust_with_tool(&tools, provider, folder, alerts)
+        });
+        let home = places.home.clone();
+        let version = Box::new(move |provider| {
+            providers::version(&find_program(tool(provider).program(), &home)?, &home)
+        });
+        let tools = places.clone();
+        let sign_in = Box::new(move |provider, folder: Option<&Path>| {
+            sign_in_with_tool(&tools, provider, folder)
+        });
+        let service = Self::new(
+            places,
+            reader,
+            sign_in,
+            truster,
+            version,
+            notify,
+            Box::new(Now::read),
+        );
+        service.listen();
+        let timer = service.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ai-poll".into())
+            .spawn(move || loop {
+                timer.tick();
+                std::thread::sleep(TICK);
+            });
+        if spawned.is_err() {
+            tracing::warn!("AI usage cannot be read on a timer");
+        }
+        service
+    }
+
+    fn listen(&self) {
+        let Some(data) = &self.shared.places.data else {
+            return;
+        };
+        let service = self.clone();
+        match Receiver::start(&data.join(ENDPOINT_FILE), move |report| {
+            service.report(&report);
+        }) {
+            Ok(receiver) => *lock(&self.receiver) = Some(receiver),
+            Err(error) => tracing::warn!(kind = ?error.kind(), "agent events cannot be received"),
+        }
+    }
+
+    /// Stops listening, removes the address file and saves what still has to be saved.
+    pub fn shutdown(&self) {
+        lock(&self.receiver).take();
+        lock(&self.shared.state).store.retry_save();
+    }
+
+    fn publish(&self) -> Snapshot {
+        let _turn = lock(&self.shared.publishing);
+        let snapshot = self.snapshot();
+        (self.shared.notify)(&snapshot);
+        snapshot
+    }
+
+    fn target(&self, state: &State, account: &Account) -> Target {
+        let places = &self.shared.places;
+        Target {
+            provider: account.provider,
+            account_id: account.id.clone(),
+            file: tool(account.provider).hook_file(&state.store.config_dir(account)),
+            program: places.program.clone(),
+            endpoint: places.data.clone().unwrap_or_default().join(ENDPOINT_FILE),
+            version: state.versions.get(&account.provider).copied(),
+        }
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> Snapshot {
+        let now = (self.shared.clock)().up;
+        let state = lock(&self.shared.state);
+        let accounts = state
+            .store
+            .accounts()
+            .iter()
+            .map(|account| {
+                let target = self.target(&state, account);
+                let usage = state.usage.get(&account.id);
+                let billed = account.usage_billed.then_some(UsageProblem::CostReported);
+                let read_at = usage.and_then(|u| u.read_at);
+                AccountDto {
+                    id: account.id.clone(),
+                    provider: account.provider,
+                    name: account.name.clone(),
+                    folder: account.folder.as_deref().map(text),
+                    usage_enabled: account.usage_enabled,
+                    alerts_enabled: account.alerts_enabled,
+                    usage: UsageDto {
+                        windows: usage.map(|u| u.windows.clone()).unwrap_or_default(),
+                        read_at: read_at.map(|at| state.wall(at)),
+                        problem: billed.or_else(|| usage.and_then(|u| u.problem)),
+                        stale: read_at.is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
+                        reading: usage.is_some_and(|u| u.reading),
+                    },
+                    hooks: hooks::state(&target),
+                    hook_trust: state.trust.get(&account.id).copied(),
+                    alerts_need_version: tool(account.provider)
+                        .minimum_version()
+                        .filter(|oldest| target.version.is_some_and(|found| found < *oldest))
+                        .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}")),
+                    hook_file: text(&target.file),
+                    last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
+                    // Not while a search runs: one question for all that it finds.
+                    asks_alerts: !state.search.running
+                        && account.found
+                        && !account.alerts_enabled
+                        && !account.alerts_asked,
+                }
+            })
+            .collect();
+        let sessions = state
+            .sessions
+            .list()
+            .iter()
+            .map(|session| SessionDto {
+                id: session.id.clone(),
+                account_id: session.account_id.clone(),
+                state: session.state,
+                since: state.wall(session.since),
+                started_at: session.started_at.map(|at| state.wall(at)),
+            })
+            .collect();
+        let search = SearchDto {
+            state: if state.search.running {
+                SearchState::Running
+            } else if state.search.done || state.store.searched() {
+                SearchState::Done
+            } else {
+                SearchState::Never
+            },
+            unchecked: state.store.unchecked().iter().map(|at| text(at)).collect(),
+            costly: state.store.costly().iter().map(|at| text(at)).collect(),
+            full: state.search.full,
+        };
+        Snapshot {
+            accounts,
+            sessions,
+            search,
+        }
+    }
+
+    /// Looks for sign-ins of the installed tools and adds those it finds. Without `again` only the
+    /// very first search runs. It answers at once; the tools are asked in the background.
+    pub fn search(&self, again: bool) -> Snapshot {
+        {
+            let mut state = lock(&self.shared.state);
+            let wanted = again || !state.store.searched();
+            // With nowhere to save, nothing could be added.
+            if state.search.running || !wanted || self.shared.places.data.is_none() {
+                drop(state);
+                return self.snapshot();
+            }
+            state.search = Search {
+                running: true,
+                ..Search::default()
+            };
+        }
+        let snapshot = self.publish();
+        let service = self.clone();
+        std::thread::spawn(move || service.look());
+        snapshot
+    }
+
+    fn look(&self) {
+        let places = &self.shared.places;
+        let mut candidates = discovery::candidates(&places.home, &places.around);
+        {
+            let state = lock(&self.shared.state);
+            candidates.retain(|c| state.store.is_new(c.provider, c.folder.as_deref()));
+        }
+        // Two paths to one folder are one account. The default folder comes first, so it wins.
+        let mut seen = HashSet::new();
+        candidates.retain(|c| seen.insert((c.provider, identity(&self.folder_of(c)))));
+        let (copies, own): (Vec<_>, Vec<_>) = candidates.into_iter().partition(|c| c.copy);
+        self.ask(&own);
+        let copies: Vec<_> = copies
+            .into_iter()
+            .filter(|copy| self.may_ask_copy(copy.provider))
+            .collect();
+        self.ask(&copies);
+        {
+            let mut state = lock(&self.shared.state);
+            let unchecked = std::mem::take(&mut state.search.unchecked);
+            if state.store.finish_search(unchecked).is_err() {
+                tracing::warn!("the search could not be remembered yet");
+            }
+            state.search.running = false;
+            state.search.done = true;
+        }
+        self.check_versions();
+        self.publish();
+    }
+
+    fn folder_of(&self, candidate: &Candidate) -> PathBuf {
+        candidate
+            .folder
+            .clone()
+            .unwrap_or_else(|| default_folder(candidate.provider, &self.shared.places.home))
+    }
+
+    /// Whether to ask about a copy of the default folder: only when that folder is not there, or its
+    /// tool said just now that it is signed out. Never when the person removed its account.
+    fn may_ask_copy(&self, provider: Provider) -> bool {
+        let now = (self.shared.clock)().up;
+        let state = lock(&self.shared.state);
+        if state.store.was_removed(provider, None) {
+            return false;
+        }
+        // Not there only when the system says so: after any other error nobody knows.
+        let default = default_folder(provider, &self.shared.places.home);
+        if matches!(default.try_exists(), Ok(false)) {
+            return true;
+        }
+        // No account: what this search heard counts.
+        let Some(account) = state.store.account_for(provider, None) else {
+            return state.search.signed_out.contains(&provider);
+        };
+        // An account, also one added during this search: its latest read counts while it is fresh.
+        state.usage.get(&account.id).is_some_and(|usage| {
+            !usage.reading
+                && usage.problem == Some(UsageProblem::SignedOut)
+                && usage
+                    .started
+                    .is_some_and(|at| now.saturating_sub(at) <= STALE_AFTER)
+        })
+    }
+
+    /// Asks the tools about these folders, a few at a time, and adds what is signed in.
+    fn ask(&self, candidates: &[Candidate]) {
+        for some in candidates.chunks(ASKED_AT_ONCE) {
+            {
+                let mut state = lock(&self.shared.state);
+                if state.store.full() {
+                    state.search.full = true;
+                    return;
+                }
+            }
+            let answers: Vec<_> = std::thread::scope(|scope| {
+                let asking: Vec<_> = some
+                    .iter()
+                    .filter_map(|candidate| {
+                        let (key, started) = self.reserve(candidate)?;
+                        let one = scope.spawn(move || {
+                            let folder = candidate.folder.as_deref();
+                            let answer = or_if_panicked(Err(UsageProblem::Failed), || {
+                                (self.shared.reader)(candidate.provider, folder, None)
+                            });
+                            // Neither of these says by itself that there is a sign-in.
+                            let unproven = matches!(
+                                answer,
+                                Err(UsageProblem::NoLimits | UsageProblem::CostReported)
+                            );
+                            let signed_in = unproven
+                                .then(|| {
+                                    or_if_panicked(None, || {
+                                        (self.shared.sign_in)(candidate.provider, folder)
+                                    })
+                                })
+                                .flatten();
+                            (answer, signed_in)
+                        });
+                        Some((candidate, key, started, one))
+                    })
+                    .collect();
+                asking
+                    .into_iter()
+                    .map(|(candidate, key, started, one)| {
+                        let failed = (Err(UsageProblem::Failed), None);
+                        (candidate, key, started, one.join().unwrap_or(failed))
+                    })
+                    .collect()
+            });
+            for (candidate, key, started, (answer, signed_in)) in answers {
+                self.take(candidate, &key, started, answer, signed_in);
+            }
+            self.publish();
+        }
+    }
+
+    /// Reserves a folder, just before the search asks about it. `None`: it became an account or was
+    /// removed since the search began, or it is being read.
+    fn reserve(&self, candidate: &Candidate) -> Option<(Key, u64)> {
+        let started = (self.shared.clock)().up;
+        let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
+        let mut state = lock(&self.shared.state);
+        if !state.store.is_new(provider, folder) {
+            return None;
+        }
+        let key = (provider, state.store.folder_identity(provider, folder));
+        match state.reading.entry(key.clone()) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(free) => {
+                free.insert(Reading {
+                    started,
+                    accounts: Vec::new(),
+                });
+                Some((key, started))
+            }
+        }
+    }
+
+    /// Takes in one tool's answer about one folder. It counts as that account's first read.
+    fn take(
+        &self,
+        candidate: &Candidate,
+        key: &Key,
+        started: u64,
+        answer: Result<Vec<UsageWindow>, UsageProblem>,
+        signed_in: Option<bool>,
+    ) {
+        let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
+        let mut state = lock(&self.shared.state);
+        if folder.is_none() && answer == Err(UsageProblem::SignedOut) {
+            state.search.signed_out.insert(provider);
+        }
+        let waiting = state
+            .reading
+            .remove(key)
+            .map_or_else(Vec::new, |r| r.accounts);
+        // Added by hand while it was being asked about: this answer is that account's first read.
+        if !waiting.is_empty() {
+            for id in waiting {
+                state.apply(&id, answer.clone());
+            }
+            return;
+        }
+        // The person may have removed it while it was being asked about.
+        if !state.store.is_new(provider, folder) {
+            return;
+        }
+        let billed = answer == Err(UsageProblem::CostReported);
+        // Asked again only by the person's hand, whether or not this can be saved now.
+        let remember_cost = |state: &mut State| {
+            if billed && state.store.set_costly(provider, folder).is_err() {
+                tracing::warn!("a possible charge could not be saved yet");
+            }
+        };
+        let (windows, problem) = match answer {
+            Ok(windows) => (windows, None),
+            // A sign-in without plan limits, or one that asking may have cost something.
+            Err(problem @ (UsageProblem::NoLimits | UsageProblem::CostReported))
+                if signed_in == Some(true) =>
+            {
+                (Vec::new(), Some(problem))
+            }
+            // A cost warning proves no sign-in.
+            Err(UsageProblem::CostReported) => return remember_cost(&mut state),
+            // Not a sign-in, or no tool to ask.
+            Err(UsageProblem::SignedOut | UsageProblem::NotInstalled) => return,
+            Err(UsageProblem::NoLimits) if signed_in == Some(false) => return,
+            Err(_) => {
+                let unclear = (provider, candidate.folder.clone());
+                state.search.unchecked.push(unclear);
+                return;
+            }
+        };
+        if state.store.full() {
+            state.search.full = true;
+            return remember_cost(&mut state);
+        }
+        let Ok(account) = state.store.add_found(provider, folder, billed) else {
+            tracing::warn!("a found account could not be saved");
+            // With a possible charge it is listed as costly instead.
+            if !billed {
+                let unclear = (provider, candidate.folder.clone());
+                state.search.unchecked.push(unclear);
+            }
+            return remember_cost(&mut state);
+        };
+        let usage = Usage {
+            read_at: problem.is_none().then_some(started),
+            windows,
+            problem,
+            started: Some(started),
+            ..Usage::default()
+        };
+        state.usage.insert(account.id, usage);
+    }
+
+    /// Drops expired sessions, follows a change of the computer's time and starts the reads that are
+    /// due.
+    pub fn tick(&self) {
+        let now = (self.shared.clock)();
+        let (changed, due) = {
+            let mut state = lock(&self.shared.state);
+            state.store.retry_save();
+            let mut changed = state.wake(now.up);
+            changed |= state.sessions.expire(now.up);
+            if state.wall_offset.abs_diff(now.wall_offset()) >= CLOCK_SET {
+                state.wall_offset = now.wall_offset();
+                changed = true;
+            }
+            let due: Vec<String> = state
+                .store
+                .accounts()
+                .iter()
+                .filter(|account| account.usage_enabled && !account.usage_billed)
+                .filter(|account| state.usage.get(&account.id).is_none_or(|u| u.due(now.up)))
+                .map(|account| account.id.clone())
+                .collect();
+            (changed, due)
+        };
+        if changed {
+            self.publish();
+        }
+        for id in due {
+            self.read(&id);
+        }
+        let versions_at = lock(&self.shared.state).versions_at;
+        if versions_at.is_none_or(|at| now.up.saturating_sub(at) >= VERSIONS_EVERY) {
+            self.check_versions();
+        }
+    }
+
+    /// Looks in the background which versions are installed, for the tools where hook lines depend
+    /// on it. No tool is touched without an account, and a tool is asked once at a time, so an
+    /// older answer never takes the place of a newer one.
+    fn check_versions(&self) {
+        let now = (self.shared.clock)().up;
+        let wanted: Vec<Provider> = {
+            let mut state = lock(&self.shared.state);
+            state.versions_at = Some(now);
+            let accounts = state.store.accounts();
+            let used: Vec<Provider> = Provider::ALL
+                .iter()
+                .copied()
+                .filter(|provider| accounts.iter().any(|a| a.provider == *provider))
+                .filter(|provider| tool(*provider).hooks().iter().any(|h| h.since.is_some()))
+                .collect();
+            used.into_iter()
+                .filter(|provider| state.versions_checking.insert(*provider))
+                .collect()
+        };
+        if wanted.is_empty() {
+            return;
+        }
+        let service = self.clone();
+        std::thread::spawn(move || {
+            let mut changed = false;
+            for provider in wanted {
+                let found = (service.shared.version)(provider);
+                let mut state = lock(&service.shared.state);
+                state.versions_checking.remove(&provider);
+                // A check that fails leaves the version unknown: what was found before may be gone.
+                let before = match found {
+                    Some(version) => state.versions.insert(provider, version),
+                    None => state.versions.remove(&provider),
+                };
+                changed |= before != found;
+            }
+            if changed {
+                service.publish();
+            }
+        });
+    }
+
+    /// Reads one account in the background, unless it is already being read.
+    fn read(&self, id: &str) {
+        let reserved = self.reserve_read(&mut lock(&self.shared.state), id);
+        if let Some(reserved) = reserved {
+            self.start_read(reserved);
+        }
+    }
+
+    /// Marks an account as being read and reserves its folder. `None`: there is nothing to read.
+    fn reserve_read(&self, state: &mut State, id: &str) -> Option<Reserved> {
+        let account = state.store.get(id)?;
+        if !account.usage_enabled || account.usage_billed {
+            return None;
+        }
+        let (provider, folder) = (account.provider, account.folder.clone());
+        let usage = state.usage.entry(id.to_string()).or_default();
+        if usage.reading {
+            return None;
+        }
+        usage.reading = true;
+        usage.wanted = false;
+        let now = (self.shared.clock)().up;
+        let key = (
+            provider,
+            state.store.folder_identity(provider, folder.as_deref()),
+        );
+        Some(match state.reading.entry(key.clone()) {
+            // The search asks about it, or an account removed since is being read: that answer is
+            // this account's.
+            Entry::Occupied(mut running) => {
+                usage.started = Some(running.get().started);
+                running.get_mut().accounts.push(id.to_string());
+                Reserved::Joined
+            }
+            Entry::Vacant(free) => {
+                usage.started = Some(now);
+                free.insert(Reading {
+                    started: now,
+                    accounts: vec![id.to_string()],
+                });
+                Reserved::Ask(key, folder)
+            }
+        })
+    }
+
+    /// Tells about a reservation and asks the tool, unless a running read answers it. Never under
+    /// the lock: the tool takes its time.
+    fn start_read(&self, reserved: Reserved) {
+        self.publish();
+        let Reserved::Ask(key, folder) = reserved else {
+            return;
+        };
+        let service = self.clone();
+        std::thread::spawn(move || {
+            let lines = service.lines_to_check(&key);
+            let alerts = lines.as_ref().map(|(_, _, alerts)| alerts);
+            let result = or_if_panicked(Err(UsageProblem::Failed), || {
+                (service.shared.reader)(key.0, folder.as_deref(), alerts)
+            });
+            let stands = lines.and_then(|(id, turn, alerts)| Some((id, turn, alerts.seen.get()?)));
+            service.finish_read(&key, &result, stands);
+        });
+    }
+
+    /// The lines a read of this folder can also look at: those of an account there with alerts on,
+    /// for a tool that asks for trust. With the account and the turn they were taken at.
+    fn lines_to_check(&self, key: &Key) -> Option<(String, u64, Alerts)> {
+        if !tool(key.0).needs_trust() {
+            return None;
+        }
+        let state = lock(&self.shared.state);
+        let account = state
+            .reading
+            .get(key)?
+            .accounts
+            .iter()
+            .find_map(|id| state.store.get(id).filter(|a| a.alerts_enabled))?;
+        let target = self.target(&state, account);
+        let approved = hooks::approval(&target)?;
+        Some((
+            account.id.clone(),
+            state.trust_turn,
+            alerts_of(target, approved),
+        ))
+    }
+
+    fn finish_read(
+        &self,
+        key: &Key,
+        result: &Result<Vec<UsageWindow>, UsageProblem>,
+        stands: Option<(String, u64, TrustRead)>,
+    ) {
+        {
+            let mut state = lock(&self.shared.state);
+            let waiting = state
+                .reading
+                .remove(key)
+                .map_or_else(Vec::new, |r| r.accounts);
+            for id in waiting {
+                state.apply(&id, result.clone());
+            }
+            if let Some((id, turn, stands)) = stands {
+                if turn == state.trust_turn {
+                    match stands {
+                        TrustRead::Known(known) => state.take_trust(&id, known),
+                        TrustRead::TimedOut => {
+                            state.trust.remove(&id);
+                        }
+                    }
+                }
+            }
+        }
+        self.publish();
+    }
+
+    /// Applies one report from a hook.
+    pub fn report(&self, report: &Report) {
+        let now = (self.shared.clock)().up;
+        let changed = {
+            let mut state = lock(&self.shared.state);
+            let slept = state.wake(now);
+            let known = state.store.get(&report.account).is_some_and(|account| {
+                account.provider == report.provider && account.alerts_enabled
+            });
+            if !known {
+                return;
+            }
+            let heard = state.heard.insert(report.account.clone(), now);
+            let changed = state.sessions.apply(
+                &report.account,
+                &report.session,
+                report.agent.as_deref().unwrap_or_default(),
+                report.event,
+                report.at,
+                now,
+            );
+            if changed && report.event == AgentEvent::Finished {
+                state
+                    .usage
+                    .entry(report.account.clone())
+                    .or_default()
+                    .wanted = true;
+            }
+            // Once a minute even when nothing else changes, so "last event" stays right.
+            changed || slept || heard.is_none_or(|at| at / HEARD_EVERY != now / HEARD_EVERY)
+        };
+        if changed {
+            self.publish();
+        }
+    }
+
+    pub fn add(&self, new: &NewAccount) -> Result<Snapshot, AccountError> {
+        // Saved and reserved under one lock, so that no answer about the folder comes between.
+        let reserved = {
+            let mut state = lock(&self.shared.state);
+            let account = state
+                .store
+                .add(new.provider, &new.name, new.folder.as_deref())?;
+            self.reserve_read(&mut state, &account.id)
+        };
+        if let Some(reserved) = reserved {
+            self.start_read(reserved);
+        }
+        self.check_versions();
+        Ok(self.publish())
+    }
+
+    pub fn update(&self, change: &AccountChange) -> Result<Snapshot, AccountError> {
+        let read = {
+            let mut state = lock(&self.shared.state);
+            let before = state
+                .store
+                .get(&change.id)
+                .ok_or(AccountError::Unknown)?
+                .usage_enabled;
+            state.store.update(
+                &change.id,
+                &change.name,
+                change.usage_enabled,
+                change.alerts_enabled,
+            )?;
+            if !change.alerts_enabled {
+                state.sessions.remove_account(&change.id);
+            }
+            let turned_on = change.usage_enabled && !before;
+            if turned_on {
+                // Turning reading on again is the person's choice to try after a billed read.
+                state.store.set_billed(&change.id, false)?;
+                // Start over, but remember a read that is still running: never two at once.
+                if let Some(usage) = state.usage.get_mut(&change.id) {
+                    *usage = Usage {
+                        reading: usage.reading,
+                        started: usage.started,
+                        ..Usage::default()
+                    };
+                }
+            }
+            turned_on
+        };
+        if read {
+            self.read(&change.id);
+        }
+        Ok(self.publish())
+    }
+
+    /// Forgets an account and takes its own hook lines out. `keep_lines`: the person agreed to leave
+    /// them in a settings file that cannot be read. Their events are then ignored.
+    pub fn remove(&self, id: &str, keep_lines: bool) -> Result<Snapshot, String> {
+        {
+            let mut state = lock(&self.shared.state);
+            let account = state
+                .store
+                .get(id)
+                .ok_or_else(|| AccountError::Unknown.code().to_string())?
+                .clone();
+            let removed = hooks::remove(&self.target(&state, &account));
+            may_forget(removed, account.alerts_enabled, keep_lines)
+                .map_err(|error| error.report())?;
+            state.store.remove(id).map_err(|error| error.code())?;
+            state.sessions.remove_account(id);
+            state.usage.remove(id);
+            state.heard.remove(id);
+            state.forget_trust(id);
+        }
+        Ok(self.publish())
+    }
+
+    /// Reads now, for the "test" button.
+    pub fn refresh(&self, id: &str) -> Result<Snapshot, AccountError> {
+        if lock(&self.shared.state).store.get(id).is_none() {
+            return Err(AccountError::Unknown);
+        }
+        self.read(id);
+        Ok(self.publish())
+    }
+
+    fn account_target(&self, state: &State, id: &str) -> Result<Target, String> {
+        let account = state
+            .store
+            .get(id)
+            .ok_or_else(|| AccountError::Unknown.code().to_string())?;
+        if self.shared.places.data.is_none() || self.shared.places.program.as_os_str().is_empty() {
+            // The lines would have nothing to run, or the forwarder nowhere to look for Kivori.
+            return Err(HookError::Failed.report());
+        }
+        Ok(self.target(state, account))
+    }
+
+    pub fn preview_hooks(&self, id: &str) -> Result<HookPreviewDto, String> {
+        let state = lock(&self.shared.state);
+        let preview =
+            hooks::preview(&self.account_target(&state, id)?).map_err(|error| error.report())?;
+        Ok(HookPreviewDto {
+            account_id: id.to_string(),
+            file: text(&preview.file),
+            backup: preview.backup.as_deref().map(text),
+            lines: preview.lines,
+            fingerprint: preview.fingerprint,
+        })
+    }
+
+    /// Adds the lines the person saw and, for a tool that asks for it, has it trust them. The second
+    /// part starts the tool, so this takes a while.
+    pub fn install_hooks(&self, id: &str, fingerprint: &str) -> Result<Snapshot, String> {
+        let to_trust = {
+            let mut state = lock(&self.shared.state);
+            let target = self.account_target(&state, id)?;
+            let approved = hooks::install(&target, fingerprint).map_err(|error| error.report())?;
+            state
+                .store
+                .set_alerts(id, true)
+                .map_err(|error| error.code())?;
+            state.forget_trust(id);
+            let folder = state.store.get(id).and_then(|a| a.folder.clone());
+            if approved.is_none() && tool(target.provider).needs_trust() {
+                state.take_trust(id, HookTrust::Needed);
+            }
+            approved.map(|approved| (target.provider, folder, alerts_of(target, approved)))
+        };
+        if let Some((provider, folder, alerts)) = to_trust {
+            // Never under the lock: the tool takes its time.
+            let stands = or_if_panicked(HookTrust::Needed, || {
+                (self.shared.truster)(provider, folder.as_deref(), &alerts)
+            });
+            let mut state = lock(&self.shared.state);
+            state.trust_turn += 1;
+            state.take_trust(id, stands);
+        }
+        Ok(self.publish())
+    }
+
+    pub fn remove_hooks(&self, id: &str) -> Result<Snapshot, String> {
+        {
+            let mut state = lock(&self.shared.state);
+            let target = self.account_target(&state, id)?;
+            hooks::remove(&target).map_err(|error| error.report())?;
+            state
+                .store
+                .set_alerts(id, false)
+                .map_err(|error| error.code())?;
+            state.sessions.remove_account(id);
+            state.forget_trust(id);
+        }
+        Ok(self.publish())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    use super::*;
+    use crate::ai::model::WindowKind;
+    use crate::ai::store::default_folder;
+
+    #[test]
+    fn an_account_is_not_forgotten_while_its_old_settings_are_only_in_the_copy() {
+        let lost = HookError::NotRestored {
+            file: PathBuf::from("settings"),
+            backup: PathBuf::from("copy"),
+        };
+        for (alerts, keep) in [(false, false), (false, true), (true, true)] {
+            assert_eq!(
+                may_forget(Err(lost.clone()), alerts, keep),
+                Err(lost.clone())
+            );
+        }
+        assert_eq!(may_forget(Ok(()), true, false), Ok(()));
+        assert_eq!(may_forget(Err(HookError::Failed), false, false), Ok(()));
+        let blocked = HookError::SharedPosition(PathBuf::from("hooks.json"));
+        for alerts in [false, true] {
+            assert_eq!(
+                may_forget(Err(blocked.clone()), alerts, true),
+                Err(blocked.clone())
+            );
+        }
+        let unreadable = || Err(HookError::SettingsUnreadable);
+        assert_eq!(may_forget(unreadable(), true, true), Ok(()));
+        assert_eq!(may_forget(unreadable(), true, false), unreadable());
+        assert_eq!(
+            may_forget(Err(HookError::SettingsChanged), true, true),
+            Err(HookError::SettingsChanged)
+        );
+    }
+
+    fn window(used_percent: f64) -> Vec<UsageWindow> {
+        vec![UsageWindow {
+            kind: WindowKind::FiveHour,
+            label: None,
+            used_percent,
+            resets_at: None,
+            window_minutes: Some(300),
+        }]
+    }
+
+    struct Setup {
+        root: tempfile::TempDir,
+        service: AiService,
+        /// Each read asks for its answer here and waits for it.
+        asked: mpsc::Receiver<(Option<PathBuf>, mpsc::Sender<Answer>)>,
+        /// Each time the tool was asked to trust lines: the folder, and the lines.
+        trusted: Trusted,
+        /// The folders whose lines the tool will not trust.
+        refused: Arc<Mutex<Vec<PathBuf>>>,
+        /// What the next usage reads see of the lines they are given.
+        read_sees: Arc<Mutex<Option<TrustRead>>>,
+        reads: Arc<AtomicUsize>,
+        /// Every snapshot the webview was told about.
+        told: Arc<Mutex<Vec<Snapshot>>>,
+        time: Arc<Mutex<Now>>,
+        /// The installed version of every tool.
+        version: Arc<Mutex<Option<Version>>>,
+        /// Held, it keeps every version check from answering.
+        version_gate: Arc<Mutex<()>>,
+        version_asks: Arc<AtomicUsize>,
+        /// Makes the next snapshot take this long to send, and says here when it began.
+        slow: Arc<Mutex<Slow>>,
+        /// Run at each reading of the clock until it says it is done.
+        on_clock: OnClock,
+    }
+
+    type OnClock = Arc<Mutex<Option<Box<dyn FnMut() -> bool + Send>>>>;
+    type Trusted = Arc<Mutex<Vec<(Option<PathBuf>, Vec<(&'static str, String)>)>>>;
+    type Slow = Option<(Duration, mpsc::Sender<()>)>;
+    type Answer = Result<Vec<UsageWindow>, UsageProblem>;
+
+    fn places(root: &Path) -> Places {
+        Places {
+            home: root.join("home"),
+            data: Some(root.join("data")),
+            program: root.join("kivori-desktop"),
+            around: Around::default(),
+        }
+    }
+
+    fn service(root: tempfile::TempDir) -> Setup {
+        service_with(root, Around::default())
+    }
+
+    fn service_with(root: tempfile::TempDir, around: Around) -> Setup {
+        let (ask, asked) = mpsc::channel::<(Option<PathBuf>, mpsc::Sender<Answer>)>();
+        let ask = Mutex::new(ask);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&reads);
+        let read_sees = Arc::new(Mutex::new(None));
+        let sees = Arc::clone(&read_sees);
+        let trusted = Arc::new(Mutex::new(Vec::new()));
+        let trusting = Arc::clone(&trusted);
+        let refused = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+        let refusing = Arc::clone(&refused);
+        let truster: Box<Truster> = Box::new(move |_, folder, alerts| {
+            let folder = folder.map(Path::to_path_buf);
+            let no = folder.as_ref().is_some_and(|f| lock(&refusing).contains(f));
+            let lines = alerts
+                .approved
+                .lines
+                .iter()
+                .map(|line| (line.event, line.command.clone()))
+                .collect();
+            lock(&trusting).push((folder, lines));
+            if no {
+                HookTrust::Needed
+            } else {
+                HookTrust::Trusted
+            }
+        });
+        let reader: Box<Reader> = Box::new(move |_, folder, alerts| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            if let Some(alerts) = alerts {
+                alerts.seen.set(*lock(&sees));
+            }
+            let (answer, wait) = mpsc::channel();
+            let _ = lock(&ask).send((folder.map(Path::to_path_buf), answer));
+            wait.recv().unwrap_or(Err(UsageProblem::Failed))
+        });
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let telling = Arc::clone(&told);
+        let time = Arc::new(Mutex::new(Now {
+            up: 90_000,
+            wall: 1_800_000_000_000,
+        }));
+        let telling_time = Arc::clone(&time);
+        let version = Arc::new(Mutex::new(None));
+        let installed = Arc::clone(&version);
+        let version_gate = Arc::new(Mutex::new(()));
+        let gate = Arc::clone(&version_gate);
+        let version_asks = Arc::new(AtomicUsize::new(0));
+        let asks = Arc::clone(&version_asks);
+        let slow = Arc::new(Mutex::new(Slow::None));
+        let slowed = Arc::clone(&slow);
+        let on_clock = OnClock::default();
+        let hooked = Arc::clone(&on_clock);
+        let service = AiService::new(
+            Places {
+                around,
+                ..places(root.path())
+            },
+            reader,
+            Box::new(|_, _| Some(true)),
+            truster,
+            Box::new(move |_| {
+                asks.fetch_add(1, Ordering::SeqCst);
+                let _held = lock(&gate);
+                *lock(&installed)
+            }),
+            Box::new(move |snapshot| {
+                let slow = lock(&slowed).take();
+                if let Some((time, begun)) = slow {
+                    begun.send(()).unwrap();
+                    std::thread::sleep(time);
+                }
+                lock(&telling).push(snapshot.clone());
+            }),
+            Box::new(move || {
+                // Taken out while it runs: it may read the clock itself.
+                let hook = lock(&hooked).take();
+                if let Some(mut hook) = hook {
+                    if !hook() {
+                        *lock(&hooked) = Some(hook);
+                    }
+                }
+                *lock(&telling_time)
+            }),
+        );
+        Setup {
+            root,
+            service,
+            asked,
+            trusted,
+            refused,
+            read_sees,
+            reads,
+            told,
+            time,
+            version,
+            version_gate,
+            version_asks,
+            slow,
+            on_clock,
+        }
+    }
+
+    fn setup() -> Setup {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["home", "work", "play"] {
+            std::fs::create_dir_all(root.path().join(name)).unwrap();
+        }
+        service(root)
+    }
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    impl Setup {
+        /// Adds a Claude account with its own folder, with alerts on.
+        fn account(&self, name: &str) -> String {
+            let folder = self.root.path().join(name);
+            let added = self
+                .service
+                .add(&NewAccount {
+                    provider: Provider::Claude,
+                    name: name.to_string(),
+                    folder: Some(text(&folder)),
+                })
+                .unwrap();
+            let id = added.accounts.last().unwrap().id.clone();
+            self.service
+                .update(&AccountChange {
+                    id: id.clone(),
+                    name: name.to_string(),
+                    usage_enabled: true,
+                    alerts_enabled: true,
+                })
+                .unwrap();
+            id
+        }
+
+        /// Answers the next read and waits until the service has taken it.
+        fn answer(&self, id: &str, answer: Answer) -> Option<PathBuf> {
+            let (folder, send) = self.asked.recv_timeout(WAIT).expect("a read");
+            send.send(answer).unwrap();
+            self.wait_until_read(id);
+            folder
+        }
+
+        fn wait_until_read(&self, id: &str) {
+            let end = Instant::now() + WAIT;
+            while self.dto(id).usage.reading {
+                assert!(Instant::now() < end, "the read did not finish");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        fn dto(&self, id: &str) -> AccountDto {
+            self.service
+                .snapshot()
+                .accounts
+                .into_iter()
+                .find(|account| account.id == id)
+                .unwrap()
+        }
+
+        fn now(&self) -> Now {
+            *lock(&self.time)
+        }
+
+        /// Time goes by without the timer running, as during sleep.
+        fn pass(&self, milliseconds: u64) {
+            let mut time = lock(&self.time);
+            time.up += milliseconds;
+            time.wall += milliseconds;
+        }
+
+        /// Time goes by with the timer running.
+        fn run(&self, milliseconds: u64) {
+            let step = 5_000;
+            for _ in 0..milliseconds / step {
+                self.pass(step);
+                self.service.tick();
+            }
+        }
+
+        /// Someone, or a time server, sets the computer's time.
+        fn set_time(&self, by: i64) {
+            let mut time = lock(&self.time);
+            time.wall = time.wall.checked_add_signed(by).unwrap();
+        }
+
+        fn hear(&self, account: &str, session: &str, event: AgentEvent) {
+            self.hear_late(account, session, event, 0);
+        }
+
+        /// An event whose hook started `late` milliseconds ago.
+        fn hear_late(&self, account: &str, session: &str, event: AgentEvent, late: u64) {
+            self.service.report(&Report {
+                token: String::new(),
+                provider: Provider::Claude,
+                account: account.to_string(),
+                session: session.to_string(),
+                agent: None,
+                event,
+                at: self.now().up - late,
+            });
+        }
+
+        /// The state of the only session.
+        fn state(&self) -> SessionState {
+            let sessions = self.service.snapshot().sessions;
+            assert_eq!(sessions.len(), 1);
+            sessions[0].state
+        }
+    }
+
+    /// A read that was started and waits for its answer: its folder, and where the answer goes.
+    type Ask = (Option<PathBuf>, mpsc::Sender<Answer>);
+
+    impl Setup {
+        fn next_ask(&self) -> Ask {
+            self.asked.recv_timeout(WAIT).expect("a read")
+        }
+
+        /// Gives a read that should not start the time to show up.
+        fn no_ask(&self) {
+            let started = self.asked.recv_timeout(Duration::from_millis(200));
+            assert!(started.is_err(), "a second read");
+        }
+
+        /// Adds a Claude account by hand and leaves its first read alone.
+        fn by_hand(&self, folder: Option<&Path>) -> String {
+            let added = self
+                .service
+                .add(&NewAccount {
+                    provider: Provider::Claude,
+                    name: "Mine".into(),
+                    folder: folder.map(text),
+                })
+                .unwrap();
+            added.accounts.last().unwrap().id.clone()
+        }
+
+        fn search_ends(&self) -> Snapshot {
+            let started = Instant::now();
+            loop {
+                let snapshot = self.service.snapshot();
+                if snapshot.search.state != SearchState::Running {
+                    return snapshot;
+                }
+                assert!(started.elapsed() < WAIT, "the search did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    /// A computer to search with the default Claude folder and these profiles, whose reads wait for
+    /// their answers.
+    fn gated(ids: &[&str]) -> (Setup, Vec<PathBuf>) {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let profiles: Vec<PathBuf> = ids.iter().map(|id| profile(root.path(), id)).collect();
+        for folder in &profiles {
+            make(&[folder]);
+        }
+        let around = with_apps(root.path());
+        (service_with(root, around), profiles)
+    }
+
+    #[test]
+    fn a_folder_added_while_the_search_asks_about_it_is_read_once() {
+        let (setup, _) = gated(&[]);
+        setup.service.search(false);
+        let (folder, send) = setup.next_ask();
+        assert_eq!(folder, None);
+
+        let id = setup.by_hand(None);
+        setup.no_ask();
+        assert!(setup.dto(&id).usage.reading, "it waits for the answer");
+        send.send(Err(UsageProblem::CostReported)).unwrap();
+
+        // The search's answer is the account's first read, and a possible charge pauses it.
+        assert_eq!(names(&setup.search_ends()), ["Mine"]);
+        let usage = setup.dto(&id).usage;
+        assert!(!usage.reading);
+        assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
+        setup.no_ask();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn no_answer_comes_between_saving_a_folder_added_by_hand_and_reserving_it() {
+        let (setup, _) = gated(&[]);
+        setup.service.search(false);
+        let (_, send) = setup.next_ask();
+        // The search's answer arrives as soon as adding by hand has saved the account.
+        let shared = Arc::clone(&setup.service.shared);
+        let service = setup.service.clone();
+        let mut send = Some(send);
+        *lock(&setup.on_clock) = Some(Box::new(move || {
+            // Locked, the answer has to wait. Free, it gets in at once.
+            let free = shared.state.try_lock().ok();
+            if free
+                .as_ref()
+                .is_some_and(|state| state.store.accounts().is_empty())
+            {
+                return false;
+            }
+            let gets_in = free.is_some();
+            drop(free);
+            let answer = Err(UsageProblem::CostReported);
+            send.take().unwrap().send(answer).unwrap();
+            let end = Instant::now() + WAIT;
+            while gets_in && service.snapshot().search.state == SearchState::Running {
+                assert!(Instant::now() < end, "the search did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        }));
+
+        let id = setup.by_hand(None);
+        assert_eq!(names(&setup.search_ends()), ["Mine"]);
+        setup.no_ask();
+        let usage = setup.dto(&id).usage;
+        assert!(!usage.reading);
+        assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
+        setup.no_ask();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_folder_removed_while_the_search_asks_about_it_stays_removed() {
+        let (setup, _) = gated(&[]);
+        setup.service.search(false);
+        let (_, send) = setup.next_ask();
+        let id = setup.by_hand(None);
+        setup.service.remove(&id, false).unwrap();
+        setup.no_ask();
+        send.send(Ok(window(10.0))).unwrap();
+        assert!(setup.search_ends().accounts.is_empty());
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_folder_added_or_removed_before_its_turn_is_not_asked_about_by_the_search() {
+        for remove in [false, true] {
+            // One more folder than is asked about at once: the last one waits its turn.
+            let (setup, profiles) = gated(&["a", "b", "c", "d"]);
+            let waiting = &profiles[3];
+            setup.service.search(false);
+            let first: Vec<Ask> = (0..ASKED_AT_ONCE).map(|_| setup.next_ask()).collect();
+            assert!(first.iter().all(|(f, _)| f.as_ref() != Some(waiting)));
+
+            let id = setup.by_hand(Some(waiting));
+            let (folder, by_hand) = setup.next_ask();
+            assert_eq!(folder.as_ref(), Some(waiting));
+            if remove {
+                setup.service.remove(&id, false).unwrap();
+            }
+            for (_, send) in first {
+                send.send(Err(UsageProblem::SignedOut)).unwrap();
+            }
+            setup.search_ends();
+            setup.no_ask();
+            assert_eq!(setup.reads.load(Ordering::SeqCst), ASKED_AT_ONCE + 1);
+            by_hand.send(Ok(window(1.0))).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_alerts_question_waits_until_the_whole_search_is_done() {
+        // Four Claude folders fill the first round, so Codex is asked after them.
+        let (setup, _) = gated(&["a", "b", "c"]);
+        make(&[&setup.root.path().join("home/.codex")]);
+        setup.service.search(false);
+        for _ in 0..ASKED_AT_ONCE {
+            setup.next_ask().1.send(Ok(window(10.0))).unwrap();
+        }
+        let (_, slow) = setup.next_ask();
+        let during = setup.service.snapshot();
+        assert_eq!(during.search.state, SearchState::Running);
+        assert_eq!(during.accounts.len(), ASKED_AT_ONCE);
+        assert!(during.accounts.iter().all(|a| !a.asks_alerts));
+
+        slow.send(Ok(window(10.0))).unwrap();
+        let after = setup.search_ends();
+        assert_eq!(after.accounts.len(), ASKED_AT_ONCE + 1);
+        assert!(after.accounts.iter().all(|a| a.asks_alerts));
+    }
+
+    #[test]
+    fn a_folder_added_again_while_its_old_account_is_read_takes_that_answer() {
+        let setup = setup();
+        let old = setup.account("work");
+        let (_, send) = setup.next_ask();
+        setup.service.remove(&old, false).unwrap();
+
+        let new = setup.account("work");
+        setup.no_ask();
+        send.send(Err(UsageProblem::CostReported)).unwrap();
+        setup.wait_until_read(&new);
+        assert_eq!(
+            setup.dto(&new).usage.problem,
+            Some(UsageProblem::CostReported)
+        );
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn two_accounts_of_one_tool_keep_their_own_usage_events_and_state() {
+        let setup = setup();
+        let work = setup.account("work");
+        let work_folder = setup.answer(&work, Ok(window(10.0)));
+        let play = setup.account("play");
+        let play_folder = setup.answer(&play, Ok(window(90.0)));
+        assert_eq!(work_folder, Some(setup.root.path().join("work")));
+        assert_eq!(play_folder, Some(setup.root.path().join("play")));
+        assert_eq!(setup.dto(&work).usage.windows, window(10.0));
+        assert_eq!(setup.dto(&play).usage.windows, window(90.0));
+
+        setup.hear(&work, "s", AgentEvent::NeedsYou);
+        setup.hear(&play, "s", AgentEvent::Started);
+        let sessions = setup.service.snapshot().sessions;
+        let state = |id: &str| sessions.iter().find(|s| s.account_id == id).unwrap().state;
+        assert_eq!(state(&work), SessionState::NeedsYou);
+        assert_eq!(state(&play), SessionState::Working);
+        assert!(setup.dto(&work).last_event_at.is_some());
+    }
+
+    #[test]
+    fn events_for_no_account_another_tool_or_alerts_off_are_dropped() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.hear("0000000000000000", "s", AgentEvent::Started);
+        setup.service.report(&Report {
+            token: String::new(),
+            provider: Provider::Codex,
+            account: work.clone(),
+            session: "s".into(),
+            agent: None,
+            event: AgentEvent::Started,
+            at: setup.now().up,
+        });
+        setup.hear(&work, "s", AgentEvent::Started);
+        assert_eq!(setup.service.snapshot().sessions.len(), 1);
+        setup
+            .service
+            .update(&AccountChange {
+                id: work.clone(),
+                name: "work".into(),
+                usage_enabled: true,
+                alerts_enabled: false,
+            })
+            .unwrap();
+        assert!(setup.service.snapshot().sessions.is_empty());
+        setup.hear(&work, "s", AgentEvent::Started);
+        assert!(setup.service.snapshot().sessions.is_empty());
+    }
+
+    #[test]
+    fn reads_on_time_after_a_finish_and_never_two_at_once() {
+        let setup = setup();
+        let work = setup.account("work");
+        // The first read, started by adding, is still running.
+        let (_, first) = setup.asked.recv_timeout(WAIT).expect("a read");
+        setup.pass(POLL_EVERY * 2);
+        setup.service.tick();
+        setup.service.refresh(&work).unwrap();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+        first.send(Ok(window(1.0))).unwrap();
+        setup.wait_until_read(&work);
+
+        setup.service.tick();
+        setup.answer(&work, Ok(window(2.0)));
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 2, "long due");
+
+        setup.pass(POLL_EVERY - 1);
+        setup.service.tick();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 2, "not due yet");
+        setup.pass(1);
+        setup.service.tick();
+        setup.answer(&work, Ok(window(2.0)));
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 3);
+
+        // A finish brings the next one forward, but not to within the gap.
+        setup.hear(&work, "s", AgentEvent::Started);
+        setup.hear(&work, "s", AgentEvent::Finished);
+        setup.pass(AFTER_FINISH_GAP - 1);
+        setup.service.tick();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 3);
+        setup.pass(1);
+        setup.service.tick();
+        setup.answer(&work, Ok(window(3.0)));
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn a_read_that_printed_nothing_is_tried_again_with_growing_gaps() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Err(UsageProblem::NoAnswer));
+        let gaps = [1, 2, 4, 8].map(|times| times * POLL_EVERY);
+        for gap in gaps.into_iter().chain([LONGEST_GAP, LONGEST_GAP]) {
+            // A finished agent does not bring it forward.
+            setup.hear(&work, "s", AgentEvent::Started);
+            setup.hear(&work, "s", AgentEvent::Finished);
+            setup.pass(gap - 1);
+            setup.service.tick();
+            assert!(!setup.dto(&work).usage.reading, "{gap}: too soon");
+            setup.pass(1);
+            setup.service.tick();
+            setup.answer(&work, Err(UsageProblem::NoAnswer));
+        }
+        // Any answer goes back to the usual pace.
+        for answer in [Err(UsageProblem::Timeout), Ok(window(1.0))] {
+            setup.service.refresh(&work).unwrap();
+            setup.answer(&work, answer);
+            setup.pass(POLL_EVERY);
+            setup.service.tick();
+            setup.answer(&work, Err(UsageProblem::NoAnswer));
+        }
+    }
+
+    #[test]
+    fn turning_reading_off_and_on_during_a_read_starts_no_second_one() {
+        let setup = setup();
+        let work = setup.account("work");
+        let (_, first) = setup.asked.recv_timeout(WAIT).expect("a read");
+        for usage_enabled in [false, true] {
+            setup
+                .service
+                .update(&AccountChange {
+                    id: work.clone(),
+                    name: "work".into(),
+                    usage_enabled,
+                    alerts_enabled: false,
+                })
+                .unwrap();
+        }
+        assert!(
+            setup
+                .asked
+                .recv_timeout(Duration::from_millis(300))
+                .is_err(),
+            "two reads of one account at once"
+        );
+        first.send(Ok(window(4.0))).unwrap();
+        setup.wait_until_read(&work);
+        assert_eq!(setup.dto(&work).usage.windows, window(4.0));
+    }
+
+    #[test]
+    fn a_stream_of_events_that_changes_nothing_still_moves_last_event_on() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.hear(&work, "s", AgentEvent::Started);
+        for _ in 0..30 {
+            setup.pass(10_000);
+            setup.hear(&work, "s", AgentEvent::Resumed);
+        }
+        let last = setup.now().wall;
+        let told = lock(&setup.told).last().unwrap().accounts[0]
+            .last_event_at
+            .unwrap();
+        assert!(last - told < HEARD_EVERY, "{} ms behind", last - told);
+        // Not once per event either.
+        assert!(lock(&setup.told).len() < 15);
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_last_numbers_unless_the_sign_in_is_gone() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Ok(window(25.0)));
+        let read_at = setup.dto(&work).usage.read_at;
+        for problem in [
+            UsageProblem::Timeout,
+            UsageProblem::BadFormat,
+            UsageProblem::NotInstalled,
+            UsageProblem::Failed,
+        ] {
+            setup.pass(1_000);
+            setup.service.refresh(&work).unwrap();
+            setup.answer(&work, Err(problem));
+            let usage = setup.dto(&work).usage;
+            assert_eq!(usage.problem, Some(problem));
+            assert_eq!(usage.windows, window(25.0));
+            assert_eq!(usage.read_at, read_at, "with its own time");
+        }
+        setup.service.refresh(&work).unwrap();
+        setup.answer(&work, Err(UsageProblem::SignedOut));
+        let usage = setup.dto(&work).usage;
+        assert_eq!(usage.problem, Some(UsageProblem::SignedOut));
+        assert!(usage.windows.is_empty() && usage.read_at.is_none());
+    }
+
+    #[test]
+    fn a_billed_read_stops_reading_across_restarts_until_the_person_turns_it_on_again() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Err(UsageProblem::CostReported));
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
+        setup.service.refresh(&work).unwrap();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 1);
+
+        let setup = service(setup.root);
+        setup.pass(POLL_EVERY * 9);
+        setup.service.tick();
+        assert_eq!(setup.reads.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            setup.dto(&work).usage.problem,
+            Some(UsageProblem::CostReported)
+        );
+        for usage_enabled in [false, true] {
+            setup
+                .service
+                .update(&AccountChange {
+                    id: work.clone(),
+                    name: "work".into(),
+                    usage_enabled,
+                    alerts_enabled: false,
+                })
+                .unwrap();
+        }
+        setup.answer(&work, Ok(window(5.0)));
+        assert_eq!(setup.dto(&work).usage.problem, None);
+    }
+
+    #[test]
+    fn hooks_are_previewed_added_and_removed_with_the_account() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup
+            .service
+            .update(&AccountChange {
+                id: work.clone(),
+                name: "work".into(),
+                usage_enabled: false,
+                alerts_enabled: false,
+            })
+            .unwrap();
+        let file = setup.root.path().join("work").join("settings.json");
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        assert!(!file.exists());
+        let added = setup
+            .service
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        assert_eq!(added.accounts[0].hooks, HookState::Installed);
+        assert!(added.accounts[0].alerts_enabled);
+
+        let off = setup.service.remove_hooks(&work).unwrap();
+        assert_eq!(off.accounts[0].hooks, HookState::NotInstalled);
+        assert!(!off.accounts[0].alerts_enabled);
+
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        setup
+            .service
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        assert!(setup
+            .service
+            .remove(&work, false)
+            .unwrap()
+            .accounts
+            .is_empty());
+        assert!(!std::fs::read_to_string(&file)
+            .unwrap()
+            .contains(hooks::SUBCOMMAND));
+    }
+
+    impl Setup {
+        /// Adds a Codex account with its own folder, with alerts off.
+        fn codex(&self, name: &str, usage: bool) -> String {
+            let added = self
+                .service
+                .add(&NewAccount {
+                    provider: Provider::Codex,
+                    name: name.to_string(),
+                    folder: Some(text(&self.root.path().join(name))),
+                })
+                .unwrap();
+            let id = added.accounts.last().unwrap().id.clone();
+            self.service
+                .update(&AccountChange {
+                    id: id.clone(),
+                    name: name.to_string(),
+                    usage_enabled: usage,
+                    alerts_enabled: false,
+                })
+                .unwrap();
+            id
+        }
+
+        fn turn_on(&self, id: &str) -> Snapshot {
+            let preview = self.service.preview_hooks(id).unwrap();
+            self.service
+                .install_hooks(id, &preview.fingerprint)
+                .unwrap()
+        }
+
+        fn trust_of(&self, id: &str) -> Option<HookTrust> {
+            let snapshot = self.service.snapshot();
+            let account = snapshot.accounts.iter().find(|a| a.id == id).unwrap();
+            account.hook_trust
+        }
+    }
+
+    #[test]
+    fn codex_keeps_alerts_and_the_account_when_removal_would_move_another_hook() {
+        let setup = setup();
+        let id = setup.codex("work", false);
+        setup.turn_on(&id);
+        let file = setup.root.path().join("work").join("hooks.json");
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        document["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"type": "command", "command": "echo theirs"}));
+        let before = document.to_string();
+        std::fs::write(&file, &before).unwrap();
+        let refused = setup.service.remove_hooks(&id).unwrap_err();
+        assert!(refused.starts_with("settingsSharedPosition:"));
+        for keep_lines in [false, true] {
+            assert_eq!(setup.service.remove(&id, keep_lines).unwrap_err(), refused);
+        }
+        assert!(setup.dto(&id).alerts_enabled);
+        assert_eq!(setup.trust_of(&id), Some(HookTrust::Trusted));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn turning_codex_alerts_on_trusts_the_lines_and_says_how_each_account_stands() {
+        let setup = setup();
+        let claude = setup.account("home");
+        let (work, play) = (setup.codex("work", false), setup.codex("play", false));
+        lock(&setup.refused).push(setup.root.path().join("play"));
+        setup.turn_on(&claude);
+        assert!(lock(&setup.trusted).is_empty());
+        setup.turn_on(&work);
+        let after = setup.turn_on(&play);
+
+        let of = |id: &str| {
+            let account = after.accounts.iter().find(|a| a.id == id).unwrap();
+            (account.hooks, account.alerts_enabled, account.hook_trust)
+        };
+        let installed = |trust| (HookState::Installed, true, trust);
+        assert_eq!(of(&claude), installed(None));
+        assert_eq!(of(&work), installed(Some(HookTrust::Trusted)));
+        assert_eq!(of(&play), installed(Some(HookTrust::Needed)));
+
+        // It was given each account's own folder and the very lines in its file.
+        let asked = lock(&setup.trusted).clone();
+        assert_eq!(asked.len(), 2);
+        for ((folder, lines), name) in asked.iter().zip(["work", "play"]) {
+            let folder = folder.clone().unwrap();
+            assert_eq!(folder, setup.root.path().join(name));
+            let file: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(folder.join("hooks.json")).unwrap()).unwrap();
+            assert_eq!(lines.len(), 7);
+            for (event, command) in lines {
+                assert_eq!(file["hooks"][*event][0]["hooks"][0]["command"], **command);
+            }
+        }
+
+        setup.service.remove_hooks(&work).unwrap();
+        assert_eq!(setup.trust_of(&work), None);
+    }
+
+    #[test]
+    fn a_codex_usage_read_keeps_the_alerts_answer_current() {
+        let setup = setup();
+        let work = setup.codex("work", true);
+        setup.answer(&work, Ok(window(1.0)));
+        lock(&setup.refused).push(setup.root.path().join("work"));
+        setup.turn_on(&work);
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Needed));
+        // Trusted in Codex since, and the next read sees it.
+        *lock(&setup.read_sees) = Some(TrustRead::Known(HookTrust::Trusted));
+        setup.service.refresh(&work).unwrap();
+        setup.answer(&work, Ok(window(2.0)));
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
+        // A read that could not tell leaves it.
+        *lock(&setup.read_sees) = None;
+        setup.service.refresh(&work).unwrap();
+        setup.answer(&work, Ok(window(3.0)));
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
+        *lock(&setup.read_sees) = Some(TrustRead::TimedOut);
+        setup.service.refresh(&work).unwrap();
+        setup.answer(&work, Ok(window(4.0)));
+        assert_eq!(setup.trust_of(&work), None);
+    }
+
+    #[test]
+    fn a_read_from_before_the_lines_were_trusted_again_changes_nothing() {
+        let setup = setup();
+        let work = setup.codex("work", true);
+        setup.answer(&work, Ok(window(1.0)));
+        setup.turn_on(&work);
+        *lock(&setup.read_sees) = Some(TrustRead::Known(HookTrust::Needed));
+        setup.service.refresh(&work).unwrap();
+        let (_, send) = setup.asked.recv_timeout(WAIT).expect("a read");
+        setup.turn_on(&work);
+        send.send(Ok(window(2.0))).unwrap();
+        setup.wait_until_read(&work);
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
+    }
+
+    const MINUTE: u64 = 60_000;
+    const HOUR: u64 = 60 * MINUTE;
+    /// The computer's time is put back, or forward, by this much.
+    const STEPS: [i64; 2] = [-8 * 3_600_000, 8 * 3_600_000];
+
+    #[test]
+    fn reads_go_on_when_the_time_is_set() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.answer(&work, Ok(window(1.0)));
+
+            setup.set_time(step);
+            setup.pass(POLL_EVERY - 1);
+            setup.service.tick();
+            assert!(!setup.dto(&work).usage.reading, "{step}: too soon");
+            setup.pass(1);
+            setup.service.tick();
+            assert!(setup.dto(&work).usage.reading, "{step}: on the timer");
+            setup.answer(&work, Ok(window(2.0)));
+
+            setup.set_time(step);
+            setup.hear(&work, "s", AgentEvent::Finished);
+            setup.pass(AFTER_FINISH_GAP);
+            setup.service.tick();
+            assert!(setup.dto(&work).usage.reading, "{step}: after a finish");
+            setup.answer(&work, Ok(window(3.0)));
+        }
+    }
+
+    #[test]
+    fn numbers_grow_old_when_the_time_is_set_and_not_because_of_it() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.answer(&work, Ok(window(1.0)));
+            setup.set_time(step);
+            setup.service.tick();
+            assert!(!setup.dto(&work).usage.stale, "{step}: just read");
+            setup.pass(STALE_AFTER + 1);
+            let usage = setup.dto(&work).usage;
+            assert!(usage.stale, "{step}: past the limit");
+            assert_eq!(usage.read_at, Some(setup.now().wall - STALE_AFTER - 1));
+        }
+    }
+
+    #[test]
+    fn an_open_session_still_hears_new_events_when_the_time_is_set() {
+        for step in STEPS {
+            for (event, state) in [
+                (AgentEvent::NeedsYou, SessionState::NeedsYou),
+                (AgentEvent::Finished, SessionState::Finished),
+                (AgentEvent::Failed, SessionState::Failed),
+            ] {
+                let setup = setup();
+                let work = setup.account("work");
+                setup.hear(&work, "s", AgentEvent::Started);
+                setup.set_time(step);
+                setup.pass(1_000);
+                setup.hear(&work, "s", event);
+                assert_eq!(setup.state(), state, "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn late_events_never_undo_newer_ones_when_the_time_is_set() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.hear(&work, "s", AgentEvent::Finished);
+            setup.set_time(step);
+            setup.pass(100);
+            setup.hear_late(&work, "s", AgentEvent::Started, 150);
+            assert_eq!(setup.state(), SessionState::Finished, "{step}");
+
+            // Nor does one of a session that has closed, until it is forgotten.
+            setup.hear(&work, "s", AgentEvent::Ended);
+            setup.set_time(step);
+            setup.pass(1_000);
+            setup.hear_late(&work, "s", AgentEvent::Resumed, 1_100);
+            assert!(setup.service.snapshot().sessions.is_empty(), "{step}");
+            setup.pass(MINUTE);
+            setup.hear(&work, "s", AgentEvent::Started);
+            assert_eq!(setup.state(), SessionState::Working, "{step}");
+        }
+    }
+
+    #[test]
+    fn sessions_expire_on_time_when_the_time_is_set() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.hear(&work, "waiting", AgentEvent::NeedsYou);
+            setup.hear(&work, "done", AgentEvent::Finished);
+            setup.set_time(step);
+            setup.run(4 * MINUTE);
+            assert_eq!(setup.service.snapshot().sessions.len(), 2, "{step}");
+            setup.run(2 * MINUTE);
+            assert_eq!(setup.state(), SessionState::NeedsYou, "{step}");
+        }
+    }
+
+    #[test]
+    fn shown_times_follow_the_computers_time() {
+        for step in STEPS {
+            let setup = setup();
+            let work = setup.account("work");
+            setup.answer(&work, Ok(window(1.0)));
+            setup.hear(&work, "s", AgentEvent::Started);
+            setup.run(MINUTE);
+            let told = lock(&setup.told).len();
+            setup.set_time(step);
+            setup.service.tick();
+            setup.service.tick();
+            assert_eq!(lock(&setup.told).len(), told + 1, "{step}: told once");
+
+            let snapshot = lock(&setup.told).last().unwrap().clone();
+            let ago = Some(setup.now().wall - MINUTE);
+            assert_eq!(snapshot.accounts[0].usage.read_at, ago, "{step}");
+            assert_eq!(snapshot.accounts[0].last_event_at, ago, "{step}");
+            assert_eq!(Some(snapshot.sessions[0].since), ago, "{step}");
+            assert_eq!(snapshot.sessions[0].started_at, ago, "{step}");
+        }
+    }
+
+    #[test]
+    fn a_long_sleep_keeps_alerts_and_shows_no_old_number_as_current() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Ok(window(1.0)));
+        setup.hear(&work, "waiting", AgentEvent::NeedsYou);
+        setup.hear(&work, "done", AgentEvent::Failed);
+        setup.run(MINUTE);
+
+        setup.pass(60 * HOUR);
+        assert!(setup.dto(&work).usage.stale, "before the timer runs again");
+        setup.service.tick();
+        let awake = lock(&setup.told).last().unwrap().clone();
+        assert!(awake.accounts[0].usage.stale && awake.accounts[0].usage.reading);
+        assert_eq!(awake.sessions.len(), 2, "both alerts are still there");
+        // The waiting time does count the sleep.
+        let since = setup.now().wall - 60 * HOUR - MINUTE;
+        assert_eq!(awake.sessions[0].since, since);
+        setup.answer(&work, Ok(window(2.0)));
+        assert!(!setup.dto(&work).usage.stale);
+
+        // What was left of each limit before the sleep still applies after it.
+        setup.run(5 * MINUTE);
+        assert_eq!(setup.state(), SessionState::NeedsYou);
+        setup.run(12 * HOUR);
+        assert!(setup.service.snapshot().sessions.is_empty());
+    }
+
+    #[test]
+    fn an_event_that_arrives_before_the_timer_after_a_sleep_does_not_stretch_a_limit() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.hear(&work, "s", AgentEvent::Started);
+        setup.pass(8 * HOUR);
+        setup.hear(&work, "s", AgentEvent::Finished);
+        assert_eq!(setup.state(), SessionState::Finished);
+        setup.run(5 * MINUTE);
+        assert!(setup.service.snapshot().sessions.is_empty());
+    }
+
+    #[test]
+    fn a_read_that_spans_a_sleep_gives_old_numbers_and_is_done_again() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Ok(window(1.0)));
+        setup.run(POLL_EVERY);
+        let (_, spanning) = setup.asked.recv_timeout(WAIT).expect("a read");
+        setup.pass(8 * HOUR);
+        setup.service.tick();
+        let awake = lock(&setup.told).last().unwrap().clone();
+        assert!(awake.accounts[0].usage.stale, "told at once");
+        spanning.send(Ok(window(1.0))).unwrap();
+        setup.wait_until_read(&work);
+        assert!(setup.dto(&work).usage.stale);
+        setup.service.tick();
+        setup.answer(&work, Ok(window(2.0)));
+        assert!(!setup.dto(&work).usage.stale);
+    }
+
+    #[test]
+    fn a_billed_read_stops_reading_even_when_that_cannot_be_saved() {
+        let setup = setup();
+        let work = setup.account("work");
+        // A folder in the place of the file Kivori writes first: every save fails.
+        let blocked = setup.root.path().join("data").join("ai-accounts.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        setup.answer(&work, Err(UsageProblem::CostReported));
+        setup.pass(POLL_EVERY * 3);
+        setup.service.tick();
+        setup.service.refresh(&work).unwrap();
+        let usage = setup.dto(&work).usage;
+        assert!(!usage.reading, "read again");
+        assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+    }
+
+    #[test]
+    fn a_pause_that_could_not_be_saved_is_saved_as_soon_as_it_can() {
+        for retry in [AiService::tick as fn(&AiService), AiService::shutdown] {
+            let setup = setup();
+            let work = setup.account("work");
+            // A folder in the place of the file Kivori writes first: every save fails.
+            let blocked = setup.root.path().join("data").join("ai-accounts.json.tmp");
+            std::fs::create_dir(&blocked).unwrap();
+            setup.answer(&work, Err(UsageProblem::CostReported));
+            retry(&setup.service);
+            std::fs::remove_dir(&blocked).unwrap();
+            retry(&setup.service);
+
+            let setup = service(setup.root);
+            assert_eq!(
+                setup.dto(&work).usage.problem,
+                Some(UsageProblem::CostReported)
+            );
+        }
+    }
+
+    /// Waits until the page was last told something that passes.
+    fn told_until(setup: &Setup, what: &str, passes: impl Fn(&AccountDto) -> bool) {
+        let end = Instant::now() + WAIT;
+        while lock(&setup.told)
+            .last()
+            .is_none_or(|told| !passes(&told.accounts[0]))
+        {
+            assert!(Instant::now() < end, "never {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_tool_is_asked_for_its_version_once_at_a_time() {
+        let setup = setup();
+        let asked = |times: usize| {
+            let end = Instant::now() + WAIT;
+            while setup.version_asks.load(Ordering::SeqCst) < times {
+                assert!(Instant::now() < end, "never asked {times} times");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        *lock(&setup.version) = Some((2, 1, 357));
+        let held = lock(&setup.version_gate);
+        let work = setup.account("work");
+        asked(1);
+        // Neither another account nor the hourly look starts a second check beside the first.
+        setup.account("play");
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(setup.version_asks.load(Ordering::SeqCst), 1);
+        drop(held);
+        let end = Instant::now() + WAIT;
+        while !setup
+            .service
+            .preview_hooks(&work)
+            .unwrap()
+            .lines
+            .contains("Interrupt")
+        {
+            assert!(Instant::now() < end, "the version never arrived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Once it has answered, the tool is asked again.
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        asked(2);
+    }
+
+    #[test]
+    fn a_failed_version_check_leaves_the_version_unknown() {
+        let setup = setup();
+        *lock(&setup.version) = Some((2, 1, 50));
+        let work = setup.account("work");
+        told_until(&setup, "an old version", |account| {
+            account.alerts_need_version.as_deref() == Some("2.1.78")
+        });
+        let lines = || setup.service.preview_hooks(&work).unwrap().lines;
+        assert!(!lines().contains("StopFailure"));
+
+        *lock(&setup.version) = None;
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        told_until(&setup, "an unknown version", |account| {
+            account.alerts_need_version.is_none()
+        });
+        assert!(lines().contains("StopFailure") && !lines().contains("Interrupt"));
+
+        *lock(&setup.version) = Some((2, 1, 357));
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        let end = Instant::now() + WAIT;
+        while !lines().contains("Interrupt") {
+            assert!(Instant::now() < end, "the version never came back");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(setup.dto(&work).alerts_need_version, None);
+
+        // The oldest version itself is not too old.
+        *lock(&setup.version) = Some((2, 1, 78));
+        setup.pass(VERSIONS_EVERY);
+        setup.service.tick();
+        while lines().contains("Interrupt") {
+            assert!(Instant::now() < end + WAIT, "2.1.78 never arrived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(setup.dto(&work).alerts_need_version, None);
+        assert!(lines().contains("StopFailure"));
+    }
+
+    #[test]
+    fn an_upgrade_or_downgrade_of_the_tool_offers_new_lines() {
+        let setup = setup();
+        *lock(&setup.version) = Some((2, 1, 334));
+        let work = setup.account("work");
+        // What the page was told: the service knows a new version a moment before the page does.
+        let until = |wanted: HookState| {
+            let end = Instant::now() + WAIT;
+            while lock(&setup.told)
+                .last()
+                .is_none_or(|told| told.accounts[0].hooks != wanted)
+            {
+                assert!(Instant::now() < end, "never {wanted:?}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // A pass skips a tool whose version is still being asked for, so that has to be over first.
+        let next_check = |version| {
+            let end = Instant::now() + WAIT;
+            while !lock(&setup.service.shared.state)
+                .versions_checking
+                .is_empty()
+            {
+                assert!(Instant::now() < end, "the version check did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            *lock(&setup.version) = Some(version);
+            setup.pass(VERSIONS_EVERY);
+            setup.service.tick();
+        };
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        assert!(!preview.lines.contains("Interrupt"));
+        setup
+            .service
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        until(HookState::Installed);
+
+        next_check((2, 1, 357));
+        until(HookState::Outdated);
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        assert!(preview.lines.contains("Interrupt"));
+        setup
+            .service
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        until(HookState::Installed);
+
+        // An older tool again: the line it would warn about is offered for removal.
+        next_check((2, 1, 334));
+        until(HookState::Outdated);
+        let preview = setup.service.preview_hooks(&work).unwrap();
+        setup
+            .service
+            .install_hooks(&work, &preview.fingerprint)
+            .unwrap();
+        until(HookState::Installed);
+        let file = setup.root.path().join("work").join("settings.json");
+        assert!(!std::fs::read_to_string(file).unwrap().contains("Interrupt"));
+    }
+
+    #[test]
+    fn an_account_with_an_unreadable_settings_file_can_go_when_the_person_agrees() {
+        let setup = setup();
+        let work = setup.account("work");
+        let file = setup.root.path().join("work").join("settings.json");
+        std::fs::write(&file, "{ broken").unwrap();
+        assert_eq!(
+            setup.service.remove(&work, false).unwrap_err(),
+            "settingsUnreadable"
+        );
+        assert!(setup
+            .service
+            .remove(&work, true)
+            .unwrap()
+            .accounts
+            .is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
+    }
+
+    #[test]
+    fn an_older_snapshot_never_arrives_after_a_newer_one() {
+        let setup = setup();
+        let work = setup.account("work");
+        setup.answer(&work, Ok(window(10.0)));
+        let rename = |name: &str| {
+            let change = AccountChange {
+                id: work.clone(),
+                name: name.to_string(),
+                usage_enabled: true,
+                alerts_enabled: true,
+            };
+            setup.service.update(&change).unwrap();
+        };
+        let (begun, wait) = mpsc::channel();
+        *lock(&setup.slow) = Some((Duration::from_millis(500), begun));
+        std::thread::scope(|scope| {
+            scope.spawn(|| rename("first"));
+            wait.recv_timeout(WAIT).unwrap();
+            rename("second");
+        });
+        let told = lock(&setup.told).last().unwrap().accounts[0].name.clone();
+        assert_eq!(told, "second");
+    }
+
+    type Asked = Arc<Mutex<Vec<(Provider, Option<PathBuf>)>>>;
+
+    /// A computer to search, whose tools answer by folder. Only `answer` stands in for them.
+    struct Computer {
+        service: AiService,
+        asked: Asked,
+        time: Arc<Mutex<Now>>,
+    }
+
+    fn computer(
+        root: &Path,
+        around: Around,
+        answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
+    ) -> Computer {
+        computer_told(root, around, answer, Some(true))
+    }
+
+    /// `signed_in`: what every tool says when asked whether a folder is signed in.
+    fn computer_told(
+        root: &Path,
+        around: Around,
+        answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
+        signed_in: Option<bool>,
+    ) -> Computer {
+        let places = Places {
+            around,
+            ..places(root)
+        };
+        computer_at(places, answer, move |_, _| signed_in)
+    }
+
+    fn computer_at(
+        places: Places,
+        answer: impl Fn(Provider, Option<&Path>) -> Answer + Send + Sync + 'static,
+        sign_in: impl Fn(Provider, Option<&Path>) -> Option<bool> + Send + Sync + 'static,
+    ) -> Computer {
+        let asked = Asked::default();
+        let noted = Arc::clone(&asked);
+        let time = Arc::new(Mutex::new(Now {
+            up: 90_000,
+            wall: 1_800_000_000_000,
+        }));
+        let clock = Arc::clone(&time);
+        let service = AiService::new(
+            places,
+            Box::new(move |provider, folder: Option<&Path>, _: Option<&Alerts>| {
+                lock(&noted).push((provider, folder.map(Path::to_path_buf)));
+                answer(provider, folder)
+            }),
+            Box::new(sign_in),
+            Box::new(|_, _, _| HookTrust::Needed),
+            Box::new(|_| None),
+            Box::new(|_| {}),
+            Box::new(move || *lock(&clock)),
+        );
+        Computer {
+            service,
+            asked,
+            time,
+        }
+    }
+
+    impl Computer {
+        /// Searches and waits until it is over.
+        fn search(&self, again: bool) -> Snapshot {
+            self.service.search(again);
+            let started = Instant::now();
+            loop {
+                let snapshot = self.service.snapshot();
+                if snapshot.search.state != SearchState::Running {
+                    return snapshot;
+                }
+                assert!(started.elapsed() < WAIT, "the search did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        /// What was asked since the last call.
+        fn asked(&self) -> Vec<(Provider, Option<PathBuf>)> {
+            std::mem::take(&mut lock(&self.asked))
+        }
+    }
+
+    fn make(folders: &[&Path]) {
+        for folder in folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+    }
+
+    fn names(snapshot: &Snapshot) -> Vec<&str> {
+        snapshot.accounts.iter().map(|a| a.name.as_str()).collect()
+    }
+
+    fn signed_in() -> Answer {
+        Ok(window(10.0))
+    }
+
+    /// The folder Orca keeps for one Claude sign-in.
+    fn profile(root: &Path, id: &str) -> PathBuf {
+        ["apps", "orca", "claude-profiles", id, "home"]
+            .iter()
+            .fold(root.to_path_buf(), |path, part| path.join(part))
+    }
+
+    fn with_apps(root: &Path) -> Around {
+        Around {
+            app_data: Some(root.join("apps")),
+            ..Around::default()
+        }
+    }
+
+    #[test]
+    fn nothing_is_asked_until_a_search_is_asked_for() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let computer = computer(root.path(), Around::default(), |_, _| signed_in());
+        for _ in 0..3 {
+            computer.service.tick();
+        }
+        let snapshot = computer.service.snapshot();
+        assert_eq!(snapshot.search.state, SearchState::Never);
+        assert!(snapshot.accounts.is_empty() && computer.asked().is_empty());
+    }
+
+    #[test]
+    fn a_search_with_nothing_installed_finds_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[
+            &root.path().join("home/.claude"),
+            &root.path().join("home/.codex"),
+        ]);
+        let computer = computer(root.path(), Around::default(), |_, _| {
+            Err(UsageProblem::NotInstalled)
+        });
+        let snapshot = computer.search(false);
+        assert_eq!(snapshot.search.state, SearchState::Done);
+        assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+    }
+
+    #[test]
+    fn finds_the_signed_in_folders_and_numbers_two_of_one_tool() {
+        let root = tempfile::tempdir().unwrap();
+        let (a, b) = (profile(root.path(), "a"), profile(root.path(), "b"));
+        make(&[&root.path().join("home/.claude"), &a, &b]);
+        let computer = computer(root.path(), with_apps(root.path()), |_, folder| {
+            match folder {
+                None => Err(UsageProblem::SignedOut),
+                Some(folder) if folder.ends_with("a/home") => signed_in(),
+                // Signed in with a key: no plan limits.
+                Some(_) => Err(UsageProblem::NoLimits),
+            }
+        });
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude", "Claude 2"]);
+        let [first, second] = &snapshot.accounts[..] else {
+            panic!("two accounts");
+        };
+        assert_eq!(first.folder, Some(text(&a)));
+        assert_eq!(second.folder, Some(text(&b)));
+        assert!(first.usage_enabled && !first.alerts_enabled && first.asks_alerts);
+        assert_eq!(first.usage.windows, window(10.0));
+        assert_eq!(second.usage.problem, Some(UsageProblem::NoLimits));
+        assert_eq!(computer.asked().len(), 3);
+        // What the search read counts as the first read.
+        computer.service.tick();
+        assert!(computer.asked().is_empty());
+    }
+
+    #[test]
+    fn two_paths_to_one_folder_are_one_account() {
+        let root = tempfile::tempdir().unwrap();
+        let normal = root.path().join("home").join(".claude");
+        make(&[&normal]);
+        #[cfg(unix)]
+        let other = {
+            let link = root.path().join("link");
+            std::os::unix::fs::symlink(&normal, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let other = normal.join(".");
+        let around = Around {
+            claude_env: Some(other),
+            ..Around::default()
+        };
+        let computer = computer(root.path(), around, |_, _| signed_in());
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude"]);
+        assert_eq!(snapshot.accounts[0].folder, None);
+        assert_eq!(computer.asked(), [(Provider::Claude, None)]);
+    }
+
+    /// Windows spellings of one folder: found by both, it is one account, and no second one can be
+    /// added by hand.
+    #[cfg(windows)]
+    fn one_account_by_both(spell: impl Fn(&Path, &Path) -> PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let normal = root.path().join("home").join(".claude");
+        make(&[&normal]);
+        let other = spell(root.path(), &normal);
+        let around = Around {
+            claude_env: Some(other.clone()),
+            ..Around::default()
+        };
+        let computer = computer(root.path(), around, |_, _| signed_in());
+        assert_eq!(names(&computer.search(false)), ["Claude"]);
+        assert_eq!(computer.asked(), [(Provider::Claude, None)]);
+        let again = computer.service.add(&NewAccount {
+            provider: Provider::Claude,
+            name: "Again".into(),
+            folder: Some(text(&other)),
+        });
+        assert_eq!(again.unwrap_err(), AccountError::FolderUsed);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_in_another_letter_case_is_one_account() {
+        one_account_by_both(|_, normal| PathBuf::from(text(normal).to_uppercase()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_to_a_folder_is_one_account() {
+        one_account_by_both(|root, normal| {
+            let link = root.join("link");
+            // A junction needs no rights, unlike a symbolic link, and std cannot make one.
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([&link, &normal.to_path_buf()])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+            link
+        });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_a_trailing_separator_is_one_account() {
+        one_account_by_both(|_, normal| PathBuf::from(format!("{}\\", text(normal))));
+    }
+
+    #[test]
+    fn an_unclear_answer_adds_nothing_and_a_billed_one_a_paused_account() {
+        let root = tempfile::tempdir().unwrap();
+        let codex = root.path().join("home/.codex");
+        make(&[&root.path().join("home/.claude"), &codex]);
+        let computer = computer(root.path(), Around::default(), |provider, _| {
+            Err(match provider {
+                Provider::Claude => UsageProblem::CostReported,
+                Provider::Codex => UsageProblem::Timeout,
+            })
+        });
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude"]);
+        assert_eq!(
+            snapshot.accounts[0].usage.problem,
+            Some(UsageProblem::CostReported)
+        );
+        assert_eq!(
+            snapshot.search.unchecked,
+            [text(&default_folder(
+                Provider::Codex,
+                &root.path().join("home")
+            ))]
+        );
+        computer.asked();
+        // Never read again without the person's consent.
+        lock(&computer.time).up += 3_600_000;
+        computer.service.tick();
+        computer.search(true);
+        assert!(computer.asked().iter().all(|(p, _)| *p == Provider::Codex));
+    }
+
+    #[test]
+    fn a_cost_warning_alone_adds_no_account_and_the_folder_is_never_asked_again() {
+        for said in [Some(false), None] {
+            let root = tempfile::tempdir().unwrap();
+            let normal = root.path().join("home/.claude");
+            make(&[&normal]);
+            let listed = [text(&default_folder(
+                Provider::Claude,
+                &root.path().join("home"),
+            ))];
+            let open = || {
+                computer_told(
+                    root.path(),
+                    Around::default(),
+                    |_, _| Err(UsageProblem::CostReported),
+                    said,
+                )
+            };
+            let first = open();
+            let snapshot = first.search(false);
+            assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+            assert_eq!(snapshot.search.costly, listed);
+            assert_eq!(first.asked().len(), 1);
+            first.search(true);
+            assert!(first.asked().is_empty(), "asked again");
+
+            let next = open();
+            assert_eq!(next.search(false).search.costly, listed);
+            next.search(true);
+            assert!(next.asked().is_empty(), "asked again after a restart");
+
+            // Adding it by hand is the person's choice to have it read.
+            let added = next
+                .service
+                .add(&NewAccount {
+                    provider: Provider::Claude,
+                    name: "Mine".into(),
+                    folder: None,
+                })
+                .unwrap();
+            assert_eq!(names(&added), ["Mine"]);
+            assert!(added.search.costly.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_cost_warning_is_remembered_when_the_found_account_cannot_be_saved() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        // A folder in the place of the file Kivori writes first: every save fails.
+        let blocked = root.path().join("data").join("ai-accounts.json.tmp");
+        make(&[&blocked]);
+        let open = || {
+            computer(root.path(), Around::default(), |_, _| {
+                Err(UsageProblem::CostReported)
+            })
+        };
+        let first = open();
+        let snapshot = first.search(false);
+        assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+        assert_eq!(snapshot.search.costly.len(), 1);
+        assert_eq!(first.asked().len(), 1);
+        first.search(true);
+        assert!(first.asked().is_empty(), "asked again");
+
+        std::fs::remove_dir(&blocked).unwrap();
+        first.service.tick();
+        let next = open();
+        next.search(false);
+        next.search(true);
+        assert!(next.asked().is_empty(), "asked again after a restart");
+    }
+
+    #[test]
+    fn no_plan_limits_without_a_confirmed_sign_in_adds_nothing_and_may_be_asked_again() {
+        let root = tempfile::tempdir().unwrap();
+        let a = profile(root.path(), "a");
+        make(&[&root.path().join("home/.claude"), &a]);
+        let computer = computer_told(
+            root.path(),
+            with_apps(root.path()),
+            |_, _| Err(UsageProblem::NoLimits),
+            None,
+        );
+        // A saved account is none of this rule's business.
+        let saved = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Mine"]);
+        assert_eq!(snapshot.accounts[0].id, saved.accounts[0].id);
+        assert_eq!(snapshot.search.unchecked, [text(&a)]);
+        assert!(snapshot.search.costly.is_empty());
+        computer.asked();
+        computer.search(true);
+        assert_eq!(computer.asked(), [(Provider::Claude, Some(a))]);
+    }
+
+    #[test]
+    fn a_folder_where_the_tool_says_there_is_no_sign_in_is_not_shown() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.codex")]);
+        // Codex with a local model: no account, and it says none is needed.
+        let computer = computer_told(
+            root.path(),
+            Around::default(),
+            |_, _| Err(UsageProblem::NoLimits),
+            Some(false),
+        );
+        let snapshot = computer.search(false);
+        assert!(snapshot.accounts.is_empty());
+        assert!(snapshot.search.unchecked.is_empty() && snapshot.search.costly.is_empty());
+        let by_hand = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Codex,
+                name: "Local".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert_eq!(names(&by_hand), ["Local"]);
+    }
+
+    #[test]
+    fn folders_that_could_not_be_checked_are_still_listed_after_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let open = || {
+            computer(root.path(), Around::default(), |_, _| {
+                Err(UsageProblem::Timeout)
+            })
+        };
+        let listed = open().search(false).search.unchecked;
+        assert_eq!(listed.len(), 1);
+
+        let next = open();
+        let snapshot = next.search(false);
+        assert_eq!(snapshot.search.state, SearchState::Done);
+        assert_eq!(snapshot.search.unchecked, listed);
+        assert!(next.asked().is_empty(), "the search repeats by itself");
+        // Added by hand, it is no longer on the list.
+        let added = next
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert!(added.search.unchecked.is_empty());
+    }
+
+    #[test]
+    fn a_removed_account_is_added_again_only_by_hand() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let first = computer(root.path(), Around::default(), |_, _| signed_in());
+        let id = first.search(false).accounts[0].id.clone();
+        first.service.remove(&id, false).unwrap();
+        first.asked();
+        assert!(first.search(true).accounts.is_empty());
+        assert!(
+            first.asked().is_empty(),
+            "a removed folder is not asked about"
+        );
+
+        // After a restart the first search does not run by itself again.
+        let next = computer(root.path(), Around::default(), |_, _| signed_in());
+        assert_eq!(next.search(false).search.state, SearchState::Done);
+        assert!(next.search(true).accounts.is_empty() && next.asked().is_empty());
+        let by_hand = next
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert_eq!(names(&by_hand), ["Mine"]);
+        assert!(!by_hand.accounts[0].asks_alerts);
+    }
+
+    #[test]
+    fn hand_added_accounts_stay_as_they_were() {
+        let root = tempfile::tempdir().unwrap();
+        let a = profile(root.path(), "a");
+        make(&[&root.path().join("home/.claude"), &a]);
+        let computer = computer(root.path(), with_apps(root.path()), |_, _| signed_in());
+        let before = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Claude".into(),
+                folder: None,
+            })
+            .unwrap();
+        let old = &before.accounts[0];
+        computer
+            .service
+            .update(&AccountChange {
+                id: old.id.clone(),
+                name: old.name.clone(),
+                usage_enabled: false,
+                alerts_enabled: false,
+            })
+            .unwrap();
+        let snapshot = computer.search(false);
+        assert_eq!(names(&snapshot), ["Claude", "Claude 2"]);
+        let kept = &snapshot.accounts[0];
+        assert_eq!((&kept.id, &kept.folder), (&old.id, &None));
+        assert!(!kept.usage_enabled && !kept.alerts_enabled && !kept.asks_alerts);
+    }
+
+    #[test]
+    fn the_copied_codex_folder_is_asked_about_only_when_the_default_one_is_not_signed_in() {
+        for (normal_exists, normal_signed_in) in [(true, true), (true, false), (false, false)] {
+            let root = tempfile::tempdir().unwrap();
+            let normal = root.path().join("home/.codex");
+            let copy = root.path().join("apps/orca/codex-runtime-home/home");
+            make(&[&copy]);
+            if normal_exists {
+                make(&[&normal]);
+            }
+            let around = Around {
+                codex_env: Some(copy.clone()),
+                ..with_apps(root.path())
+            };
+            let computer = computer(root.path(), around, move |_, folder| {
+                if folder.is_none() && !normal_signed_in {
+                    Err(UsageProblem::SignedOut)
+                } else {
+                    signed_in()
+                }
+            });
+            let snapshot = computer.search(false);
+            assert_eq!(names(&snapshot), ["Codex"]);
+            let wanted = (!normal_signed_in).then(|| text(&copy));
+            assert_eq!(snapshot.accounts[0].folder, wanted);
+            let asked_copy = |asked: Vec<(Provider, Option<PathBuf>)>| {
+                asked.iter().any(|(_, f)| f.as_ref() == Some(&copy))
+            };
+            assert_eq!(asked_copy(computer.asked()), !normal_signed_in);
+            // Looking again, the normal folder is an account already or still signed out.
+            assert_eq!(names(&computer.search(true)), ["Codex"]);
+            assert!(!asked_copy(computer.asked()));
+        }
+    }
+
+    /// A computer with the default Codex folder and Orca's shared copy of it, named by `CODEX_HOME`.
+    fn with_copy() -> (tempfile::TempDir, PathBuf, Around) {
+        let root = tempfile::tempdir().unwrap();
+        let copy = root.path().join("apps/orca/codex-runtime-home/home");
+        make(&[&root.path().join("home/.codex"), &copy]);
+        let around = Around {
+            codex_env: Some(copy.clone()),
+            ..with_apps(root.path())
+        };
+        (root, copy, around)
+    }
+
+    fn by_hand_codex(service: &AiService) -> String {
+        let added = service
+            .add(&NewAccount {
+                provider: Provider::Codex,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        added.accounts.last().unwrap().id.clone()
+    }
+
+    #[test]
+    fn the_copied_codex_folder_is_left_alone_when_the_default_one_gave_no_clear_answer() {
+        for problem in [
+            UsageProblem::Timeout,
+            UsageProblem::Failed,
+            UsageProblem::NoLimits,
+            UsageProblem::CostReported,
+        ] {
+            let (root, copy, around) = with_copy();
+            let computer = computer_told(
+                root.path(),
+                around,
+                move |_, folder| match folder {
+                    None => Err(problem),
+                    Some(_) => signed_in(),
+                },
+                None,
+            );
+            assert!(computer.search(false).accounts.is_empty(), "{problem:?}");
+            assert!(
+                computer
+                    .asked()
+                    .iter()
+                    .all(|(_, f)| f.as_ref() != Some(&copy)),
+                "{problem:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_signed_out_answer_of_a_saved_account_lets_the_copy_be_asked_about() {
+        for (later, asked) in [(0, true), (STALE_AFTER + 1, false)] {
+            let (root, copy, around) = with_copy();
+            let computer = computer(root.path(), around, |_, folder| match folder {
+                None => Err(UsageProblem::SignedOut),
+                Some(_) => signed_in(),
+            });
+            let id = by_hand_codex(&computer.service);
+            let started = Instant::now();
+            while computer.service.snapshot().accounts[0].usage.reading {
+                assert!(started.elapsed() < WAIT, "the read did not finish");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(computer.asked(), [(Provider::Codex, None)], "{id}");
+            lock(&computer.time).up += later;
+            computer.search(false);
+            let copies = computer.asked();
+            assert_eq!(copies.contains(&(Provider::Codex, Some(copy))), asked);
+        }
+    }
+
+    #[test]
+    fn the_copy_is_left_alone_while_the_default_account_is_being_read() {
+        let (root, _, around) = with_copy();
+        let setup = service_with(root, around);
+        let id = by_hand_codex(&setup.service);
+        setup.answer(&id, Err(UsageProblem::SignedOut));
+        setup.service.refresh(&id).unwrap();
+        let (_, running) = setup.next_ask();
+        setup.service.search(false);
+        setup.search_ends();
+        setup.no_ask();
+        running.send(Ok(window(1.0))).unwrap();
+    }
+
+    #[test]
+    fn the_copy_is_left_alone_when_the_default_folder_cannot_be_looked_at() {
+        let (root, copy, around) = with_copy();
+        // The system refuses this name with an error that is not "not found".
+        let places = Places {
+            home: root.path().join("home\0"),
+            around,
+            ..places(root.path())
+        };
+        let computer = computer_at(places, |_, _| signed_in(), |_, _| Some(true));
+        assert!(computer.search(false).accounts.is_empty());
+        assert!(!computer.asked().contains(&(Provider::Codex, Some(copy))));
+    }
+
+    #[test]
+    fn a_default_folder_that_became_an_account_goes_by_its_own_state() {
+        let (root, _, around) = with_copy();
+        // With the default folder, one more than is asked about at once: the last waits its turn.
+        for id in ["a", "b", "c", "d"] {
+            let accounts = root.path().join("apps/orca/codex-accounts");
+            make(&[&accounts.join(id).join("home")]);
+        }
+        let setup = service_with(root, around);
+        setup.service.search(false);
+        let first: Vec<Ask> = (0..ASKED_AT_ONCE).map(|_| setup.next_ask()).collect();
+        for (_, send) in first {
+            send.send(Err(UsageProblem::SignedOut)).unwrap();
+        }
+        let (_, last) = setup.next_ask();
+        // The search has heard that the default folder is signed out. Then it is signed in and
+        // added by hand.
+        let id = by_hand_codex(&setup.service);
+        setup.answer(&id, Ok(window(1.0)));
+        last.send(Err(UsageProblem::SignedOut)).unwrap();
+        setup.no_ask();
+        assert_eq!(names(&setup.search_ends()), ["Mine"]);
+    }
+
+    #[test]
+    fn a_read_that_panics_answers_the_account_and_frees_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let computer = computer(root.path(), Around::default(), |_, _| {
+            panic!("a broken tool check")
+        });
+        let read_ends = || {
+            let started = Instant::now();
+            loop {
+                let usage = computer.service.snapshot().accounts[0].usage.clone();
+                if !usage.reading {
+                    return usage.problem;
+                }
+                assert!(started.elapsed() < WAIT, "the read did not finish");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let added = computer
+            .service
+            .add(&NewAccount {
+                provider: Provider::Claude,
+                name: "Mine".into(),
+                folder: None,
+            })
+            .unwrap();
+        assert_eq!(read_ends(), Some(UsageProblem::Failed));
+        computer.service.refresh(&added.accounts[0].id).unwrap();
+        assert_eq!(read_ends(), Some(UsageProblem::Failed));
+        assert_eq!(computer.asked().len(), 2);
+    }
+
+    #[test]
+    fn a_sign_in_check_that_panics_keeps_the_possible_charge() {
+        let root = tempfile::tempdir().unwrap();
+        make(&[&root.path().join("home/.claude")]);
+        let computer = computer_at(
+            places(root.path()),
+            |_, _| Err(UsageProblem::CostReported),
+            |_, _| panic!("a broken tool check"),
+        );
+        let snapshot = computer.search(false);
+        assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
+        assert_eq!(snapshot.search.costly.len(), 1);
+        computer.asked();
+        computer.search(true);
+        assert!(computer.asked().is_empty(), "asked again");
+    }
+
+    #[test]
+    fn one_yes_for_two_files_keeps_the_good_one_and_a_new_account_is_asked_about_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let a = profile(root.path(), "a");
+        make(&[&root.path().join("home/.claude"), &a]);
+        let computer = computer(root.path(), with_apps(root.path()), |_, _| signed_in());
+        let found = computer.search(false);
+        let ids: Vec<&str> = found.accounts.iter().map(|a| a.id.as_str()).collect();
+        let seen: Vec<HookPreviewDto> = ids
+            .iter()
+            .map(|id| computer.service.preview_hooks(id).unwrap())
+            .collect();
+        // Another program writes the second file after it was looked at.
+        std::fs::write(a.join("settings.json"), "not json").unwrap();
+        computer
+            .service
+            .install_hooks(ids[0], &seen[0].fingerprint)
+            .unwrap();
+        assert_eq!(
+            computer
+                .service
+                .install_hooks(ids[1], &seen[1].fingerprint)
+                .unwrap_err(),
+            "settingsUnreadable"
+        );
+        assert_eq!(
+            std::fs::read_to_string(a.join("settings.json")).unwrap(),
+            "not json"
+        );
+        let asks = |snapshot: &Snapshot| -> Vec<bool> {
+            snapshot.accounts.iter().map(|a| a.asks_alerts).collect()
+        };
+        let after = computer.service.snapshot();
+        assert_eq!(after.accounts[0].hooks, HookState::Installed);
+        assert_eq!(asks(&after), [false, true]);
+
+        make(&[&profile(root.path(), "b")]);
+        assert_eq!(asks(&computer.search(true)), [false, true, true]);
+    }
+}

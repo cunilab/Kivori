@@ -1,0 +1,27 @@
+/* Buoy's two moving parts: the water and the "needs you" ring. */
+.buoy-wave {
+  animation: buoy-drift 5s linear infinite;
+}
+
+.buoy-pulse {
+  animation: buoy-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes buoy-drift {
+  to {
+    transform: translateX(-120px);
+  }
+}
+
+@keyframes buoy-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buoy-wave,
+  .buoy-pulse {
+    animation: none;
+  }
+}

@@ -1,0 +1,1284 @@
+//! What each agent session is doing, per account and session, from the events its hooks report.
+//!
+//! Hooks run as separate processes, so reports can arrive in any order. Each carries the time
+//! Kivori's own program started in it, and a session is what its reports add up to in that order:
+//! it keeps its newest reports and is worked out from them again when one more arrives. Older ones
+//! are folded into a checkpoint, and nothing from before that is taken any more.
+//!
+//! All times here are on the clock of [`super::clock::up_ms`], which nobody can set.
+
+use super::model::SessionState;
+
+const MINUTE: u64 = 60_000;
+/// A session that says nothing for this long is taken to be gone.
+const WORKING_LIMIT: u64 = 60 * MINUTE;
+/// The person may simply be away, so a waiting agent stays much longer.
+const NEEDS_YOU_LIMIT: u64 = 12 * 60 * MINUTE;
+const ENDED_LIMIT: u64 = 5 * MINUTE;
+/// How long a request is still shown without news after the main agent failed or was interrupted.
+const ABANDONED_LIMIT: u64 = 30 * MINUTE;
+/// How long the reports of a session that shows nothing, closed or not yet seen, are kept.
+const CLOSED_MEMORY: u64 = MINUTE;
+const MAX_PER_ACCOUNT: usize = 32;
+/// Sessions that show nothing remembered per account. They never take the place of a shown one.
+const MAX_HIDDEN: usize = 64;
+/// Reports of one session kept as they are. Far more than can overtake one another.
+const MAX_REPORTS: usize = 32;
+/// Requests of one session that can wait side by side.
+const MAX_WAITS: usize = 64;
+
+/// What a hook reported, in words no tool owns.
+///
+/// Declared in the order in which reports of the same moment apply: what ends a request before what
+/// raises one, so that a tie never hides a request, a prompt before the finish of its turn, and a
+/// close last.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentEvent {
+    /// A subagent ended.
+    AgentEnded,
+    /// A tool ran, so whatever this agent was waiting for has happened.
+    Resumed,
+    /// The model answered again after a failed request.
+    Recovered,
+    /// A form or page of an MCP server was answered or closed.
+    FormAnswered,
+    Failed,
+    Interrupted,
+    /// The turn ended but background agents are still at work.
+    StillWorking,
+    /// The person gave the agent something to do.
+    Started,
+    Finished,
+    NeedsYou,
+    /// A form or page of an MCP server waits for the person.
+    FormShown,
+    /// The tool says again that someone is waiting, without saying who.
+    StillNeedsYou,
+    /// The session closed.
+    Ended,
+}
+
+impl AgentEvent {
+    /// Whether this alone is enough to show a session nothing is known about.
+    fn shows(self) -> bool {
+        !matches!(
+            self,
+            Self::AgentEnded
+                | Self::Recovered
+                | Self::FormAnswered
+                | Self::Interrupted
+                | Self::Ended
+        )
+    }
+}
+
+/// What an agent waits with. Each kind is answered by its own signal only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// A permission request of a known agent. The main agent is `""`.
+    Permission,
+    /// A form or page of an MCP server.
+    Form,
+    /// Only the tool's general reminder, which names no agent.
+    Reminder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Wait {
+    ask: Ask,
+    agent: String,
+    since: u64,
+    /// When it was last heard of.
+    news: u64,
+}
+
+/// One report of one agent of a session.
+#[derive(Debug)]
+struct Report {
+    /// When the hook that saw it started.
+    at: u64,
+    event: AgentEvent,
+    agent: String,
+    /// When Kivori heard it, which the limits count from.
+    heard: u64,
+    /// Whether it can show a session that shows nothing yet.
+    shows: bool,
+}
+
+impl Report {
+    /// Its place among the others, whenever it arrived.
+    fn order(&self) -> (u64, AgentEvent, &str) {
+        (self.at, self.event, &self.agent)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    pub account_id: String,
+    pub state: SessionState,
+    /// When this state began.
+    pub since: u64,
+    /// When the current piece of work began, if Kivori saw it begin.
+    pub started_at: Option<u64>,
+    /// Start time of the newest report taken.
+    event_at: u64,
+    /// When Kivori heard the newest news.
+    heard_at: u64,
+    expires_at: u64,
+    /// What the main agent itself does, whoever else waits: `state` shows it when nothing does.
+    main: SessionState,
+    main_since: u64,
+    /// When Kivori heard that it does that.
+    main_heard: u64,
+    /// The requests that wait for the person. Not empty exactly when `state` is `NeedsYou`.
+    waiting: Vec<Wait>,
+    /// Whether anything reported shows it.
+    open: bool,
+    /// Whether it closed. Only a new prompt opens it again.
+    closed: bool,
+}
+
+impl Session {
+    fn new(account_id: &str, id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            account_id: account_id.to_string(),
+            state: SessionState::Working,
+            since: 0,
+            started_at: None,
+            event_at: 0,
+            heard_at: 0,
+            expires_at: 0,
+            main: SessionState::Working,
+            main_since: 0,
+            main_heard: 0,
+            waiting: Vec::new(),
+            open: false,
+            closed: false,
+        }
+    }
+
+    fn is(&self, account_id: &str, id: &str) -> bool {
+        self.account_id == account_id && self.id == id
+    }
+
+    fn is_shown(&self) -> bool {
+        self.open && !self.closed
+    }
+
+    /// What a screen shows of it.
+    fn seen(&self) -> (SessionState, u64, Option<u64>) {
+        (self.state, self.since, self.started_at)
+    }
+
+    /// Takes one more report, which comes after every one taken before.
+    fn take(&mut self, report: &Report) {
+        use AgentEvent as E;
+
+        if self.closed {
+            // Only the person can open it again, by giving it something to do.
+            if report.event != E::Started {
+                return;
+            }
+            *self = Self::new(&self.account_id, &self.id);
+        }
+        self.event_at = self.event_at.max(report.at);
+        self.heard_at = self.heard_at.max(report.heard);
+        if report.event == E::Ended {
+            self.closed = true;
+            return;
+        }
+        if report.shows && !self.open {
+            self.open = true;
+            self.state = SessionState::Working;
+            self.since = report.at;
+            self.started_at = (report.event == E::Started).then_some(report.at);
+            if self.main == SessionState::Working {
+                self.main_since = report.at;
+                self.main_heard = report.heard;
+            }
+        }
+        self.note(&report.agent, report.event, report.at, report.heard);
+        self.show(report.at, report.heard);
+    }
+
+    fn wait(&mut self, ask: Ask, agent: &str, at: u64, heard: u64) {
+        let room = self.waiting.len() < MAX_WAITS;
+        let known = self
+            .waiting
+            .iter_mut()
+            .find(|wait| wait.ask == ask && wait.agent == agent);
+        match known {
+            // Asked again: still the same wait.
+            Some(wait) => wait.news = wait.news.max(heard),
+            // The ones that wait longest are the ones shown.
+            None if room => self.waiting.push(Wait {
+                ask,
+                agent: agent.to_string(),
+                since: at,
+                news: heard,
+            }),
+            None => {}
+        }
+    }
+
+    /// Ends one agent's wait of this kind. Returns whether there was one.
+    fn answer(&mut self, ask: Ask, agent: &str) -> bool {
+        let before = self.waiting.len();
+        self.waiting
+            .retain(|wait| wait.ask != ask || wait.agent != agent);
+        before != self.waiting.len()
+    }
+
+    /// Takes one agent's news into the waits and into the main agent's own state.
+    fn note(&mut self, agent: &str, event: AgentEvent, at: u64, heard: u64) {
+        use AgentEvent as E;
+        use SessionState as S;
+
+        let main = agent.is_empty();
+        match event {
+            E::NeedsYou => self.wait(Ask::Permission, agent, at, heard),
+            E::StillNeedsYou if !main => self.wait(Ask::Permission, agent, at, heard),
+            // It repeats a request that is already known, or is the only sign of one.
+            E::StillNeedsYou => {
+                if self.waiting.iter().all(|wait| wait.ask == Ask::Form) {
+                    self.wait(Ask::Reminder, "", at, heard);
+                }
+            }
+            E::FormShown => self.wait(Ask::Form, agent, at, heard),
+            E::FormAnswered => {
+                self.answer(Ask::Form, agent);
+            }
+            // A tool ran, which answers its agent's request. A reminder names no agent, so the main
+            // agent's next tool counts for it when that agent asked for nothing else.
+            E::Resumed => {
+                if !self.answer(Ask::Permission, agent) && main {
+                    self.answer(Ask::Reminder, "");
+                }
+            }
+            E::Recovered => {}
+            // The main agent only ends its turn like this when no other agent is left.
+            E::Finished if main => self.waiting.clear(),
+            // The person typed, so no request of the main agent is on screen any more.
+            E::Started if main => {
+                if self.main != S::Working {
+                    self.started_at = Some(at);
+                }
+                for ask in [Ask::Permission, Ask::Form, Ask::Reminder] {
+                    self.answer(ask, "");
+                }
+            }
+            // This agent stopped. What others ask still waits, and so may a form or a reminder
+            // that is not tied to the main agent for certain.
+            _ => {
+                self.answer(Ask::Permission, agent);
+                if !main || event == E::AgentEnded {
+                    self.answer(Ask::Form, agent);
+                }
+            }
+        }
+        // Another agent's news says nothing about the main one.
+        if !main {
+            return;
+        }
+        let next = match event {
+            // A request shows that it is at work again.
+            E::Started | E::StillWorking | E::NeedsYou => S::Working,
+            E::Finished => S::Finished,
+            E::Interrupted => S::Idle,
+            E::Failed => S::Failed,
+            E::Resumed | E::Recovered if self.main == S::Failed => S::Working,
+            // A tool that reports late, after the turn ended, must not restart it.
+            _ => return,
+        };
+        if next != self.main {
+            self.main = next;
+            self.main_since = at;
+            self.main_heard = heard;
+        }
+    }
+
+    /// Shows the longest wait, or else what the main agent does.
+    fn show(&mut self, at: u64, heard: u64) {
+        use SessionState as S;
+
+        let (next, since) = match self.waiting.iter().map(|wait| wait.since).min() {
+            Some(since) => (S::NeedsYou, since),
+            None if self.main == self.state => (self.state, self.since),
+            None if self.main == S::Working => (S::Working, at),
+            None => (self.main, self.main_since),
+        };
+        // Any news keeps a working session; the others count from when they began.
+        if next == S::Working {
+            self.expires_at = self.heard_at + limit(next);
+        } else if next != self.state || since != self.since {
+            self.expires_at = heard + limit(next);
+        }
+        self.state = next;
+        self.since = since;
+    }
+
+    /// After the main agent failed or was interrupted, a request may never be answered, and no hook
+    /// says so. It ends after a time without news. Returns whether one did.
+    fn give_up(&mut self, now: u64) -> bool {
+        if !matches!(self.main, SessionState::Failed | SessionState::Idle) {
+            return false;
+        }
+        let stopped = self.main_heard;
+        let before = self.waiting.len();
+        self.waiting
+            .retain(|wait| now < wait.news.max(stopped) + ABANDONED_LIMIT);
+        let gone = before != self.waiting.len();
+        if gone {
+            self.show(now, now);
+        }
+        gone
+    }
+
+    fn slept(&mut self, time: u64) {
+        self.heard_at += time;
+        self.expires_at += time;
+        self.main_heard += time;
+        for wait in &mut self.waiting {
+            wait.news += time;
+        }
+    }
+}
+
+/// What is known of one session, shown or not.
+#[derive(Debug)]
+struct Track {
+    /// What the reports no longer kept add up to.
+    checkpoint: Session,
+    /// The newest reports, in the order they apply.
+    reports: Vec<Report>,
+    /// Nothing from before this can be placed any more.
+    from: u64,
+    /// When it is forgotten, if it shows nothing.
+    forget_at: u64,
+}
+
+impl Track {
+    fn is(&self, session: &Session) -> bool {
+        self.checkpoint.is(&session.account_id, &session.id)
+    }
+
+    fn add(&mut self, report: Report) {
+        let place = self
+            .reports
+            .partition_point(|other| other.order() <= report.order());
+        self.reports.insert(place, report);
+        if self.reports.len() > MAX_REPORTS {
+            let oldest = self.reports.remove(0);
+            // A closed session takes nothing but a prompt. What else it was told is let go without
+            // moving on, so that the prompt which opens it again can still be placed.
+            if !self.checkpoint.closed || oldest.event == AgentEvent::Started {
+                self.checkpoint.take(&oldest);
+                self.from = oldest.at;
+            }
+        }
+    }
+
+    /// The session the checkpoint and the reports add up to.
+    fn session(&self) -> Session {
+        let mut session = self.checkpoint.clone();
+        for report in &self.reports {
+            session.take(report);
+        }
+        session
+    }
+
+    /// Makes this the checkpoint, so that no later report brings back what it no longer holds.
+    fn seal(&mut self, session: Session) {
+        self.from = session.event_at;
+        self.checkpoint = session;
+        self.reports.clear();
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Sessions {
+    /// The sessions that are shown, each as its track gives it.
+    list: Vec<Session>,
+    tracks: Vec<Track>,
+}
+
+const fn limit(state: SessionState) -> u64 {
+    match state {
+        SessionState::Working => WORKING_LIMIT,
+        SessionState::NeedsYou => NEEDS_YOU_LIMIT,
+        SessionState::Finished | SessionState::Failed | SessionState::Idle => ENDED_LIMIT,
+    }
+}
+
+impl Sessions {
+    #[must_use]
+    pub fn list(&self) -> &[Session] {
+        &self.list
+    }
+
+    /// Applies one event of one agent (`""` for the main one) that happened at `at`. Returns whether
+    /// what a screen shows changed.
+    pub fn apply(
+        &mut self,
+        account_id: &str,
+        session_id: &str,
+        agent: &str,
+        event: AgentEvent,
+        at: u64,
+        now: u64,
+    ) -> bool {
+        // A wrong time must not freeze a session by dating an event in the future.
+        let at = at.min(now);
+        self.forget(now);
+        let index = self.track(account_id, session_id, now);
+        let track = &mut self.tracks[index];
+        if at < track.from {
+            return false;
+        }
+        // Heard after the end of its own subagent although it is older: it shows nothing by itself.
+        let ended = !agent.is_empty()
+            && track.reports.iter().any(|report| {
+                report.event == AgentEvent::AgentEnded && report.agent == agent && report.at > at
+            });
+        track.add(Report {
+            at,
+            event,
+            agent: agent.to_string(),
+            heard: now,
+            shows: event.shows() && !ended,
+        });
+        if event == AgentEvent::Ended {
+            track.forget_at = now + CLOSED_MEMORY;
+        }
+        let session = track.session();
+        self.put(session)
+    }
+
+    /// Where the track of this session is. Makes one if there is none.
+    fn track(&mut self, account_id: &str, session_id: &str, now: u64) -> usize {
+        if let Some(index) = self
+            .tracks
+            .iter()
+            .position(|track| track.checkpoint.is(account_id, session_id))
+        {
+            return index;
+        }
+        let hidden: Vec<usize> = (0..self.tracks.len())
+            .filter(|&index| {
+                let session = &self.tracks[index].checkpoint;
+                session.account_id == account_id
+                    && !self
+                        .list
+                        .iter()
+                        .any(|shown| shown.is(account_id, &session.id))
+            })
+            .collect();
+        if hidden.len() >= MAX_HIDDEN {
+            // The one nearest to being forgotten anyway.
+            let nearest = hidden
+                .into_iter()
+                .min_by_key(|&index| self.tracks[index].forget_at);
+            if let Some(index) = nearest {
+                self.tracks.remove(index);
+            }
+        }
+        self.tracks.push(Track {
+            checkpoint: Session::new(account_id, session_id),
+            reports: Vec::new(),
+            from: 0,
+            forget_at: now + CLOSED_MEMORY,
+        });
+        self.tracks.len() - 1
+    }
+
+    /// Shows the session as its reports now give it, or no longer. Returns whether what a screen
+    /// shows changed.
+    fn put(&mut self, session: Session) -> bool {
+        let known = self
+            .list
+            .iter()
+            .position(|shown| shown.is(&session.account_id, &session.id));
+        match known {
+            Some(index) if session.is_shown() => {
+                let changed = self.list[index].seen() != session.seen();
+                self.list[index] = session;
+                changed
+            }
+            Some(index) => {
+                self.list.remove(index);
+                true
+            }
+            None if session.is_shown() => {
+                self.make_room(&session.account_id);
+                self.list.push(session);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Drops what shows nothing and is old.
+    fn forget(&mut self, now: u64) {
+        let list = &self.list;
+        self.tracks
+            .retain(|track| now < track.forget_at || list.iter().any(|shown| track.is(shown)));
+    }
+
+    /// Drops the oldest session of an account that shows too many.
+    fn make_room(&mut self, account_id: &str) {
+        let count = self
+            .list
+            .iter()
+            .filter(|s| s.account_id == account_id)
+            .count();
+        if count < MAX_PER_ACCOUNT {
+            return;
+        }
+        if let Some(oldest) = self
+            .list
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.account_id == account_id)
+            .min_by_key(|(_, s)| s.event_at)
+            .map(|(index, _)| index)
+        {
+            let gone = self.list.remove(oldest);
+            self.tracks.retain(|track| !track.is(&gone));
+        }
+    }
+
+    /// Removes what has gone stale. Returns whether what a screen shows changed.
+    pub fn expire(&mut self, now: u64) -> bool {
+        let mut changed = false;
+        for session in &mut self.list {
+            let before = session.seen();
+            if session.give_up(now) {
+                changed |= session.seen() != before;
+                if let Some(track) = self.tracks.iter_mut().find(|track| track.is(session)) {
+                    track.seal(session.clone());
+                }
+            }
+        }
+        let before = self.list.len();
+        for gone in self.list.iter().filter(|s| now >= s.expires_at) {
+            self.tracks.retain(|track| !track.is(gone));
+        }
+        self.list.retain(|s| now < s.expires_at);
+        self.forget(now);
+        changed || before != self.list.len()
+    }
+
+    /// The computer slept for this long. Neither an agent nor the person could do anything then, so
+    /// it does not count towards a limit.
+    pub fn slept(&mut self, time: u64) {
+        for session in &mut self.list {
+            session.slept(time);
+        }
+        for track in &mut self.tracks {
+            track.checkpoint.slept(time);
+            for report in &mut track.reports {
+                report.heard += time;
+            }
+            track.forget_at += time;
+        }
+    }
+
+    pub fn remove_account(&mut self, account_id: &str) {
+        self.list.retain(|s| s.account_id != account_id);
+        self.tracks
+            .retain(|track| track.checkpoint.account_id != account_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AgentEvent as E;
+    use super::SessionState as S;
+    use super::*;
+
+    const T: u64 = 1_000_000_000;
+
+    fn run(events: &[(E, u64)]) -> Sessions {
+        let mut sessions = Sessions::default();
+        for &(event, at) in events {
+            sessions.apply("a", "s", "", event, T + at, T + at);
+        }
+        sessions
+    }
+
+    fn state(sessions: &Sessions) -> Option<SessionState> {
+        sessions.list().first().map(|s| s.state)
+    }
+
+    #[test]
+    fn follows_a_turn_from_start_through_approval_to_finish() {
+        let mut sessions = run(&[(E::Started, 0)]);
+        assert_eq!(state(&sessions), Some(S::Working));
+        sessions.apply("a", "s", "", E::NeedsYou, T + 10, T + 10);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        // The later notification does not restart the waiting time.
+        sessions.apply("a", "s", "", E::NeedsYou, T + 6_000, T + 6_000);
+        assert_eq!(sessions.list()[0].since, T + 10);
+        sessions.apply("a", "s", "", E::Resumed, T + 7_000, T + 7_000);
+        assert_eq!(state(&sessions), Some(S::Working));
+        sessions.apply("a", "s", "", E::Finished, T + 9_000, T + 9_000);
+        assert_eq!(state(&sessions), Some(S::Finished));
+        assert_eq!(sessions.list()[0].started_at, Some(T));
+    }
+
+    #[test]
+    fn interrupt_failure_and_recovery() {
+        assert_eq!(
+            state(&run(&[(E::Started, 0), (E::Interrupted, 1)])),
+            Some(S::Idle)
+        );
+        assert_eq!(
+            state(&run(&[(E::Started, 0), (E::Failed, 1)])),
+            Some(S::Failed)
+        );
+        assert_eq!(
+            state(&run(&[(E::Started, 0), (E::Failed, 1), (E::Recovered, 2)])),
+            Some(S::Working)
+        );
+        // A model answer is not an approval.
+        assert_eq!(
+            state(&run(&[(E::NeedsYou, 0), (E::Recovered, 1)])),
+            Some(S::NeedsYou)
+        );
+        assert_eq!(state(&run(&[(E::Interrupted, 0)])), None);
+    }
+
+    #[test]
+    fn late_or_reordered_events_never_undo_newer_ones() {
+        // The start arrives after the finish it preceded.
+        assert_eq!(
+            state(&run(&[(E::Finished, 100), (E::Started, 50)])),
+            Some(S::Finished)
+        );
+        // A tool report delivered after the turn ended.
+        assert_eq!(
+            state(&run(&[
+                (E::Started, 0),
+                (E::Finished, 10),
+                (E::Resumed, 20)
+            ])),
+            Some(S::Finished)
+        );
+        // Anything after the session closed.
+        let closed = run(&[(E::Started, 0), (E::Ended, 10), (E::Resumed, 20)]);
+        assert_eq!(state(&closed), None);
+    }
+
+    #[test]
+    fn closing_a_working_session_clears_it_without_a_finished_alert() {
+        let mut sessions = run(&[(E::Started, 0)]);
+        assert!(sessions.apply("a", "s", "", E::Ended, T + 1, T + 1));
+        assert!(sessions.list().is_empty());
+    }
+
+    #[test]
+    fn accounts_and_sessions_never_share_state() {
+        let mut sessions = Sessions::default();
+        sessions.apply("work", "s", "", E::NeedsYou, T, T);
+        sessions.apply("home", "s", "", E::Started, T, T);
+        sessions.apply("home", "other", "", E::Started, T, T);
+        sessions.apply("home", "s", "", E::Finished, T + 1, T + 1);
+        let states: Vec<_> = sessions
+            .list()
+            .iter()
+            .map(|s| (s.account_id.as_str(), s.id.as_str(), s.state))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("work", "s", S::NeedsYou),
+                ("home", "s", S::Finished),
+                ("home", "other", S::Working)
+            ]
+        );
+        sessions.remove_account("home");
+        assert_eq!(sessions.list().len(), 1);
+    }
+
+    #[test]
+    fn each_state_expires_on_its_own_clock() {
+        for (event, limit) in [
+            (E::Started, WORKING_LIMIT),
+            (E::NeedsYou, NEEDS_YOU_LIMIT),
+            (E::Finished, ENDED_LIMIT),
+            (E::Failed, ENDED_LIMIT),
+        ] {
+            let mut sessions = run(&[(event, 0)]);
+            assert!(!sessions.expire(T + limit - 1), "{event:?}");
+            assert!(sessions.expire(T + limit), "{event:?}");
+        }
+        // Tool reports keep a long turn alive.
+        let mut sessions = run(&[(E::Started, 0), (E::Resumed, WORKING_LIMIT - 1)]);
+        assert!(!sessions.expire(T + WORKING_LIMIT + 1));
+    }
+
+    #[test]
+    fn an_account_cannot_fill_memory() {
+        let mut sessions = Sessions::default();
+        for n in 0..100u64 {
+            sessions.apply("a", &n.to_string(), "", E::Started, T + n, T + n);
+        }
+        assert_eq!(sessions.list().len(), MAX_PER_ACCOUNT);
+        assert_eq!(sessions.list()[0].id, "68");
+    }
+
+    #[test]
+    fn sleep_does_not_count_towards_a_limit() {
+        let mut sessions = run(&[(E::NeedsYou, 0)]);
+        sessions.apply("a", "closed", "", E::Ended, T, T);
+        let sleep = 3 * NEEDS_YOU_LIMIT;
+        sessions.slept(sleep);
+        // A hook the sleep froze reports the closed session late.
+        assert!(!sessions.apply("a", "closed", "", E::Resumed, T, T + sleep + 1));
+        assert!(!sessions.expire(T + sleep + NEEDS_YOU_LIMIT - 1));
+        assert!(sessions.expire(T + sleep + NEEDS_YOU_LIMIT));
+    }
+
+    /// Events of several agents of one session: `(agent, event, at)`, arriving in this order.
+    fn run_agents(events: &[(&str, E, u64)]) -> Sessions {
+        let mut sessions = Sessions::default();
+        for &(agent, event, at) in events {
+            sessions.apply("a", "s", agent, event, T + at, T + 1_000);
+        }
+        sessions
+    }
+
+    #[test]
+    fn an_agent_that_waits_is_shown_whatever_the_others_do() {
+        for other in [
+            ("", E::Resumed),
+            ("two", E::Resumed),
+            ("two", E::AgentEnded),
+            ("", E::StillWorking),
+            ("", E::Started),
+            ("", E::Failed),
+            ("", E::Interrupted),
+        ] {
+            let mut sessions = run_agents(&[
+                ("", E::Started, 0),
+                ("one", E::NeedsYou, 10),
+                (other.0, other.1, 20),
+            ]);
+            assert_eq!(state(&sessions), Some(S::NeedsYou), "{other:?}");
+            assert_eq!(sessions.list()[0].since, T + 10, "{other:?}");
+            sessions.apply("a", "s", "one", E::Resumed, T + 30, T + 1_000);
+            // What the main agent does then: a failure or an interrupt stays one.
+            let main = match other {
+                ("", E::Failed) => S::Failed,
+                ("", E::Interrupted) => S::Idle,
+                _ => S::Working,
+            };
+            assert_eq!(state(&sessions), Some(main), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn the_end_of_the_last_wait_shows_what_the_main_agent_does() {
+        for (ending, shown) in [
+            (E::Failed, S::Failed),
+            (E::Interrupted, S::Idle),
+            (E::Finished, S::Finished),
+        ] {
+            // The finish is older than the request, so it leaves that alone, even when it arrives last.
+            let sessions = run_agents(&[
+                ("", E::Started, 0),
+                ("one", E::NeedsYou, 30),
+                ("", ending, 20),
+            ]);
+            assert_eq!(state(&sessions), Some(S::NeedsYou), "{ending:?}");
+            let mut sessions = sessions;
+            // A tool of the subagent does not restart a turn that ended.
+            assert!(sessions.apply("a", "s", "one", E::Resumed, T + 40, T + 1_000));
+            assert_eq!(state(&sessions), Some(shown), "{ending:?}");
+            assert_eq!(sessions.list()[0].since, T + 20, "{ending:?}");
+        }
+        // A new prompt is new work, whatever the screen showed meanwhile.
+        let sessions = run_agents(&[
+            ("", E::Started, 0),
+            ("one", E::NeedsYou, 30),
+            ("", E::Finished, 20),
+            ("", E::Started, 50),
+        ]);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].started_at, Some(T + 50));
+    }
+
+    #[test]
+    fn a_close_that_arrives_after_the_next_prompt_leaves_the_session() {
+        let mut sessions = run_agents(&[
+            ("", E::Started, 0),
+            ("one", E::NeedsYou, 5),
+            ("", E::Started, 20),
+        ]);
+        // What waited before the close is gone; the session and the new work are not.
+        assert!(sessions.apply("a", "s", "", E::Ended, T + 10, T + 1_000));
+        assert_eq!(state(&sessions), Some(S::Working));
+        for event in [E::NeedsYou, E::Finished, E::Ended] {
+            assert!(
+                !sessions.apply("a", "s", "two", event, T + 8, T + 1_000),
+                "{event:?}"
+            );
+        }
+        assert_eq!(state(&sessions), Some(S::Working));
+        assert!(sessions.apply("a", "s", "", E::Ended, T + 30, T + 1_000));
+        assert!(sessions.list().is_empty());
+    }
+
+    #[test]
+    fn a_reopened_session_takes_nothing_from_before_it_closed() {
+        let mut sessions = run_agents(&[
+            ("", E::Started, 0),
+            ("", E::Ended, 10),
+            ("", E::Started, 20),
+        ]);
+        for (agent, event) in [
+            ("one", E::NeedsYou),
+            ("", E::StillNeedsYou),
+            ("", E::FormShown),
+            ("one", E::Finished),
+            ("", E::Ended),
+        ] {
+            assert!(
+                !sessions.apply("a", "s", agent, event, T + 10, T + 1_000),
+                "{agent} {event:?}"
+            );
+            assert_eq!(state(&sessions), Some(S::Working), "{agent} {event:?}");
+        }
+        // Long after the close was forgotten, too.
+        let late = T + CLOSED_MEMORY * 5;
+        assert!(!sessions.apply("a", "s", "one", E::NeedsYou, T + 9, late));
+    }
+
+    #[test]
+    fn the_end_of_a_subagent_counts_before_its_session_shows_anything() {
+        let mut sessions = Sessions::default();
+        assert!(!sessions.apply("a", "s", "one", E::AgentEnded, T + 30, T + 100));
+        // Older than the end, so it was answered or dropped with the agent.
+        assert!(!sessions.apply("a", "s", "one", E::NeedsYou, T + 20, T + 100));
+        assert!(sessions.list().is_empty());
+        assert!(sessions.apply("a", "s", "", E::Started, T + 10, T + 100));
+        assert!(!sessions.apply("a", "s", "one", E::NeedsYou, T + 25, T + 100));
+        assert_eq!(state(&sessions), Some(S::Working));
+        // Another session and another agent are not concerned.
+        assert!(sessions.apply("a", "other", "one", E::NeedsYou, T + 20, T + 100));
+        assert!(sessions.apply("a", "s", "two", E::NeedsYou, T + 20, T + 100));
+
+        let mut sessions = Sessions::default();
+        for n in 0..MAX_HIDDEN * 2 {
+            sessions.apply("a", &n.to_string(), "one", E::AgentEnded, T, T);
+        }
+        assert_eq!(sessions.tracks.len(), MAX_HIDDEN);
+        sessions.remove_account("a");
+        assert!(sessions.tracks.is_empty());
+    }
+
+    #[test]
+    fn a_form_and_a_permission_request_are_answered_apart() {
+        let both = [
+            ("", E::Started, 0),
+            ("", E::NeedsYou, 10),
+            ("", E::FormShown, 20),
+        ];
+        for (answer, left_since) in [(E::FormAnswered, 10), (E::Resumed, 20)] {
+            let mut sessions = run_agents(&both);
+            sessions.apply("a", "s", "", answer, T + 30, T + 1_000);
+            assert_eq!(state(&sessions), Some(S::NeedsYou), "{answer:?}");
+            assert_eq!(sessions.list()[0].since, T + left_since, "{answer:?}");
+        }
+        // A form answered before it was reported open: the report is late, the permission stays.
+        let sessions = run_agents(&[
+            ("", E::NeedsYou, 10),
+            ("", E::FormAnswered, 30),
+            ("", E::FormShown, 20),
+        ]);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 10);
+        // Nor does a form's news make a later tool report of its agent look old.
+        let sessions = run_agents(&[
+            ("", E::NeedsYou, 10),
+            ("", E::FormShown, 40),
+            ("", E::Resumed, 30),
+            ("", E::FormAnswered, 50),
+        ]);
+        assert_eq!(state(&sessions), Some(S::Working));
+    }
+
+    #[test]
+    fn a_reminder_names_no_agent_and_is_not_taken_for_a_permission_request() {
+        // The only sign of a request: the main agent's next tool answers it, a form's answer does not.
+        let mut sessions = run_agents(&[("", E::Started, 0), ("", E::StillNeedsYou, 10)]);
+        sessions.apply("a", "s", "", E::FormAnswered, T + 20, T + 1_000);
+        sessions.apply("a", "s", "one", E::Resumed, T + 20, T + 1_000);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        sessions.apply("a", "s", "", E::Resumed, T + 30, T + 1_000);
+        assert_eq!(state(&sessions), Some(S::Working));
+
+        // The main agent's own request is another wait than the reminder before it.
+        let mut sessions = run_agents(&[("", E::StillNeedsYou, 10), ("", E::NeedsYou, 20)]);
+        sessions.apply("a", "s", "", E::Resumed, T + 30, T + 1_000);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 10);
+        // A reminder that overtook its request is that request.
+        let mut sessions = run_agents(&[("", E::StillNeedsYou, 20), ("", E::NeedsYou, 10)]);
+        sessions.apply("a", "s", "", E::Resumed, T + 30, T + 1_000);
+        assert_eq!(state(&sessions), Some(S::Working));
+        // It does not make the main agent's other news look old.
+        let mut sessions = run_agents(&[
+            ("", E::Started, 0),
+            ("", E::StillNeedsYou, 30),
+            ("", E::Finished, 20),
+        ]);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 30);
+        sessions.apply("a", "s", "", E::Resumed, T + 40, T + 1_000);
+        assert_eq!(state(&sessions), Some(S::Finished));
+    }
+
+    #[test]
+    fn a_request_nobody_answers_after_the_main_agent_stopped_ends_in_time() {
+        for (ending, shown) in [(E::Failed, S::Failed), (E::Interrupted, S::Idle)] {
+            let stopped = 20 * MINUTE;
+            let mut sessions = Sessions::default();
+            sessions.apply("a", "s", "", E::Started, T, T);
+            sessions.apply("a", "s", "one", E::NeedsYou, T, T);
+            assert!(!sessions.expire(T + stopped - 1));
+            sessions.apply("a", "s", "", ending, T + stopped, T + stopped);
+            let end = T + stopped + ABANDONED_LIMIT;
+            assert!(!sessions.expire(end - 1), "{ending:?}");
+            assert_eq!(state(&sessions), Some(S::NeedsYou), "{ending:?}");
+            assert!(sessions.expire(end), "{ending:?}");
+            assert_eq!(state(&sessions), Some(shown), "{ending:?}");
+            assert_eq!(sessions.list()[0].since, T + stopped);
+            assert!(sessions.expire(end + ENDED_LIMIT), "{ending:?}");
+            assert!(sessions.list().is_empty());
+        }
+        // Heard again, it counts from then, and time asleep does not count.
+        let mut sessions = Sessions::default();
+        sessions.apply("a", "s", "", E::Failed, T, T);
+        sessions.apply("a", "s", "one", E::NeedsYou, T, T);
+        let again = T + 10 * MINUTE;
+        sessions.apply("a", "s", "one", E::NeedsYou, again, again);
+        sessions.slept(60 * MINUTE);
+        let end = again + 60 * MINUTE + ABANDONED_LIMIT;
+        assert!(!sessions.expire(end - 1));
+        assert!(sessions.expire(end));
+        assert_eq!(state(&sessions), Some(S::Failed));
+    }
+
+    #[test]
+    fn each_waiting_agent_is_let_go_by_its_own_news_or_by_the_end_of_all() {
+        let two = [
+            ("one", E::NeedsYou, 10),
+            ("two", E::NeedsYou, 20),
+            // Says who waits to nobody: it adds no third one.
+            ("", E::StillNeedsYou, 30),
+        ];
+        let mut sessions = run_agents(&two);
+        assert_eq!(sessions.list()[0].since, T + 10);
+        // One was refused and ended without running its tool.
+        assert!(sessions.apply("a", "s", "one", E::AgentEnded, T + 40, T + 1_000));
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 20, "the longest left");
+        assert!(sessions.apply("a", "s", "two", E::Resumed, T + 50, T + 1_000));
+        assert_eq!(state(&sessions), Some(S::Working));
+
+        let mut sessions = run_agents(&two);
+        sessions.apply("a", "s", "", E::Finished, T + 40, T + 1_000);
+        assert_eq!(state(&sessions), Some(S::Finished));
+        // Started before the end, arrived after it.
+        assert!(!sessions.apply("a", "s", "three", E::NeedsYou, T + 35, T + 1_000));
+        assert_eq!(state(&sessions), Some(S::Finished));
+
+        // The reminder is the only sign of some requests.
+        assert_eq!(
+            state(&run_agents(&[
+                ("", E::Started, 0),
+                ("", E::StillNeedsYou, 10)
+            ])),
+            Some(S::NeedsYou)
+        );
+    }
+
+    #[test]
+    fn order_counts_within_one_agent_only() {
+        // One agent's request overtaken by another's news.
+        let request = run_agents(&[
+            ("", E::Started, 0),
+            ("two", E::Resumed, 20),
+            ("one", E::NeedsYou, 10),
+        ]);
+        assert_eq!(state(&request), Some(S::NeedsYou));
+        // Overtaken by its own answer.
+        let answered = run_agents(&[
+            ("", E::Started, 0),
+            ("one", E::Resumed, 20),
+            ("one", E::NeedsYou, 10),
+        ]);
+        assert_eq!(state(&answered), Some(S::Working));
+        // An older report of another agent does not undo a failure.
+        let failed = run_agents(&[("", E::Failed, 20), ("one", E::Resumed, 10)]);
+        assert_eq!(state(&failed), Some(S::Failed));
+    }
+
+    #[test]
+    fn a_closed_session_opens_again_when_the_person_uses_it() {
+        let close = [(E::Started, 0), (E::Ended, 10)];
+        let mut sessions = run(&close);
+        for late in [E::Started, E::NeedsYou, E::Resumed] {
+            assert!(
+                !sessions.apply("a", "s", "", late, T + 5, T + 20),
+                "{late:?}"
+            );
+        }
+        assert!(!sessions.apply("a", "s", "", E::Resumed, T + 15, T + 20));
+        assert!(sessions.apply("a", "s", "", E::Started, T + 2_000, T + 2_100));
+        assert!(sessions.apply("a", "s", "", E::NeedsYou, T + 3_000, T + 3_100));
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+    }
+
+    /// Every order in which the same reports can arrive.
+    fn orders<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
+        if items.is_empty() {
+            return vec![Vec::new()];
+        }
+        let mut all = Vec::new();
+        for first in 0..items.len() {
+            let mut rest = items.to_vec();
+            let item = rest.remove(first);
+            for mut order in orders(&rest) {
+                order.insert(0, item.clone());
+                all.push(order);
+            }
+        }
+        all
+    }
+
+    /// What a screen shows, and when each session's limit ends.
+    fn seen(sessions: &Sessions) -> Vec<(String, SessionState, u64, Option<u64>, u64)> {
+        sessions
+            .list()
+            .iter()
+            .map(|s| (s.id.clone(), s.state, s.since, s.started_at, s.expires_at))
+            .collect()
+    }
+
+    #[test]
+    fn every_order_of_the_same_reports_shows_the_same() {
+        // The reports, and the state and its start that they add up to.
+        type Scenario<'a> = (&'a [(&'a str, E, u64)], Option<(SessionState, u64)>);
+        let (working, needs_you, idle) = (S::Working, S::NeedsYou, S::Idle);
+        let scenarios: [Scenario; 15] = [
+            // A form of a subagent that ended; a newer form than the end stays.
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::FormShown, 20),
+                    ("one", E::AgentEnded, 30),
+                ],
+                Some((working, 30)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::AgentEnded, 20),
+                    ("one", E::FormShown, 30),
+                ],
+                Some((needs_you, 30)),
+            ),
+            // A form answered, and an interrupt, before anything showed the session.
+            (
+                &[("", E::FormShown, 20), ("", E::FormAnswered, 30)],
+                Some((working, 30)),
+            ),
+            (
+                &[("", E::Started, 20), ("", E::Interrupted, 30)],
+                Some((idle, 30)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("", E::FormShown, 20),
+                    ("", E::Interrupted, 30),
+                ],
+                Some((needs_you, 20)),
+            ),
+            // A reminder from before an interrupt.
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("", E::StillNeedsYou, 20),
+                    ("", E::Interrupted, 30),
+                ],
+                Some((needs_you, 20)),
+            ),
+            (
+                &[("", E::StillNeedsYou, 20), ("", E::Interrupted, 30)],
+                Some((needs_you, 20)),
+            ),
+            // A prompt takes the main agent's request and form off the screen.
+            (
+                &[
+                    ("", E::NeedsYou, 10),
+                    ("", E::FormShown, 20),
+                    ("", E::Started, 30),
+                ],
+                Some((working, 30)),
+            ),
+            // A close, the prompt that opens the session again, and its request.
+            (
+                &[
+                    ("", E::Ended, 20),
+                    ("", E::Started, 30),
+                    ("", E::NeedsYou, 40),
+                ],
+                Some((needs_you, 40)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("", E::Ended, 20),
+                    ("", E::Started, 30),
+                    ("", E::NeedsYou, 40),
+                ],
+                Some((needs_you, 40)),
+            ),
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::NeedsYou, 15),
+                    ("", E::Ended, 20),
+                    ("", E::Started, 30),
+                ],
+                Some((working, 30)),
+            ),
+            (
+                &[
+                    ("", E::Started, 30),
+                    ("", E::NeedsYou, 40),
+                    ("", E::Ended, 50),
+                ],
+                None,
+            ),
+            // A request of a subagent, the reminder of it and the subagent's end.
+            (
+                &[
+                    ("", E::Started, 5),
+                    ("one", E::NeedsYou, 10),
+                    ("", E::StillNeedsYou, 20),
+                    ("one", E::AgentEnded, 30),
+                ],
+                Some((working, 30)),
+            ),
+            // Reports of one moment: the request stays.
+            (
+                &[
+                    ("", E::Started, 10),
+                    ("one", E::NeedsYou, 10),
+                    ("one", E::AgentEnded, 10),
+                ],
+                Some((needs_you, 10)),
+            ),
+            (
+                &[
+                    ("", E::Finished, 10),
+                    ("one", E::NeedsYou, 10),
+                    ("", E::Started, 10),
+                ],
+                Some((needs_you, 10)),
+            ),
+        ];
+        for (scenario, shown) in scenarios {
+            // All heard at the same moment.
+            let expected = seen(&run_agents(scenario));
+            let first = expected.first().map(|s| (s.1, s.2 - T));
+            assert_eq!(first, shown, "{scenario:?}");
+            for order in orders(scenario) {
+                assert_eq!(seen(&run_agents(&order)), expected, "{order:?}");
+            }
+        }
+        // One order cannot show the same. A request heard after the end of its own subagent is all
+        // that is known of the session, and nothing says there is something to show. Heard before the
+        // end, it showed the session, which then stays at work.
+        let request = ("one", E::NeedsYou, 20);
+        let end = ("one", E::AgentEnded, 30);
+        assert_eq!(state(&run_agents(&[request, end])), Some(S::Working));
+        assert_eq!(state(&run_agents(&[end, request])), None);
+    }
+
+    #[test]
+    fn a_late_report_neither_restarts_a_limit_nor_moves_a_state() {
+        let mut sessions = run(&[(E::Started, 0), (E::Finished, 20)]);
+        let before = seen(&sessions);
+        for (agent, event) in [("one", E::NeedsYou), ("", E::Started), ("one", E::Resumed)] {
+            let late = T + 4 * MINUTE;
+            assert!(!sessions.apply("a", "s", agent, event, T + 10, late));
+        }
+        assert_eq!(seen(&sessions), before);
+        assert!(sessions.expire(T + 20 + ENDED_LIMIT));
+    }
+
+    #[test]
+    fn folding_old_reports_loses_nothing_that_still_counts() {
+        let mut sessions = run_agents(&[("", E::Started, 10), ("one", E::NeedsYou, 20)]);
+        let many = MAX_REPORTS as u64 * 3;
+        for n in 0..many {
+            sessions.apply("a", "s", "two", E::Resumed, T + 30 + n, T + 1_000);
+        }
+        assert_eq!(sessions.tracks[0].reports.len(), MAX_REPORTS);
+        let shown = &sessions.list()[0];
+        assert_eq!(shown.seen(), (S::NeedsYou, T + 20, Some(T + 10)));
+        // From before what was folded: it has no place any more.
+        assert!(!sessions.apply("a", "s", "", E::Ended, T + 15, T + 1_000));
+        assert!(sessions.apply("a", "s", "one", E::Resumed, T + 500, T + 1_000));
+        assert_eq!(
+            sessions.list()[0].seen(),
+            (S::Working, T + 500, Some(T + 10))
+        );
+
+        // A closed session keeps its close, however much it is told before the next prompt.
+        let mut sessions = run(&[(E::Ended, 10)]);
+        for n in 0..many {
+            sessions.apply("a", "s", "two", E::Resumed, T + 100 + n, T + 1_000);
+        }
+        assert!(sessions.list().is_empty());
+        assert!(sessions.apply("a", "s", "", E::Started, T + 20, T + 1_000));
+        assert_eq!(state(&sessions), Some(S::Working));
+    }
+
+    #[test]
+    fn a_request_let_go_does_not_come_back_with_a_later_report() {
+        let mut sessions = run_agents(&[("", E::Failed, 20), ("one", E::NeedsYou, 30)]);
+        let end = T + 1_000 + ABANDONED_LIMIT;
+        assert!(sessions.expire(end));
+        assert!(!sessions.apply("a", "s", "two", E::Resumed, T + 25, end));
+        assert!(!sessions.apply("a", "s", "two", E::Resumed, T + 40, end));
+        assert_eq!(state(&sessions), Some(S::Failed));
+    }
+
+    #[test]
+    fn a_session_that_shows_nothing_takes_no_place_and_is_forgotten() {
+        let mut sessions = Sessions::default();
+        for n in 0..MAX_PER_ACCOUNT as u64 {
+            sessions.apply("a", &n.to_string(), "", E::Started, T + n, T + n);
+        }
+        let shown = seen(&sessions);
+        for n in 0..MAX_HIDDEN * 2 {
+            let id = format!("hidden-{n}");
+            sessions.apply("a", &id, "", E::Ended, T + 100, T + 100);
+        }
+        assert_eq!(seen(&sessions), shown);
+        assert_eq!(sessions.tracks.len(), MAX_PER_ACCOUNT + MAX_HIDDEN);
+        sessions.expire(T + 100 + CLOSED_MEMORY);
+        assert_eq!(sessions.tracks.len(), MAX_PER_ACCOUNT);
+    }
+}

@@ -54,7 +54,7 @@ export const kivori: Product = {
     },
     {
       title: 'Offline by design',
-      body: 'No account, no cloud and no telemetry. Nothing in the app needs the internet, and your settings stay on your computer.',
+      body: 'No account, no cloud and no telemetry. The controls work without the internet, and your settings stay on your computer.',
       icon: 'wifi-off',
     },
   ],
@@ -106,7 +106,7 @@ export const kivori: Product = {
     {
       question: 'Does Kivori need an account or the internet?',
       answer:
-        'No. Kivori works fully offline with no account, no cloud and no telemetry. Your settings and the activity list stay on your computer.',
+        'No. The controls and screen work without the internet, with no account, no cloud and no telemetry. Your settings and the activity list stay on your computer.',
     },
     {
       question: 'Which computers does it work with?',

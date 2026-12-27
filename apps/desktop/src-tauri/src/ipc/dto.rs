@@ -2271,7 +2271,17 @@ pub fn device_internals_dto(snapshot: &DiagnosticsSnapshot, now: Instant) -> Dev
 /// The closed `ProfileId` and `Control` vocabularies, for the Rust/TS drift check.
 #[must_use]
 pub fn vocabulary_json() -> serde_json::Value {
+    fn ai_tokens<T: Copy>(all: &[T], token: fn(T) -> &'static str) -> Vec<&'static str> {
+        all.iter().copied().map(token).collect()
+    }
     serde_json::json!({
+        "aiProviders": ai_tokens(crate::ai::model::Provider::ALL, |v| v.token()),
+        "aiWindowKinds": ai_tokens(crate::ai::model::WindowKind::ALL, |v| v.token()),
+        "aiUsageProblems": ai_tokens(crate::ai::model::UsageProblem::ALL, |v| v.token()),
+        "aiHookStates": ai_tokens(crate::ai::model::HookState::ALL, |v| v.token()),
+        "aiHookTrust": ai_tokens(crate::ai::model::HookTrust::ALL, |v| v.token()),
+        "aiSessionStates": ai_tokens(crate::ai::model::SessionState::ALL, |v| v.token()),
+        "aiNameMax": crate::ai::model::NAME_MAX,
         "profileIds": crate::config::ProfileId::ALL.map(crate::config::ProfileId::token),
         "profileLimits": {
             "customProfiles": crate::config::MAX_CUSTOM_PROFILES,

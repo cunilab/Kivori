@@ -51,7 +51,13 @@ host-tested; the hardware checks are still open (see [Status](#status)).
   firmware made for another product or board.
 - Device internals (flash, RAM, CPU, frame times, link counters) in developer mode, a splash on
   start, launch at login, a tray icon, first-run onboarding, flashing and recovery of the bundled
-  firmware. Core features work offline; the only network use is the update check.
+  firmware.
+- **AI accounts and the Buoy preview:** off until you open its page. Finds your signed-in Claude
+  Code and Codex accounts, shows their usage left and when an agent finishes or needs you; Buoy, the
+  round desk device it previews, is not available yet. See the [user
+  guide](docs/user-guide.md#ai-accounts-and-the-buoy-preview).
+- Core features work offline. Kivori's own network use is the update check; if usage reading is on,
+  the official Claude Code and Codex programs also contact their own services.
 
 ## Status
 
