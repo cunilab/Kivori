@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kivori_model::picker::PICKER_PINNED_MAX;
 use kivori_protocol::buoy::displays::DisplaySettings as UsageDisplaySettings;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::migrate::{migrate, take_test_build_section, LoadError, TEST_BUILD_VERSION};
@@ -16,7 +17,9 @@ use super::profiles;
 use super::resolve::{canonical_macro, full_override, resolve};
 use super::schema::{ConfigFile, MacroSpec, ProfileRef};
 use super::{usage_display, ResolvedConfig};
+use crate::catalog::{Catalog, Product};
 use crate::desk::profile::builtins;
+use crate::identity::DeviceIdentity;
 
 const FILE: &str = "config.json";
 const TMP: &str = "config.json.tmp";
@@ -54,6 +57,38 @@ const USAGE_DISPLAY: Document = Document {
     stem: "usage-display",
     before_reset: "usage-display.before-reset.json",
 };
+
+const DEVICE_SELECTION: Document = Document {
+    file: "device-selection.json",
+    tmp: "device-selection.json.tmp",
+    stem: "device-selection",
+    before_reset: "device-selection.before-reset.json",
+};
+
+const DEVICE_SELECTION_VERSION: u32 = 1;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DeviceSelection {
+    version: u32,
+    product: String,
+}
+
+impl DeviceSelection {
+    fn parse(bytes: &[u8]) -> Result<Self, LoadError> {
+        let raw: Value = serde_json::from_slice(bytes).map_err(|_| LoadError::Corrupt)?;
+        if let Some(version) = raw.get("version").and_then(Value::as_u64) {
+            if version > u64::from(DEVICE_SELECTION_VERSION) {
+                return Err(LoadError::Newer(u32::try_from(version).unwrap_or(u32::MAX)));
+            }
+        }
+        let selection: Self = serde_json::from_value(raw).map_err(|_| LoadError::Corrupt)?;
+        if selection.version != DEVICE_SELECTION_VERSION || selection.product.is_empty() {
+            return Err(LoadError::Corrupt);
+        }
+        Ok(selection)
+    }
+}
 
 /// The usage display's preferences and the state of their file.
 #[derive(Debug, Default)]
@@ -123,6 +158,8 @@ pub struct ConfigStore {
     notice: Option<ConfigNotice>,
     pending_backup: Option<Backup>,
     usage_display: UsageDisplay,
+    device_selection: Option<DeviceSelection>,
+    device_selection_backup: Option<Backup>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -199,11 +236,13 @@ impl ConfigStore {
     ) -> Self {
         let _ = fs::remove_file(dir.join(TMP));
         let _ = fs::remove_file(dir.join(USAGE_DISPLAY.tmp));
+        let _ = fs::remove_file(dir.join(DEVICE_SELECTION.tmp));
         let mut store = Self {
             dir: Some(dir.to_path_buf()),
             ..Self::detached()
         };
         let has_own_file = store.load_usage_display(dir, &preserve);
+        store.load_device_selection(dir, &preserve);
         // The preferences a test build's file still holds.
         let mut moved = None;
         let path = dir.join(FILE);
@@ -312,6 +351,30 @@ impl ConfigStore {
         self.resolved = Arc::new(resolved);
     }
 
+    fn load_device_selection(
+        &mut self,
+        dir: &Path,
+        preserve: &impl Fn(Backup, Document, &Path) -> io::Result<()>,
+    ) {
+        let parsed = match read(&dir.join(DEVICE_SELECTION.file)) {
+            Read::Missing => return,
+            Read::Unreadable => Err(LoadError::Corrupt),
+            Read::Bytes(bytes) => DeviceSelection::parse(&bytes),
+        };
+        match parsed {
+            Ok(selection) => self.device_selection = Some(selection),
+            Err(error) => {
+                let backup = match error {
+                    LoadError::Newer(version) => Backup::Newer(version),
+                    LoadError::Corrupt => Backup::Corrupt,
+                };
+                if preserve(backup, DEVICE_SELECTION, dir).is_err() {
+                    self.device_selection_backup = Some(backup);
+                }
+            }
+        }
+    }
+
     /// A store with no backing file: defaults, and every save is refused.
     #[must_use]
     pub fn detached() -> Self {
@@ -323,12 +386,57 @@ impl ConfigStore {
             notice: None,
             pending_backup: None,
             usage_display: UsageDisplay::default(),
+            device_selection: None,
+            device_selection_backup: None,
         }
     }
 
     #[must_use]
     pub const fn file(&self) -> &ConfigFile {
         &self.file
+    }
+
+    /// Catalog presentation for offline use. Older installations have the legacy product until
+    /// this app has recorded an identified device.
+    #[must_use]
+    pub fn remembered_product(&self) -> Option<&'static Product> {
+        match &self.device_selection {
+            Some(selection) => Catalog::embedded().product(&selection.product),
+            None if self.file.onboarding.completed => DeviceIdentity::legacy()
+                .resolve()
+                .map(|(product, _)| product),
+            None => None,
+        }
+    }
+
+    /// Records the last resolved product in its own versioned file for offline navigation.
+    ///
+    /// # Errors
+    /// Saving can fail when settings storage is unavailable or cannot preserve the previous file.
+    pub fn remember_product(&mut self, product: &Product) -> Result<(), ConfigError> {
+        if self
+            .device_selection
+            .as_ref()
+            .is_some_and(|saved| saved.product == product.id)
+        {
+            return Ok(());
+        }
+        let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
+        if let Some(backup) = self.device_selection_backup {
+            backup
+                .preserve(DEVICE_SELECTION, dir)
+                .map_err(|_| ConfigError::BackupFailed)?;
+            self.device_selection_backup = None;
+        }
+        let selection = DeviceSelection {
+            version: DEVICE_SELECTION_VERSION,
+            product: product.id.clone(),
+        };
+        let mut bytes = serde_json::to_vec_pretty(&selection).map_err(|_| ConfigError::Io)?;
+        bytes.push(b'\n');
+        write_atomic(dir, DEVICE_SELECTION, &bytes)?;
+        self.device_selection = Some(selection);
+        Ok(())
     }
 
     /// The usage display's preferences.

@@ -69,6 +69,57 @@ fn what_this_build_saves_is_read_by_the_released_app() {
 }
 
 #[test]
+fn remembering_a_device_keeps_the_released_config_byte_for_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = ConfigStore::open(dir.path());
+    assert!(store.remembered_product().is_none());
+    save_personal_settings(&mut store);
+    let mut store = ConfigStore::open(dir.path());
+    let legacy = kivori_desktop::identity::DeviceIdentity::legacy();
+    assert_eq!(store.remembered_product().unwrap().number, legacy.product);
+    let original = fs::read(dir.path().join("config.json")).unwrap();
+
+    let product = kivori_desktop::catalog::Catalog::embedded()
+        .product("buoy")
+        .unwrap();
+    store.remember_product(product).unwrap();
+    assert!(dir.path().join("device-selection.json").is_file());
+    assert_eq!(fs::read(dir.path().join("config.json")).unwrap(), original);
+    assert_eq!(released_reads(dir.path()).custom_profiles.len(), 1);
+    assert_eq!(
+        ConfigStore::open(dir.path()).remembered_product(),
+        Some(product)
+    );
+}
+
+#[test]
+fn a_selection_from_a_newer_build_is_preserved_before_a_new_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("device-selection.json");
+    let future = r#"{"version":2,"selection":"future"}"#;
+    fs::write(&file, future).unwrap();
+    let mut store = ConfigStore::open(dir.path());
+    assert!(store.remembered_product().is_none());
+    let saved = fs::read_dir(dir.path()).unwrap().find_map(|entry| {
+        let path = entry.unwrap().path();
+        path.file_name()
+            .unwrap()
+            .to_string_lossy()
+                .starts_with("device-selection.v2-")
+            .then(|| fs::read_to_string(path).unwrap())
+    });
+    assert_eq!(saved.as_deref(), Some(future));
+    let (product, _) = kivori_desktop::identity::DeviceIdentity::legacy()
+        .resolve()
+        .unwrap();
+    store.remember_product(product).unwrap();
+    assert_eq!(
+        ConfigStore::open(dir.path()).remembered_product(),
+        Some(product)
+    );
+}
+
+#[test]
 fn a_migrated_file_is_read_by_the_released_app() {
     for original in [
         r#"{"version":1,"onboarding":{"completed":true}}"#,
