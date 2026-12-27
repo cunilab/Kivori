@@ -378,14 +378,19 @@ fn actual_buoy_firmware_gets_usage_agents_and_time_and_reconnects_after_link_los
     assert_eq!(rig.picture().screen, Screen::LivingSea);
     rig.tap();
     assert_eq!(rig.picture().screen, Screen::LivingSea);
-    assert_eq!(
-        rig.picture().account,
-        1,
-        "local double tap reacts on the second lift"
-    );
+    assert_eq!(rig.picture().account, 0, "a third tap could still follow");
+    rig.sample(false, 211);
+    assert_eq!(rig.picture().account, 1);
+    rig.tap();
+    rig.tap();
     rig.tap();
     assert_eq!(rig.picture().sign, Some(Sign::Tickle));
+    assert_eq!(rig.picture().account, 1, "three taps change no view");
     rig.sample(false, 350);
+    rig.tap();
+    rig.sample(false, 350);
+    assert_eq!(rig.picture().sign, None, "a tap closes the laugh");
+    assert_eq!(rig.picture().screen, Screen::LivingSea);
     rig.tap();
     rig.sample(false, 350);
     rig.tap();
@@ -393,6 +398,7 @@ fn actual_buoy_firmware_gets_usage_agents_and_time_and_reconnects_after_link_los
     assert_eq!(rig.picture().screen, Screen::Clock);
     rig.tap();
     rig.tap();
+    rig.sample(false, 211);
     assert!(rig.picture().show_date);
     rig.sample(true, 1_002);
     assert_eq!(rig.picture().sign, Some(Sign::Quiet));
@@ -548,6 +554,7 @@ fn part_two_wire_applies_every_face_and_restores_settings_on_reconnect() {
     assert_eq!(rig.picture().extras.load.unwrap().cpu, Some(79));
     rig.tap();
     rig.tap();
+    rig.sample(false, 211);
     assert!(rig.picture().extras.memory);
     rig.sample(false, 350);
     rig.tap();
@@ -627,6 +634,9 @@ fn part_two_wire_keeps_focus_clock_and_uses_hold_and_welcome_choices() {
     settings.enabled = [false, false, false, true, false, false];
     rig.configure(settings, false);
     assert_eq!(rig.picture().screen, Screen::Focus);
+    // "PC locked" still covers the timer, so a double tap would not reach it.
+    rig.sample(false, 1_800);
+    assert_eq!(rig.picture().sign, None);
     rig.tap();
     rig.tap();
     rig.sample(false, 211);

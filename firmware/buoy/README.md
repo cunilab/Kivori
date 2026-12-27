@@ -42,7 +42,10 @@ protocol and native desktop session with fake AI readings and focus outcomes.
 2. With no AI accounts, check the prompt for the app's AI accounts page. With accounts, compare the
    weekly value, five-hour ring, expired readings, account names and agent status to the app.
 3. Press and check that the current picture nudges. Lift and check that a single tap moves after
-   a quarter second. A double tap acts on the current display and a triple tap makes Buoy laugh.
+   a quarter second. A double tap acts on the current display a quarter second after the second
+   lift, and a triple tap makes Buoy laugh and changes nothing else. While a laugh or a message
+   covers the display, a tap only closes it and a double tap does nothing. Hold on Needs you and
+   let the agent finish before the second is over: nothing else must happen.
    Check each AI usage face, all three clocks, and the selected display order.
 4. Check each tune and alert. On Needs you, tap and verify the focus result, or hold and verify the
    reminder after ten minutes if the same request still needs attention. Double tap Agents with an

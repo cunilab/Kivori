@@ -297,10 +297,22 @@ enum Request {
     Control(ControlKind),
 }
 
+/// What a double tap does once no third tap can follow.
 #[derive(Clone, Copy)]
 enum Deferred {
     Request(Request),
     Focus,
+    NextAccount,
+    Date,
+    Memory,
+}
+
+/// What the finger came down on.
+#[derive(Clone, Copy)]
+struct Contact {
+    held: Held,
+    /// The agent that the Agents display was asking for.
+    open_agent: Option<u16>,
 }
 
 /// What a hold would do, as it stood when the finger came down.
@@ -313,12 +325,11 @@ struct Held {
     ready: bool,
 }
 
+/// The first tap of a burst: what it was for.
 #[derive(Clone, Copy)]
 struct Tap {
-    screen: Screen,
-    alert: Option<Alert>,
+    layer: Layer,
     open_agent: Option<u16>,
-    welcome: Option<u32>,
 }
 
 struct Pending {
@@ -344,7 +355,7 @@ pub struct App {
     quiet: bool,
     sign: Option<(Sign, u64)>,
     tap: Option<Tap>,
-    held: Option<Held>,
+    contact: Option<Contact>,
     deferred: Option<Deferred>,
     pending: Option<Pending>,
     next_id: u32,
@@ -380,7 +391,7 @@ impl App {
             quiet: false,
             sign: None,
             tap: None,
-            held: None,
+            contact: None,
             deferred: None,
             pending: None,
             next_id: 0,
@@ -747,7 +758,13 @@ impl App {
         let pressed = self.input.pressing();
         let gesture = self.input.update(touched, now);
         if !pressed && self.input.pressing() {
-            self.held = Some(self.hold_for(now));
+            let held = self.hold_for(now);
+            let open_agent = if held.layer == Layer::Display(Screen::Agents) {
+                self.agent_to_open(now)
+            } else {
+                None
+            };
+            self.contact = Some(Contact { held, open_agent });
             if self.touch_enabled(now) {
                 self.last_touch = now;
                 self.slide_at = None;
@@ -789,23 +806,20 @@ impl App {
         }
         match gesture {
             Gesture::Tap => {
-                let welcome = self.displays.welcome.map(|(welcome, _)| welcome.id);
-                let alert = if welcome.is_none() {
-                    self.alert.map(|(alert, _)| alert)
-                } else {
-                    None
-                };
-                self.tap = Some(Tap {
-                    screen: self.screen,
-                    alert,
-                    welcome,
-                    open_agent: if alert.is_none() && self.screen == Screen::Agents {
-                        self.agent_to_open(now)
-                    } else {
-                        None
-                    },
+                self.tap = self.contact.map(|contact| Tap {
+                    layer: contact.held.layer,
+                    open_agent: contact.open_agent,
                 });
-                if alert.is_some_and(|alert| alert.kind == AlertKind::NeedsYou) {
+                if matches!(
+                    self.tap,
+                    Some(Tap {
+                        layer: Layer::Alert(Alert {
+                            kind: AlertKind::NeedsYou,
+                            ..
+                        }),
+                        ..
+                    })
+                ) {
                     self.player.stop();
                 }
             }
@@ -817,25 +831,23 @@ impl App {
             }
             Gesture::DoubleTap => {
                 self.nudged = false;
-                if let Some(tap) = self.tap.take() {
-                    if let Some(alert) = tap.alert.filter(|alert| alert.kind == AlertKind::NeedsYou)
-                    {
-                        self.deferred = Some(Deferred::Request(Request::Agent(
-                            ActionKind::OpenAlert(alert.id),
-                        )));
-                    } else if tap.alert.is_none()
-                        && tap.welcome.is_none()
-                        && self.alert.is_none()
-                        && self.displays.welcome.is_none()
-                        && self.screen == tap.screen
-                    {
-                        self.deferred = self.double_tap(tap.open_agent);
-                    }
+                // Both fingers must have come down on the same thing.
+                let second = self.contact.map(|contact| contact.held.layer);
+                if let Some(tap) = self.tap.take().filter(|tap| second == Some(tap.layer)) {
+                    self.deferred = self.double_tap(tap);
                 }
             }
             Gesture::DoubleSettled => match self.deferred.take() {
                 Some(Deferred::Request(request)) => self.request(request, now),
                 Some(Deferred::Focus) => self.displays.timer.toggle(now),
+                Some(Deferred::NextAccount) => {
+                    let count = self
+                        .usage
+                        .map_or(1, |(usage, _)| usize::from(usage.count).max(1));
+                    self.account = (self.account + 1) % count;
+                }
+                Some(Deferred::Date) => self.show_date = !self.show_date,
+                Some(Deferred::Memory) => self.displays.memory = !self.displays.memory,
                 None => {}
             },
             Gesture::TripleTap => {
@@ -850,7 +862,7 @@ impl App {
                 self.deferred = None;
                 // What the finger came down for may be gone, or something new may cover it.
                 let held = self.hold_for(now);
-                if self.held.take() != Some(held) {
+                if self.contact.take().map(|contact| contact.held) != Some(held) {
                     return;
                 }
                 if let Layer::Alert(Alert {
@@ -886,68 +898,83 @@ impl App {
     }
 
     fn settle_tap(&mut self, tap: Tap, now: u64) {
-        if let Some(alert) = tap.alert {
-            if alert.kind == AlertKind::NeedsYou {
+        let popup = self.alert.is_some() || self.displays.welcome.is_some();
+        match tap.layer {
+            Layer::Alert(alert) if alert.kind == AlertKind::NeedsYou => {
                 self.request(Request::Agent(ActionKind::OpenAlert(alert.id)), now);
-            } else if self.alert.is_some_and(|(active, _)| active.id == alert.id) {
-                self.alert = None;
-                self.player.stop();
             }
-        } else if let Some(id) = tap.welcome {
-            if self
-                .displays
-                .welcome
-                .is_some_and(|(welcome, _)| welcome.id == id)
-            {
-                self.displays.welcome = None;
-                if self.displays.settings.shows(Display::Agents) {
-                    self.screen = Screen::Agents;
-                    self.screen_at = now;
-                    self.slide_at = Some(now);
+            Layer::Alert(alert) => {
+                if self.alert.is_some_and(|(active, _)| active.id == alert.id) {
                     self.alert = None;
                     self.player.stop();
                 }
             }
-        } else if self.alert.is_none()
-            && self.displays.welcome.is_none()
-            && self.screen == tap.screen
-        {
-            self.sign = None;
-            self.player.stop();
-            self.advance(now);
-            if self.screen != tap.screen {
-                self.slide_at = Some(now);
+            Layer::Welcome(seen) => {
+                if self
+                    .displays
+                    .welcome
+                    .is_some_and(|(welcome, _)| welcome.id == seen.id)
+                {
+                    self.displays.welcome = None;
+                    if self.displays.settings.shows(Display::Agents) {
+                        self.screen = Screen::Agents;
+                        self.screen_at = now;
+                        self.slide_at = Some(now);
+                        self.alert = None;
+                        self.player.stop();
+                    }
+                }
             }
+            // A tap on a sign closes it. What it covers stays as it is.
+            Layer::Sign(seen) => {
+                if self.sign.is_some_and(|(sign, _)| sign == seen) {
+                    self.sign = None;
+                    self.player.stop();
+                }
+            }
+            Layer::Display(screen) if !popup && self.screen == screen => {
+                self.sign = None;
+                self.player.stop();
+                self.advance(now);
+                if self.screen != screen {
+                    self.slide_at = Some(now);
+                }
+            }
+            Layer::Display(_) | Layer::Offline => {}
         }
     }
 
-    fn double_tap(&mut self, open_agent: Option<u16>) -> Option<Deferred> {
-        match self.screen {
+    /// The effect waits for [`Gesture::DoubleSettled`]: a third tap makes it a tickle instead.
+    fn double_tap(&self, tap: Tap) -> Option<Deferred> {
+        let screen = match tap.layer {
+            Layer::Alert(alert) if alert.kind == AlertKind::NeedsYou => {
+                let open = Request::Agent(ActionKind::OpenAlert(alert.id));
+                return Some(Deferred::Request(open));
+            }
+            Layer::Display(screen)
+                if self.alert.is_none()
+                    && self.displays.welcome.is_none()
+                    && self.screen == screen =>
+            {
+                screen
+            }
+            _ => return None,
+        };
+        match screen {
             Screen::LivingSea
             | Screen::SeaA
             | Screen::Rings
             | Screen::FuelDial
-            | Screen::Forecast => {
-                let count = self
-                    .usage
-                    .map_or(1, |(usage, _)| usize::from(usage.count).max(1));
-                self.account = (self.account + 1) % count;
-            }
-            Screen::Clock | Screen::Hands | Screen::ClockWithUsage => {
-                self.show_date = !self.show_date
-            }
-            Screen::Agents => {
-                return open_agent
-                    .map(|id| Deferred::Request(Request::Agent(ActionKind::OpenAgent(id))))
-            }
-            Screen::Focus => return Some(Deferred::Focus),
-            Screen::Music => {
-                return Some(Deferred::Request(Request::Control(ControlKind::PlayPause)))
-            }
-            Screen::Load => self.displays.memory = !self.displays.memory,
-            Screen::AllAccounts => {}
+            | Screen::Forecast => Some(Deferred::NextAccount),
+            Screen::Clock | Screen::Hands | Screen::ClockWithUsage => Some(Deferred::Date),
+            Screen::Agents => tap
+                .open_agent
+                .map(|id| Deferred::Request(Request::Agent(ActionKind::OpenAgent(id)))),
+            Screen::Focus => Some(Deferred::Focus),
+            Screen::Music => Some(Deferred::Request(Request::Control(ControlKind::PlayPause))),
+            Screen::Load => Some(Deferred::Memory),
+            Screen::AllAccounts => None,
         }
-        None
     }
 
     fn advance(&mut self, now: u64) {

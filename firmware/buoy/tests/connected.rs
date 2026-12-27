@@ -384,3 +384,135 @@ fn a_hold_does_nothing_after_a_new_session_or_a_new_hold_choice() {
     sample(&mut app, true, 1_400, 2_500);
     assert!(app.control(2_500).is_some());
 }
+
+/// A connected board whose first display is `first`.
+fn showing(first: Display) -> App {
+    let mut settings = DisplaySettings::default();
+    settings.order.swap(0, first as usize);
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    preferences(&mut app, 1, settings, 0);
+    app
+}
+
+/// Short taps that start `gap` apart, then time for the last of them to settle.
+fn taps(app: &mut App, count: u64, gap: u64, start: u64) -> u64 {
+    for tap in 0..count {
+        let at = start + tap * gap;
+        sample(app, true, at, at + 60);
+        sample(app, false, at + 60, at + gap);
+    }
+    let end = start + count * gap + 400;
+    sample(app, false, start + count * gap, end);
+    end
+}
+
+/// Three quick taps: Buoy laughs for 1.8 seconds, over whatever was there.
+fn tickle(app: &mut App, start: u64) -> u64 {
+    let end = taps(app, 3, 150, start);
+    assert_eq!(app.picture(end).sign, Some(Sign::Tickle));
+    end
+}
+
+#[test]
+fn a_double_tap_on_a_covered_display_does_nothing_to_it() {
+    let mut app = showing(Display::Music);
+    let laughing = tickle(&mut app, 100);
+    let end = taps(&mut app, 2, 150, laughing);
+    assert_eq!(app.control(end), None, "music is under the laugh");
+    assert_eq!(app.picture(end).screen, Screen::Music);
+}
+
+#[test]
+fn a_tap_on_a_sign_closes_it_and_leaves_the_display_under_it() {
+    let mut app = showing(Display::Music);
+    let laughing = tickle(&mut app, 100);
+    let end = taps(&mut app, 1, 150, laughing);
+    assert_eq!(app.picture(end).sign, None);
+    assert_eq!(app.picture(end).screen, Screen::Music);
+    let end = taps(&mut app, 1, 150, end);
+    assert_eq!(app.picture(end).screen, Screen::Clock);
+}
+
+#[test]
+fn a_tap_on_the_laugh_does_not_open_the_request_behind_it() {
+    let mut app = showing(Display::Music);
+    alert(&mut app, 1, 7, AlertKind::NeedsYou, 10);
+    assert_eq!(app.action(10).unwrap().kind, ActionKind::Seen(7));
+    let laughing = tickle(&mut app, 100);
+    let end = taps(&mut app, 1, 150, laughing);
+    assert_eq!(app.action(end), None);
+    assert_eq!(app.picture(end).alert.map(|a| a.id), Some(7), "now visible");
+}
+
+#[test]
+fn a_double_tap_needs_both_fingers_to_come_down_on_the_same_thing() {
+    let settings = DisplaySettings {
+        order: [
+            Display::Focus,
+            Display::Music,
+            Display::Usage,
+            Display::Clock,
+            Display::Agents,
+            Display::Load,
+        ],
+        ..DisplaySettings::default()
+    };
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    preferences(&mut app, 1, settings, 0);
+    // Start the timer (it runs from 560, when the double tap settles) and move to Music.
+    let started = taps(&mut app, 2, 150, 100);
+    assert!(app.picture(started).extras.focus.running);
+    let music = taps(&mut app, 1, 150, started);
+    assert_eq!(app.picture(music).screen, Screen::Music);
+    // The timer ends between the two taps, and "Focus complete" covers the song.
+    let ends = 560 + 25 * 60_000;
+    sample(&mut app, false, ends - 200, ends - 100);
+    sample(&mut app, true, ends - 100, ends - 40);
+    sample(&mut app, false, ends - 40, ends + 10);
+    assert_eq!(app.picture(ends + 10).sign, Some(Sign::FocusDone));
+    sample(&mut app, true, ends + 10, ends + 70);
+    sample(&mut app, false, ends + 70, ends + 500);
+    assert_eq!(app.control(ends + 500), None);
+    assert_eq!(app.picture(ends + 500).screen, Screen::Music);
+}
+
+#[test]
+fn a_double_tap_changes_a_view_only_once_a_third_tap_is_ruled_out() {
+    type View = fn(&mut App, u64) -> usize;
+    let account: View = |app, now| app.picture(now).account;
+    let date: View = |app, now| usize::from(app.picture(now).show_date);
+    let memory: View = |app, now| usize::from(app.picture(now).extras.memory);
+    for (display, view) in [
+        (Display::Usage, account),
+        (Display::Clock, date),
+        (Display::Load, memory),
+    ] {
+        for count in [3, 2] {
+            let mut app = showing(display);
+            app.receive(
+                Event::Data(Message::BuoyUsage(Usage {
+                    session: 1,
+                    count: 2,
+                    ..Usage::default()
+                })),
+                0,
+            );
+            // The second lift is at 310: nothing may change before 250 ms after it.
+            let mut changed_at = None;
+            for now in 100..900 {
+                let touched = (now - 100) / 150 < count && (now - 100) % 150 < 60;
+                app.sample(touched, now);
+                if view(&mut app, now) != 0 {
+                    changed_at.get_or_insert(now);
+                }
+            }
+            assert_eq!(
+                changed_at,
+                (count == 2).then_some(560),
+                "{display:?}, {count} taps"
+            );
+        }
+    }
+}
