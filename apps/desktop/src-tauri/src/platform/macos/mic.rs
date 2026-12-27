@@ -398,13 +398,36 @@ fn read_mute(device: AudioObjectId) -> MicMute {
     read_mute_with(mute_settable(device), || get::<u32>(device, &INPUT_MUTE))
 }
 
+/// The guard is asked after the HAL queries that come before a write, so that it is the last thing
+/// before the write itself.
+fn write_mute_with(
+    settable: impl FnOnce() -> Result<bool, OsStatus>,
+    guard: &InputGuard,
+    write: impl FnOnce(),
+) -> Result<(), BackendError> {
+    let settable = settable() == Ok(true);
+    guard.before_write()?;
+    if settable {
+        write();
+    }
+    Ok(())
+}
+
 /// Writes the device's mute, then reads it back. A failed write is left to the read-back to
 /// report (it then still reads live), so the result is always what the OS says.
-fn write_mute(device: AudioObjectId, muted: bool) -> MicMute {
-    if mute_settable(device) == Ok(true) {
-        let _ = put(device, &INPUT_MUTE, u32::from(muted));
-    }
-    read_mute(device)
+fn write_mute(
+    device: AudioObjectId,
+    muted: bool,
+    guard: &InputGuard,
+) -> Result<MicMute, BackendError> {
+    write_mute_with(
+        || mute_settable(device),
+        guard,
+        || {
+            let _ = put(device, &INPUT_MUTE, u32::from(muted));
+        },
+    )?;
+    Ok(read_mute(device))
 }
 
 /// The devices some process other than Kivori is recording from, and whether any is: `None` when
@@ -594,7 +617,7 @@ impl Mic {
         });
         for &id in &current {
             if !self.known.contains(&id) && self.hold_muted {
-                let _ = write_mute(id, true);
+                let _ = write_mute(id, true, &InputGuard::always());
                 self.last_write = Some(Instant::now());
             }
         }
@@ -617,10 +640,14 @@ impl Mic {
             return Err(BackendError::NoEndpoint);
         }
         // Cut off, the standing mute stays as it was; the listeners report what was written.
-        let mutes = guard.each(&ids, |&id| {
-            self.last_write = Some(Instant::now());
-            write_mute(id, muted)
-        })?;
+        let mutes = ids
+            .iter()
+            .map(|&id| {
+                let mute = write_mute(id, muted, guard)?;
+                self.last_write = Some(Instant::now());
+                Ok(mute)
+            })
+            .collect::<Result<Vec<_>, BackendError>>()?;
         self.hold_muted = muted;
         let devices = ids
             .iter()
@@ -789,6 +816,29 @@ mod tests {
         assert_eq!(read_mute_with(Ok(true), || Ok(1)), MicMute::Muted);
         assert_eq!(read_mute_with(Ok(true), || Ok(0)), MicMute::Live);
         assert_eq!(read_mute_with(Ok(true), || Err(-1)), MicMute::Unreadable);
+    }
+
+    #[test]
+    fn a_request_that_ends_during_the_mute_query_writes_nothing() {
+        for ends_during_the_query in [true, false] {
+            let current = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let asked = Arc::clone(&current);
+            let guard = InputGuard {
+                deadline: None,
+                current: Arc::new(move || asked.load(Ordering::SeqCst)),
+            };
+            let mut written = false;
+            let result = write_mute_with(
+                || {
+                    current.store(!ends_during_the_query, Ordering::SeqCst);
+                    Ok(true)
+                },
+                &guard,
+                || written = true,
+            );
+            assert_eq!(result.is_err(), ends_during_the_query);
+            assert_eq!(written, !ends_during_the_query);
+        }
     }
 
     #[test]

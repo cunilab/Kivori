@@ -470,15 +470,30 @@ impl Conn {
             Option<Box<dyn FnMut(bool)>>,
         ) -> Operation<dyn FnMut(bool)>,
     ) -> bool {
+        self.write_after(|| Ok::<(), std::convert::Infallible>(()), start)
+            .unwrap_or(false)
+    }
+
+    /// [`Conn::write`] that asks `last` with the main loop lock held, directly before the request
+    /// is submitted. Its error sends nothing.
+    fn write_after<E>(
+        &mut self,
+        last: impl FnOnce() -> Result<(), E>,
+        start: impl FnOnce(
+            &mut libpulse_binding::context::introspect::Introspector,
+            Option<Box<dyn FnMut(bool)>>,
+        ) -> Operation<dyn FnMut(bool)>,
+    ) -> Result<bool, E> {
         self.locked(|session| {
             let signal = Signal(Arc::clone(session.gate));
+            last()?;
             let mut op = start(
                 &mut session.ctx.introspect(),
                 Some(Box::new(move |_| signal.signal())),
             );
-            session.finish(&mut op) == Outcome::Done
+            Ok(session.finish(&mut op) == Outcome::Done)
         })
-        .unwrap_or(false)
+        .unwrap_or(Ok(false))
     }
 
     pub fn set_sink_volume(&mut self, name: &str, volume: &ChannelVolumes) -> bool {
@@ -497,8 +512,16 @@ impl Conn {
         self.write(|intro, cb| intro.set_sink_input_mute(index, mute, cb))
     }
 
-    pub fn set_source_mute(&mut self, index: u32, mute: bool) -> bool {
-        self.write(|intro, cb| intro.set_source_mute_by_index(index, mute, cb))
+    /// `last` is the caller's final check, asked as in [`Conn::write_after`].
+    pub fn set_source_mute<E>(
+        &mut self,
+        index: u32,
+        mute: bool,
+        last: impl FnOnce() -> Result<(), E>,
+    ) -> Result<bool, E> {
+        self.write_after(last, |intro, cb| {
+            intro.set_source_mute_by_index(index, mute, cb)
+        })
     }
 }
 
@@ -743,12 +766,28 @@ mod tests {
         assert!(!conn.is_ready());
         let again = Instant::now();
         assert!(conn.sources().is_none());
-        assert!(!conn.set_source_mute(1, true));
+        assert_eq!(
+            conn.set_source_mute(1, true, || Ok::<(), ()>(())),
+            Ok(false)
+        );
         assert!(again.elapsed() < Duration::from_millis(100));
 
         let dropped = Instant::now();
         drop(conn);
         assert!(dropped.elapsed() < Duration::from_secs(1), "drop is prompt");
+    }
+
+    #[test]
+    fn a_write_whose_last_check_says_no_sends_nothing() {
+        let server = FakeServer::start(Then::Stall);
+        let mut conn = Conn::connect_to(Some(&server.path), "Kivori test", &[], |_| {})
+            .expect("the fake server completes the handshake");
+        assert_eq!(
+            conn.set_source_mute(1, true, || Err("over")),
+            Err::<bool, _>("over")
+        );
+        // Had it been sent, the silent server would have left the connection stalled.
+        assert!(conn.is_ready());
     }
 
     #[test]

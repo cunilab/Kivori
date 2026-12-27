@@ -294,11 +294,17 @@ impl InputGuard {
         devices
             .into_iter()
             .map(|device| {
-                self.check()
-                    .map_err(|_| BackendError::Os("the request ended before the write".into()))?;
+                self.before_write()?;
                 Ok(write(device))
             })
             .collect()
+    }
+
+    /// [`Self::check`] as a backend's error. A write that begins with a slow step of its own asks
+    /// this again after that step, as the last thing before it is submitted.
+    pub fn before_write(&self) -> Result<(), BackendError> {
+        self.check()
+            .map_err(|_| BackendError::Os("the request ended before the write".into()))
     }
 
     pub fn check(&self) -> Result<(), ActionError> {

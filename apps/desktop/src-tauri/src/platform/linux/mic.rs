@@ -322,10 +322,14 @@ impl Mic {
     ) -> Result<(), BackendError> {
         let conn = self.link.conn().ok_or(BackendError::NoEndpoint)?;
         // A failed write is left to the read-back to report: the device then still reads live.
-        guard.each(mics, |mic| {
-            let _ = conn.set_source_mute(mic.index, muted);
-        })?;
-        Ok(())
+        guard
+            .each(mics, |mic| {
+                // Asked again under the main loop lock, which can take a while to get.
+                conn.set_source_mute(mic.index, muted, || guard.before_write())
+                    .map(|_| ())
+            })?
+            .into_iter()
+            .collect()
     }
 
     fn devices_now(&mut self) -> Result<Vec<MicDevice>, BackendError> {
@@ -647,7 +651,8 @@ mod tests {
             .expect("unmute all");
         // Restore before asserting, so a failed assertion cannot leave a microphone muted.
         for (index, mute) in &prior {
-            assert!(raw.set_source_mute(*index, *mute), "restore source {index}");
+            let restored = raw.set_source_mute(*index, *mute, || Ok::<(), ()>(()));
+            assert_eq!(restored, Ok(true), "restore source {index}");
         }
         assert!(muted.iter().all(|d| d.mute == MicMute::Muted), "{muted:?}");
         assert_eq!(mics_muted(&muted), Some(true));
