@@ -1417,7 +1417,8 @@ mod tests {
         /// Held, it keeps every version check from answering.
         version_gate: Arc<Mutex<()>>,
         version_asks: Arc<AtomicUsize>,
-        /// Makes the next snapshot take this long to send, and says here when it began.
+        /// Makes the next snapshot with an account of this name take this long to send, and says here
+        /// when it began. A read that just ended sends a snapshot of its own at any moment.
         slow: Arc<Mutex<Slow>>,
         /// Run at each reading of the clock until it says it is done.
         on_clock: OnClock,
@@ -1425,7 +1426,7 @@ mod tests {
 
     type OnClock = Arc<Mutex<Option<Box<dyn FnMut() -> bool + Send>>>>;
     type Trusted = Arc<Mutex<Vec<(Option<PathBuf>, Vec<(&'static str, String)>)>>>;
-    type Slow = Option<(Duration, mpsc::Sender<()>)>;
+    type Slow = Option<(&'static str, Duration, mpsc::Sender<()>)>;
     type Answer = Result<Vec<UsageWindow>, UsageProblem>;
 
     fn places(root: &Path) -> Places {
@@ -1508,8 +1509,9 @@ mod tests {
                 *lock(&installed)
             }),
             Box::new(move |snapshot| {
-                let slow = lock(&slowed).take();
-                if let Some((time, begun)) = slow {
+                let slow = lock(&slowed)
+                    .take_if(|(name, ..)| snapshot.accounts.iter().any(|a| a.name == *name));
+                if let Some((_, time, begun)) = slow {
                     begun.send(()).unwrap();
                     std::thread::sleep(time);
                 }
@@ -2662,7 +2664,7 @@ mod tests {
             setup.service.update(&change).unwrap();
         };
         let (begun, wait) = mpsc::channel();
-        *lock(&setup.slow) = Some((Duration::from_millis(500), begun));
+        *lock(&setup.slow) = Some(("first", Duration::from_millis(500), begun));
         std::thread::scope(|scope| {
             scope.spawn(|| rename("first"));
             wait.recv_timeout(WAIT).unwrap();
