@@ -19,8 +19,8 @@ const DAY: u64 = 24 * 60 * MINUTE;
 const FIVE_HOUR_SPAN: u64 = 20 * MINUTE;
 const FIVE_HOUR_GAP: u64 = 15 * MINUTE;
 const RECENT: u64 = 60 * MINUTE;
-/// How long Buoy goes on showing a message's content.
-const BUOY_KEEPS: u64 = 3_000;
+/// How long the device goes on showing a message's content.
+const DEVICE_KEEPS: u64 = 3_000;
 
 #[derive(Clone, Copy)]
 struct Reading {
@@ -205,9 +205,9 @@ impl UsageHistory {
             let (forecast, forecast_weekday) = match estimate {
                 Estimate::Learning => (Forecast::Learning, None),
                 Estimate::Lasts => (Forecast::Lasts, None),
-                // The projected time has passed, or would while Buoy still shows it: nothing to
+                // The projected time has passed, or would while the device still shows it: nothing to
                 // say until the next reading.
-                Estimate::MayRunOut(at) if at <= now.wall + BUOY_KEEPS => {
+                Estimate::MayRunOut(at) if at <= now.wall + DEVICE_KEEPS => {
                     (Forecast::Learning, None)
                 }
                 Estimate::MayRunOut(at) => local_parts(at)
