@@ -243,11 +243,19 @@ BOOT is the pinhole in the base labelled BOOT; a paperclip reaches it.
   your message.
   It holds versions and status only: no port names, file paths or device IDs.
 
-## AI accounts and the Buoy preview
+## Buoy and your AI accounts
 
-The **AI accounts** page follows your Claude Code and Codex accounts and shows on screen what Buoy,
-a separate round desk device, will show. Buoy itself is not available yet. Kivori does not touch any
-AI tool until you open this page.
+Buoy is a separate round desk device that will show what is left of your Claude Code and Codex plans
+and when an agent needs you. It is not available yet, but its page already works: open it under
+**Buoy** in Settings. It then has its own place in the row on top, and **Hide** takes it out again.
+Kivori does not touch any AI tool until you open this page. Buoy will work beside your other Kivori,
+at the same time.
+
+**The page.** Buoy sits in the middle with its screen live. Click it, or a word beside it, to see
+each of its eight screens. Your accounts are on the left with what each has left; choose one, or
+**Lowest first** to see what Buoy shows by itself. **Edit account** opens its limits, switches and
+name, and **Show a sample alert** shows how Buoy will call you. When an agent starts to need you, the
+page turns to it. On any other page, the Buoy tab says **Needs you**.
 
 **Your accounts.** The first time you open the page, Kivori looks for Claude Code and Codex on this
 computer and adds each account whose sign-in the official program confirms, as Claude, Codex, Claude
@@ -256,16 +264,15 @@ computer and adds each account whose sign-in the official program confirms, as C
 Orca app. It never opens a sign-in file: it asks the official program. The question about alerts
 comes when the search is done. An account you remove stays removed.
 
-A folder Kivori could not check is named on the page, also after you restart it, and **Look again**
-tries it again. It also tries an account again that only could not be saved. A possible charge is
+A folder Kivori could not check is listed under **folders left out**, also after you restart it, and
+**Look again** tries it again. It also tries an account again that only could not be saved. A possible charge is
 different: if a check may have cost money, and no sign-in was confirmed or the account could not be
 saved, the page names the folder separately and **Look again** leaves it out. The search only repeats
 when you ask.
 
-**Add by hand.** For any other folder, or one the page says it could not check, choose **Add by
-hand**, pick the tool, give it a short name and choose the folder. Two accounts of one tool need two
+**Add an account.** For any other folder, or one that was left out, choose **Add an account**, pick the tool, give it a short name and choose the folder. Two accounts of one tool need two
 folders. Sign in with the tool's own steps, which the page shows; Kivori never sees or stores your
-password. **Test** reads the usage now.
+password. **Read now** reads the usage at once.
 
 **Usage.** With **Read usage** on, Kivori reads each account every few minutes and after an agent
 finishes. The screens show the percentage **left**: green above 20, amber at 20 or less, red at 5 or

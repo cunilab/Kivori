@@ -69,7 +69,7 @@ evidence (see [roadmap.md](roadmap.md#m4-v1)).
   orchestration.
 - Implicit chords, implicit key-repeat, split rotary directions, guessing sub-apps.
 - Replaying input or transients after reconnect; auto-restarting uncertain host jobs.
-- More than one Active Kivori; Passive as Monitor Mode; waking the host.
+- More than one Active Kivori for the same job; Passive as Monitor Mode; waking the host.
 - Process injection, memory inspection or anti-cheat hooks to detect overlays.
 - Silent flashing, unauthenticated or known-incompatible installs, fake progress.
 - Firmware downloaded apart from the app (it ships inside the app; ADR-0014 keeps the format open).
@@ -277,7 +277,10 @@ Timings are initial targets. They may be tuned; the rule behind them may not cha
 - The recovery hold works without Desktop, in any link state, in Passive, in Protected and
   from Display Sleep. It shows truthful progress and never erases config. Factory reset
   is a separate, harder procedure.
-- One Active Kivori per session. Others are Passive: no mappings, no mirroring, recovery works.
+- One Active Kivori per session for each job: one that controls the computer (Pip) and one that only
+  shows (Buoy). The two work at the same time and never wait for each other. A second one of the same
+  job is Passive: no mappings, no mirroring, recovery works. Buoy has no hardware or wire protocol
+  yet, so this version still talks to one device.
 
 ### Permissions and protected contexts (US6)
 
@@ -297,10 +300,11 @@ Timings are initial targets. They may be tuned; the rule behind them may not cha
 - A splash screen covers a real startup only: buddy, version and one honest status line, with
   indeterminate motion. It is skipped on a fast start and on a hidden start at login, and it never
   delays a ready app.
-- AI accounts and the Buoy preview ([ADR-0020](./adr/0020-ai-usage-and-agent-alerts.md)) are off
-  until an account is added. Usage is read by the official Claude Code and Codex programs, which
-  contact their own services; alerts stay on the computer. Kivori never answers an agent or switches
-  an account. The Buoy device itself is not part of this beta.
+- Buoy's page, with the AI accounts behind it
+  ([ADR-0020](./adr/0020-ai-usage-and-agent-alerts.md)), is off until it is opened from Settings.
+  Nothing is looked for before that. Usage is read by the official Claude Code and Codex programs,
+  which contact their own services; alerts stay on the computer. Kivori never answers an agent or
+  switches an account. The Buoy device itself is not part of this beta.
 
 ### Configuration and users (US11)
 

@@ -26,7 +26,6 @@ import {
   type Reading,
   type Tone,
 } from './buoy';
-import './buoy.css';
 
 export const BUOY_SCREENS = [
   'level',
@@ -65,7 +64,18 @@ const STATE_COLOR: Record<AiSessionState, string> = {
 
 type Eyes = Face | 'happy' | 'wide';
 
+/** The eyes look where the figure tells them to, and blink. */
 function eyes(kind: Eyes): ReactElement {
+  return (
+    <g className="buoy-eyes">
+      <g className={kind === 'calm' || kind === 'worried' ? 'buoy-blink' : undefined}>
+        {eyeShapes(kind)}
+      </g>
+    </g>
+  );
+}
+
+function eyeShapes(kind: Eyes): ReactElement {
   switch (kind) {
     case 'calm':
       return (
@@ -220,8 +230,9 @@ function level(
   const { left, window } = found;
   const [fill, line] = TONES[tone(left)];
   const surface = 240 - left * 2.4;
-  let wave = `M0 ${surface}`;
-  for (let x = 0; x < 360; x += 60) wave += `q30 ${(x / 60) % 2 ? 9 : -9} 60 0`;
+  // Wider and deeper than the screen, so it still covers it while the water tilts.
+  let wave = `M-60 ${surface}`;
+  for (let x = 0; x < 480; x += 60) wave += `q30 ${(x / 60) % 2 ? 9 : -9} 60 0`;
   const low = left <= 20;
   const name = clip(displayName(account, accounts), 16);
   const lines: Line[] =
@@ -249,9 +260,11 @@ function level(
               <circle cx="120" cy="120" r="118" />
             </clipPath>
             <g clipPath={`url(#${clipId})`}>
-              <g className="buoy-wave">
-                <path d={`${wave}V250H0Z`} fill={fill} />
-                <path d={wave} fill="none" stroke={line} strokeWidth="4" />
+              <g className="buoy-water">
+                <g className="buoy-wave">
+                  <path d={`${wave}V310H-60Z`} fill={fill} />
+                  <path d={wave} fill="none" stroke={line} strokeWidth="4" />
+                </g>
               </g>
             </g>
           </>

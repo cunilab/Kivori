@@ -2,6 +2,7 @@
 @import './styles/desk.css';
 @import './styles/panel.css';
 @import './styles/pages.css';
+@import './styles/buoy.css';
 
 /* Tailwind scans the shared components for utility classes. */
 @source '../../../packages/ui/src';

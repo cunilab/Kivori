@@ -7,7 +7,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../App';
+import { setBuoyPage } from '../features/ai/buoy-page';
 import { setDevMode } from '../lib/dev-mode';
+import { mockResetAi } from '../lib/ipc/mock-ai';
 
 type User = ReturnType<typeof userEvent.setup>;
 const DEV_MODE_KEY = 'kivori.developerMode';
@@ -29,6 +31,7 @@ function connect(first: ConnectionStatusDto): (next: ConnectionStatusDto) => voi
 beforeEach(() => {
   history.replaceState({}, '', '/');
   localStorage.clear();
+  mockResetAi();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -52,6 +55,31 @@ describe('App shell', () => {
     expect(await screen.findByText('Plug in your Kivori')).toBeInTheDocument();
     expect(nav().getByRole('button', { name: 'Kivori' })).toBeInTheDocument();
     expect(screen.getByTestId('status')).toHaveTextContent('Not connected');
+  });
+
+  it('looks for AI accounts only once Buoy is opened from Settings', async () => {
+    const user = userEvent.setup();
+    const search = vi.spyOn(ipc, 'searchAiAccounts');
+    render(<App />);
+    await go(user, 'Settings');
+    expect(nav().queryByRole('button', { name: 'Buoy' })).not.toBeInTheDocument();
+    expect(search).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Open Buoy' }));
+    expect(nav().getByRole('button', { name: 'Buoy' })).toHaveAttribute('aria-current', 'page');
+    await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith(false));
+    expect(await screen.findByText('No accounts found')).toBeVisible();
+  });
+
+  it('says on Buoy’s tab that an agent waits, except on its own page', async () => {
+    history.replaceState({}, '', '/?ai=sample');
+    setBuoyPage(true);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await nav().findByRole('button', { name: 'Buoy Needs you' }));
+    expect(nav().getByRole('button', { name: 'Buoy' })).toBeInTheDocument();
+    await go(user, 'Macros');
+    expect(nav().getByRole('button', { name: 'Buoy Needs you' })).toBeInTheDocument();
+    act(() => setBuoyPage(false));
   });
 
   it('marks the current page and moves the focus to its title', async () => {

@@ -3,6 +3,8 @@ import type { KeyboardEvent, ReactElement } from 'react';
 import { toast } from 'sonner';
 import { Toaster } from '@kivori/ui/components/sonner';
 import { TooltipProvider } from '@kivori/ui/components/tooltip';
+import { BuoyPage } from './features/ai/BuoyPage';
+import { setBuoyPage, useBuoyPage } from './features/ai/buoy-page';
 import { DeskPage } from './features/desk/DeskPage';
 import type { DeskPanel } from './features/desk/panel';
 import { useNotices } from './features/desk/use-notices';
@@ -16,6 +18,7 @@ import { SettingsPage } from './features/settings/SettingsPage';
 import { useActionCatalog, usePlatform } from './hooks/use-computer';
 import {
   uiConnection,
+  useAiSnapshot,
   useAppInfo,
   useConfig,
   useConnectionStatus,
@@ -36,7 +39,7 @@ import { format, strings } from './lib/i18n/strings';
 import { useTheme } from './lib/theme';
 import { errorText } from './lib/utils';
 
-type PageId = 'desk' | 'macros' | 'settings';
+type PageId = 'desk' | 'buoy' | 'macros' | 'settings';
 
 const nav = strings.navigation;
 
@@ -100,6 +103,8 @@ export function App(): ReactElement {
   const platform = usePlatform();
   const product = useProduct(connection);
   const devMode = useDevMode();
+  const ai = useAiSnapshot();
+  const hasBuoy = useBuoyPage();
   // `null` (not answered yet) shows the normal layout: the native answer takes a few milliseconds.
   const onboarding = useOnboarding();
   const ui = uiConnection(connection);
@@ -214,9 +219,13 @@ export function App(): ReactElement {
   const status = standing(ui, connection, notices.firmware.running);
   const pages: [PageId, string][] = [
     ['desk', product.name],
+    ...(hasBuoy ? ([['buoy', nav.buoy]] as [PageId, string][]) : []),
     ['macros', nav.macros],
     ['settings', nav.settings],
   ];
+  // Its own page shows this in full, so the row on top says it only from another page.
+  const agentWaits =
+    page !== 'buoy' && ai?.sessions.some((session) => session.state === 'needsYou') === true;
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape' && !event.defaultPrevented && panel) setPanel(null);
   };
@@ -237,6 +246,12 @@ export function App(): ReactElement {
                 }}
               >
                 {name}
+                {id === 'buoy' && agentWaits ? (
+                  <>
+                    {' '}
+                    <span className="nav-alert">{strings.ai.page.needsYou}</span>
+                  </>
+                ) : null}
               </button>
             ))}
           </nav>
@@ -294,12 +309,18 @@ export function App(): ReactElement {
             onRestore={() => setRestoring(true)}
             statusText={status.text}
           />
+        ) : page === 'buoy' ? (
+          <BuoyPage />
         ) : page === 'macros' ? (
           <MacrosPage config={config} catalog={catalog} platform={platform} startNew={newMacro} />
         ) : (
           <SettingsPage
             connection={connection}
             appInfo={appInfo}
+            onOpenBuoy={() => {
+              setBuoyPage(true);
+              go('buoy');
+            }}
             onRunSetupAgain={() => {
               onboarding.restart().catch(() => toast.error(strings.onboarding.runAgain.failed));
             }}

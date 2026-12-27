@@ -103,7 +103,7 @@ export function makeInk(size: number): Ink {
 }
 
 /** A value on a spring: `to` is where it is pulled, `at` where it is now. */
-class Spring {
+export class Spring {
   at = 0;
   to = 0;
   speed = 0;

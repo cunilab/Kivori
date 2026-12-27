@@ -25,6 +25,11 @@ state. The device page holds what Home, Controls, Display and Device used to:
 - **One message at a time** above the device, chosen by `features/desk/notice.ts`, most pressing
   first: a running or failed firmware update, the connection, recovered settings, a permission a
   binding needs, an app update, a firmware offer, a live microphone. Nothing else opens by itself.
+- **Buoy's page** (ADR-0020) is a fourth page beside the device's, shown once it is opened from
+  Settings. It needs no Kivori device, and its screen is a preview drawn by the app: the round body
+  is a stand-in, since Buoy has no enclosure yet. Opening the page is what starts the first search
+  for accounts. While another page is open, its tab says when an agent needs the person. Hiding the
+  page changes no account and no alert.
 - **Profile in use.** Kivori's own window keeps the profile of the app that was in front before it,
   so opening the settings does not change what the device does.
 

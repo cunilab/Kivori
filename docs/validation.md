@@ -2052,3 +2052,16 @@ WKWebView or WebKitGTK window, a real device, and a real screen reader. Open row
       device; the failure names what to do next
 - [ ] D.7 First run on a clean user, Windows and macOS | setup ends on the device page; Finish applies
       launch at login, Skip setup does not
+
+### Buoy's page
+
+Checked the same way, with the sample accounts of the browser mock. **Not checked:** a real window, a
+real reading or alert on this page, and Buoy itself, which has no hardware yet. Open rows:
+
+- [ ] D.8 Open Buoy from Settings with real Claude Code and Codex sign-ins | the first search runs only
+      then, and the accounts, the alerts question and the folders left out show as they are
+- [ ] D.9 Move the mouse over Buoy on Windows, macOS and Linux | the body leans, the screen stays exactly
+      on the glass with sharp text, the water tilts and the eyes follow
+- [ ] D.10 Let an agent ask for approval with the page open, then with another page open | Buoy hops and
+      shows who waits; the Buoy tab says "Needs you"
+- [ ] D.11 Use Pip while an agent waits | Pip's profile, knob and keys are not affected

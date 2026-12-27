@@ -12,7 +12,7 @@ Buoy, a second small desk device with a round screen, will show how much of an A
 
 **Accounts.** An account is one sign-in of one tool, told apart by its configuration folder: provider, a name of up to 16 characters, the folder, usage on or off, alerts on or off. `ai-accounts.json` in the app's data folder holds up to 12 of them, the folders of removed accounts, the folders a search could not check or will not ask about again, and no secret. A new tool is one file under `src/ai/providers/`, one `Provider` variant and its webview names.
 
-**Finding accounts.** Kivori finds sign-ins itself. The first search runs when the person first opens the AI accounts page, not at app start, so a computer whose owner never opens it sees no new activity; "Look again" repeats it. Only the folders of this list that exist are looked at, the disk is never searched, and no file in a folder is opened:
+**Finding accounts.** Kivori finds sign-ins itself. The first search runs when the person first opens Buoy's page, not at app start, so a computer whose owner never opens it sees no new activity; "Look again" repeats it. Only the folders of this list that exist are looked at, the disk is never searched, and no file in a folder is opened:
 
 | Tool        | Folder                                                  | Confirmed in                             |
 | ----------- | ------------------------------------------------------- | ---------------------------------------- |

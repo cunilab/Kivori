@@ -11,6 +11,7 @@ vi.mock('@/lib/ipc', async (importOriginal) => {
   return { ...real, resetConfig: vi.fn(real.resetConfig) };
 });
 import * as ipc from '@/lib/ipc';
+import { setBuoyPage } from '../../ai/buoy-page';
 import { SettingsPage } from '../SettingsPage';
 
 const appInfo: AppInfoDto = {
@@ -19,11 +20,12 @@ const appInfo: AppInfoDto = {
   protocolVersion: { major: 0, minor: 1 },
   deviceStudioEnabled: false,
 };
-const view = (onRunSetupAgain = vi.fn()) => (
+const view = (onRunSetupAgain = vi.fn(), onOpenBuoy = vi.fn()) => (
   <TooltipProvider>
     <SettingsPage
       connection={connectionFixture()}
       appInfo={appInfo}
+      onOpenBuoy={onOpenBuoy}
       onRunSetupAgain={onRunSetupAgain}
     />
   </TooltipProvider>
@@ -42,6 +44,7 @@ describe('SettingsPage', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Kivori on this computer',
       'Updates',
+      'Buoy',
       'Help',
     ]);
     expect(await screen.findByRole('switch', { name: 'Start with Windows' })).toBeInTheDocument();
@@ -62,6 +65,18 @@ describe('SettingsPage', () => {
     expect(document.documentElement).not.toHaveClass('dark');
     await user.click(choice('Match system'));
     expect(localStorage.getItem('kivori.theme')).toBeNull();
+  });
+
+  it('opens the Buoy page, and offers to hide it only while it is shown', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn(() => setBuoyPage(true));
+    render(view(undefined, open));
+    expect(screen.queryByRole('button', { name: 'Hide the Buoy page' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open Buoy' }));
+    expect(open).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Hide the Buoy page' }));
+    expect(localStorage.getItem('kivori.buoyPage')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hide the Buoy page' })).not.toBeInTheDocument();
   });
 
   it('runs setup again', async () => {

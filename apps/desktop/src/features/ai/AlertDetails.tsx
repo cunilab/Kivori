@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
-import { Button } from '@kivori/ui/components/button';
+import { TextAct } from '@/components/kivori/parts';
 import { format, strings } from '@/lib/i18n/strings';
 import type { AiHookPreviewDto } from '@/lib/ipc/types';
 
@@ -15,18 +15,11 @@ export function AlertRefusal({
   onClose: () => void;
 }): ReactElement {
   return (
-    <div className="flex items-start justify-between gap-2">
-      <p role="alert" className="text-sm wrap-anywhere text-destructive">
-        {message}
-      </p>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={`${t.recovery.close}: ${title}`}
-        onClick={onClose}
-      >
+    <div className="refusal">
+      <p role="alert">{message}</p>
+      <TextAct aria-label={`${t.recovery.close}: ${title}`} onClick={onClose}>
         {t.recovery.close}
-      </Button>
+      </TextAct>
     </div>
   );
 }

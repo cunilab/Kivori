@@ -6,6 +6,7 @@ import type { AppInfoDto, ConnectionStatusDto } from '@/lib/ipc/types';
 import { strings } from '@/lib/i18n/strings';
 import { setTheme, useTheme, type ThemeChoice } from '@/lib/theme';
 import { errorText } from '@/lib/utils';
+import { setBuoyPage, useBuoyPage } from '../ai/buoy-page';
 import { DeveloperTools } from '../developer/DeveloperTools';
 import { useReport } from '../device/use-report';
 import { AccessibilityStatus } from '../permissions/AccessibilityStatus';
@@ -70,14 +71,39 @@ function ResetEverything(): ReactElement {
   );
 }
 
+/** The display for AI usage: its page is opened from here, and can be put away again. */
+function BuoySetting({ onOpen }: { onOpen: () => void }): ReactElement {
+  const shown = useBuoyPage();
+  const b = t.buoy;
+  return (
+    <section aria-labelledby="settings-buoy">
+      <h2 id="settings-buoy">{strings.navigation.buoy}</h2>
+      <Line title={b.title} hint={shown ? b.shown : b.body}>
+        <div className="acts">
+          {shown ? (
+            <Act aria-label={b.hideLabel} onClick={() => setBuoyPage(false)}>
+              {b.hide}
+            </Act>
+          ) : null}
+          <Act aria-label={b.openLabel} onClick={onOpen}>
+            {b.open}
+          </Act>
+        </div>
+      </Line>
+    </section>
+  );
+}
+
 /** Settings: what belongs to this computer and not to a control: one page, no tabs. */
 export function SettingsPage({
   connection,
   appInfo,
+  onOpenBuoy,
   onRunSetupAgain,
 }: {
   connection: ConnectionStatusDto | null;
   appInfo: AppInfoDto | null;
+  onOpenBuoy: () => void;
   onRunSetupAgain: () => void;
 }): ReactElement {
   const { theme } = useTheme();
@@ -102,6 +128,7 @@ export function SettingsPage({
           <h2 id="settings-updates">{t.updates}</h2>
           <AppUpdates />
         </section>
+        <BuoySetting onOpen={onOpenBuoy} />
         <section aria-labelledby="settings-help">
           <h2 id="settings-help">{t.help}</h2>
           <Line

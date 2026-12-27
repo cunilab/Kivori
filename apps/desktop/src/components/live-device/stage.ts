@@ -66,8 +66,11 @@ function studioLight(renderer: WebGLRenderer): Texture {
   return texture;
 }
 
+/** What a figure covers of the desk. */
+export type Footprint = 'box' | 'round';
+
 /** The soft dark patch right under the figure, where the desk is hidden from the light. */
-function contactPatch(): CanvasTexture {
+function contactPatch(footprint: Footprint): CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -78,7 +81,9 @@ function contactPatch(): CanvasTexture {
     for (let x = 0; x < size; x++) {
       const dx = Math.max(0, Math.abs(x - 128) - 66) / 62;
       const dy = Math.max(0, Math.abs(y - 128) - 72) / 56;
-      const away = Math.min(1, Math.hypot(dx, dy));
+      const beside =
+        footprint === 'box' ? Math.hypot(dx, dy) : (Math.hypot(x - 128, y - 128) - 60) / 60;
+      const away = Math.max(0, Math.min(1, beside));
       image.data[(y * size + x) * 4 + 3] = 120 * (1 - away) ** 2.8;
     }
   }
@@ -98,7 +103,7 @@ export class Stage {
   private goal: Shot = { ...DEFAULT_SHOT };
   private placed = false;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, footprint: Footprint = 'box') {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
@@ -128,7 +133,7 @@ export class Stage {
     floor.receiveShadow = true;
     this.contact = new Mesh(
       new PlaneGeometry(168, 172),
-      new MeshBasicMaterial({ map: contactPatch(), transparent: true, depthWrite: false }),
+      new MeshBasicMaterial({ map: contactPatch(footprint), transparent: true, depthWrite: false }),
     );
     this.contact.rotation.x = -Math.PI / 2;
     this.contact.position.set(0, 0.15, 3);
