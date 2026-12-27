@@ -19,6 +19,8 @@ const DAY: u64 = 24 * 60 * MINUTE;
 const FIVE_HOUR_SPAN: u64 = 20 * MINUTE;
 const FIVE_HOUR_GAP: u64 = 15 * MINUTE;
 const RECENT: u64 = 60 * MINUTE;
+/// How long Buoy goes on showing a message's content.
+const BUOY_KEEPS: u64 = 3_000;
 
 #[derive(Clone, Copy)]
 struct Reading {
@@ -203,8 +205,11 @@ impl UsageHistory {
             let (forecast, forecast_weekday) = match estimate {
                 Estimate::Learning => (Forecast::Learning, None),
                 Estimate::Lasts => (Forecast::Lasts, None),
-                // The projected time has passed: nothing to say until the next reading.
-                Estimate::MayRunOut(at) if at <= now.wall => (Forecast::Learning, None),
+                // The projected time has passed, or would while Buoy still shows it: nothing to
+                // say until the next reading.
+                Estimate::MayRunOut(at) if at <= now.wall + BUOY_KEEPS => {
+                    (Forecast::Learning, None)
+                }
                 Estimate::MayRunOut(at) => local_parts(at)
                     .map_or((Forecast::Unavailable, None), |(minute, weekday)| {
                         (Forecast::MayRunOut(minute), weekday)
@@ -760,6 +765,31 @@ mod tests {
         assert!(matches!(estimate(20, 20, 99.0), Forecast::MayRunOut(_)));
         assert_eq!(estimate(20, 21, 99.0), Forecast::Learning);
         assert_eq!(estimate(20, 24, 99.0), Forecast::Learning);
+    }
+
+    #[test]
+    fn a_projected_time_that_buoy_could_still_show_once_it_has_passed_is_not_sent() {
+        let start = DAY;
+        let reset = start + 300 * MINUTE;
+        let mut history = UsageHistory::default();
+        let mut estimate = |read: u64, used, wall| {
+            let at = start + read * MINUTE;
+            let snapshot = usage(WindowKind::FiveHour, Some(300), at, reset, used);
+            history
+                .details(1, 2, &snapshot, Now { wall, up: wall }, clock)
+                .accounts[0]
+                .forecast
+        };
+        for (minutes, used) in [(0, 79.0), (5, 84.0), (10, 89.0), (15, 94.0)] {
+            estimate(minutes, used, start + minutes * MINUTE);
+        }
+        // Out one minute after the reading at minute 20. Buoy shows a message for up to 3 s.
+        let out = start + 21 * MINUTE;
+        assert!(matches!(
+            estimate(20, 99.0, out - 4_000),
+            Forecast::MayRunOut(_)
+        ));
+        assert_eq!(estimate(20, 99.0, out - 3_000), Forecast::Learning);
     }
 
     #[test]
