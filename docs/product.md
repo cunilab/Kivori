@@ -140,6 +140,8 @@ Timings are initial targets. They may be tuned; the rule behind them may not cha
 
 - The profile follows stable OS keyboard/window focus, never hover. New focus commits
   after **300-500 ms** of stability.
+- Kivori's own window is not an app to control: while it is in front, the profile of the app before
+  it stays in use.
 - Deliberate input commits a valid pending foreground app at once (after the Protected
   check). General is never a stand-in during a race.
 - A gesture stays bound to the context where it began. If that app disappears, the
@@ -267,6 +269,8 @@ Timings are initial targets. They may be tuned; the rule behind them may not cha
 - A gesture that starts in Display Sleep is wake-only for its whole length. In Dim or Low
   Motion, input runs normally. Passive vibration or USB activity does not wake the
   display; a narrow set of urgent states (incoming call, mic going live) may.
+- The device drawn in Desktop is a simulation the user can operate, never a mirror of the hand on
+  the real one. Selecting a control there never runs it; turning the knob there moves only a volume.
 - Desktop `Test Action` / `Preview Buddy State` may wake Display Sleep, keep the idle age,
   and sleep again ~1 s after feedback. They count as deliberate input but never bypass
   Protected, permission, assignment or takeover rules.

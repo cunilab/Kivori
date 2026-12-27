@@ -5,42 +5,56 @@ contract in `kivori-model`; they describe implemented messages, not inferred pro
 The backend supplies current-session effective capabilities. Live UI additionally requires a
 connected session with a known identity. Retained metadata never authorizes a live action.
 
-## Navigation and configuration
+## The window
 
-Home, Controls, Display and Device stay available in every connection state. Controls and Display
-contain settings saved on this computer, so disconnecting or changing products never hides their
-editors. All control-id bindings stay stored and editable, including controls absent on the current
-device. Unsupported control rows are marked **Saved only** after identity resolves. Host-only
-**Test** actions retain the existing action catalog, permission checks and countdown; they do not
-require a connected device.
+Three pages: the device's own page (named after the connected product, or the last one that was;
+"Kivori" before any), **Macros** and **Settings**. All three stay available in every connection
+state. The device page holds what Home, Controls, Display and Device used to:
 
-Developer is always visible. Its master toggle defaults off and owns Diagnostics, Activity,
-Social reactions and Device Studio. Studio also requires its static frontend build gate and native
-build flag; its renderer, playback and reaction previews work offline. Device and Developer both
-expose basic Copy diagnostics with the toggle off. Only the active tool mounts, so leaving Internals
-or switching the toggle off stops its polling. A removed focused control returns focus to the page
-title; Developer itself stays available when its tools are turned off.
+- **The device, live.** Where the product declares a supported control layout and the window has
+  WebGL2, the page draws it in 3D with its screen, and the knob, keys and screen are handles for
+  their settings. Otherwise it shows the flat figure or the product's own artwork. The words around
+  it say what each control does in the shown profile and are the keyboard way to reach the same
+  panels. The picture is a simulation: IPC carries no input source, so it never claims to mirror the
+  hand on the real device.
+- **Selecting never runs an action.** A press in the picture opens the control's panel. **Try it**
+  runs the saved action through `test_action` / `test_rotate`. Turning the knob in the picture calls
+  `turn_volume`, which moves only a volume binding and refuses shortcuts and the profile picker.
+- **One panel at a time** beside the device: a control, the screen, this computer, the device's
+  details, updates, permissions, a profile or adding an app.
+- **One message at a time** above the device, chosen by `features/desk/notice.ts`, most pressing
+  first: a running or failed firmware update, the connection, recovered settings, a permission a
+  binding needs, an app update, a firmware offer, a live microphone. Nothing else opens by itself.
+- **Profile in use.** Kivori's own window keeps the profile of the app that was in front before it,
+  so opening the settings does not change what the device does.
 
-Copy diagnostics reads the safe base on demand. Developer mode may add only internals already
-observed by the active instrumentation in the same connection generation. The optional envelope
-labels fresh (at most five seconds old), stale or unavailable data; stale and unavailable entries
-carry no measurements. Report age starts at native receipt, so cached IPC reads do not renew it.
-Session transitions, polling failures and leaving instrumentation invalidate the frontend cache;
-late replies cannot restore it. Copy never starts internals polling.
+Settings saved on this computer stay editable while disconnected and across products. All control-id
+bindings stay stored, including controls absent on the current device; those read **Not on this
+device** once identity resolves. **Try it** keeps the existing action catalog, permission checks and
+countdown and does not require a connected device.
 
-Home shows a small Link health card only while developer mode is on. It uses current connection
-status for link state and consecutive retries, and the existing safe diagnostics cache for the
-native reconnect total since app start (excluding the first connection). Cache reads occur about
-once a second only while the card is mounted and the window is visible. Missing, failed or
-mismatched-session totals remain unavailable. Home never requests device internals or activity
-history, and turning developer mode off or leaving Home stops these reads.
+Settings ends with **Developer tools**, off by default per computer: Activity, Versions and link
+(diagnostics with protocol and state), Inside the device (internals), Social reactions and Device
+Studio. Studio also requires its static frontend build gate and native build flag; its renderer,
+playback and reaction previews work offline. Only the open tool mounts, so closing Internals or
+switching the tools off stops its polling. When a focused control goes away, focus returns to the
+page title.
+
+**Copy a report** (in the device's details and in Settings) reads the safe base on demand, with the
+developer tools on or off. With them on it may add only internals already observed by the active
+instrumentation in the same connection generation. The optional envelope labels fresh (at most five
+seconds old), stale or unavailable data; stale and unavailable entries carry no measurements. Report
+age starts at native receipt, so cached IPC reads do not renew it. Session transitions, polling
+failures and leaving instrumentation invalidate the frontend cache; late replies cannot restore it.
+Copying never starts internals polling.
 
 Catalog name/model and an optional artwork key are exposed on `DeviceInfoDto.presentation`, never
 inside copied diagnostics. Shipping builds reject names/models/art keys over the IPC limit of 96
-UTF-16 units. Home, Welcome and Tour show those labels and only that product's bundled artwork for
+UTF-16 units. The device page and setup show those labels and only that product's bundled artwork for
 a known current connected product/board. Missing/pending/unknown/disconnected identities never
 borrow another product's picture; missing/failed artwork uses a neutral figure unless that product
-declares a supported control layout. Display keeps its existing software-view illustrations.
+declares a supported control layout. While the cable is out, the page keeps the last product's name
+and layout (stored on this computer) with a dark screen.
 
 Catalog `image` is empty or a lowercase kebab-case `.png` filename directly inside its product
 directory. The build refuses symlinks, missing or malformed files, APNG, files over 512 KiB and
@@ -53,38 +67,37 @@ image errors cannot retain the wrong image. Optional `control_layout = "rotary-t
 declares the supported interactive geometry; absent layouts stay neutral or use catalog art. Layout
 metadata is not capability authorization, and controls remain gated by the current session.
 
-Setup uses the same effective control rules as Controls. Plug-in Continue requires a known usable
-current session, including compatible legacy baseline sessions; a transport connection alone is
+Setup uses the same effective control rules as the device page. Plug-in Continue requires a known
+usable current session, including compatible legacy baseline sessions; a transport connection alone is
 insufficient. Pending identity waits, unknown identity suggests updating the app, and identity-only
-firmware points to Device after setup. Skip remains available and BOOT recovery is unchanged.
+firmware says it needs attention. **Go on without it** and BOOT recovery remain available.
 
-The Tour is a non-blocking guide, not a hardware test. It lists rotary input, push-switch and context
-buttons only when their effective capabilities are present. It has no completion ticks or retained
-progress: host volume changes and generic action results cannot identify physical controls or the
-session that produced them. Continue remains available, including offline and when no controls are
-available. The step list stays stable through capability/session changes (only the existing host
-permission filter applies). Attributed input verification would require separate backend/IPC work.
+The last step, **Now try it**, is a suggestion, not a hardware test. It names rotary input, push-switch
+and context buttons only when their effective capabilities are present. It has no completion ticks:
+host volume changes and generic action results cannot identify physical controls or the session that
+produced them. The step list stays stable through capability/session changes (only the host permission
+filter applies). Attributed input verification would require separate backend/IPC work.
 
-Customization keeps saved view/Buddy editors available in every session state, with `Saved only`
-notes whenever the current session lacks their features, including offline. Profile guidance is
-generic; middle-button pin guidance requires physical/context-button support. Product switches
-change guidance only and never write configuration. Launch-at-login consent is still applied only
-on Finish; Skip setup leaves it unchanged.
+**Make it yours** keeps the starting view and the buddy editable in every session state, with `Saved
+only` whenever the current session lacks their features, including offline. Product switches change
+guidance only and never write configuration. Launch-at-login consent is applied only on Finish; Skip
+setup leaves it unchanged.
 
 ## Surface mapping
 
 | Surface                                                     | Current rule                                                                                                                                                                                             |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Home computer monitoring, microphone, media and last action | Host readings and host action outcomes; independent of device capabilities. Unknown readings retain their existing unavailable explanations.                                                             |
-| Controls Test / rotary Test                                 | Host action execution, available offline and before identity resolves. Normal action validation and protected-foreground rules still apply; device feedback uses effective session support.              |
-| Home product figure and setup figures                       | Catalog name/model only for a current connected identity with both product and board known. Only that product’s bundled artwork, otherwise a neutral figure; never infer hardware art from capabilities. |
+| This computer: volume, microphones, media, load and last action | Host readings and host action outcomes; independent of device capabilities. Unknown readings retain their existing unavailable explanations.                                                             |
+| Try it | Host action execution, available offline and before identity resolves. Normal action validation and protected-foreground rules still apply; device feedback uses effective session support.              |
+| The device in the page and in setup | Catalog name/model only for a current connected identity with both product and board known. Only that product’s bundled artwork, otherwise a neutral figure; never infer hardware art from capabilities. |
 | Setup Plug-in Continue                                      | Known current usable session, including legacy baseline; pending/unknown/identity-only cannot pass as ready. Skip stays available.                                                                       |
-| Setup Tour                                                  | Non-blocking guidance using the same rotary/push-switch/context-button rules as Controls; no hardware verification or progress inferred from host status.                                                |
-| Setup saved view/Buddy                                      | Always editable; `Saved only` without the applicable current feature, including offline. Pin hint only with physical/context-button support.                                                             |
-| Home Showing chip, Change view                              | `deskStatusV1`.                                                                                                                                                                                          |
-| Home Buddy report                                           | A current, resolved, usable session with an actual reported state. This is baseline protocol data, not proof of transient reaction support.                                                              |
-| Developer Social reactions                                  | Developer mode and `mascotInteraction`. Direct reaction controls are absent from Home and Display.                                                                                                       |
-| Display Show now                                            | `deskStatusV1`, checked again by the backend. All five modes belong to this capability, including Buddy and Media.                                                                                       |
+| Setup: Now try it | Non-blocking guidance using the same rotary/push-switch/context-button rules as the device page; no hardware verification or progress inferred from host status.                                                |
+| Setup saved view/Buddy                                      | Always editable; `Saved only` without the applicable current feature, including offline.                                                             |
+| Screen panel: what it shows now | `deskStatusV1`.                                                                                                                                                                                          |
+| Buddy report (the drawn screen, Versions and link) | A current, resolved, usable session with an actual reported state. This is baseline protocol data, not proof of transient reaction support.                                                              |
+| Turning the knob in the picture | A volume binding only (`turn_volume`), through the host; available offline like Try it. Holding it while turning only walks the profile list in the window. |
+| Developer Social reactions                                  | Developer mode and `mascotInteraction`. Direct reaction controls are nowhere else.                                                                                                       |
+| Screen panel: Show now | `deskStatusV1`, checked again by the backend. All five modes belong to this capability, including Buddy and Media.                                                                                       |
 | Saved default and secondary view                            | Always editable. Default view requires `deskStatusV1` to reach the device; secondary view requires physical input, push-switch and double-press support to be invoked.                                   |
 | Saved brightness                                            | Always editable; sent through `BuddySettings` only with `idleLifeV1`.                                                                                                                                    |
 | Saved buddy settings                                        | Always editable; used by device idle life (`idleLifeV1`) or desktop reactions (`mascotInteraction`).                                                                                                     |
@@ -96,7 +109,7 @@ on Finish; Skip setup leaves it unchanged.
 | Context buttons                                             | `physicalInputV1` and `contextButtonsV1`.                                                                                                                                                                |
 | Device Studio reaction preview                              | Host renderer always; request device playback only with `mascotInteraction`.                                                                                                                             |
 | Device Studio Mirror                                        | Sendable state and a usable live session. Pending, unknown, disconnected and identity-only recovery sessions cannot change a later device's desired state.                                               |
-| Developer Device Internals                                  | Active Diagnostics tool with developer mode on, plus effective `deviceInternalsV1`; the existing visible-card polling and backend snapshot rules remain.                                                 |
+| Developer Inside the device | Active Diagnostics tool with developer mode on, plus effective `deviceInternalsV1`; the existing visible-card polling and backend snapshot rules remain.                                                 |
 
 Production desired-state changes retain the user's choice while offline or unresolved, then sync it
 only to a usable session. Studio Mirror deliberately does not stage state for a later device.
@@ -121,16 +134,16 @@ The remaining message capabilities do not hide host readings or saved editors:
 | Capability          | Surface or behavior                                                                                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `presentationV1`    | The native rotary pipeline's transient device overlay; no separate desktop navigation item.                                                                  |
-| `actionFeedbackV1`  | Device-side action outcome messages. Home and Controls still show native host outcomes without it.                                                           |
+| `actionFeedbackV1`  | Device-side action outcome messages. The app still shows native host outcomes without it.                                                           |
 | `controlLabelsV1`   | Labels sent to the device. Saved binding labels remain editable without it.                                                                                  |
 | `hostTakeoversV1`   | Native sleep/update lifecycle messages; no feature page is hidden by this bit.                                                                               |
 | `quietAckV1`        | Native trigger-feedback rendering policy; no extra desktop control.                                                                                          |
 | `micStateV1`        | Device microphone indicator messages. Host microphone readings remain available independently.                                                               |
 | `productIdentityV1` | Identity exchange and legacy fallback under ADR-0014; not an ordinary interactive feature.                                                                   |
-| `buildInfoV1`       | The device reports its firmware source id (a hash of the committed firmware inputs) and an uncommitted-changes flag; shown on Device, never gates a feature. |
+| `buildInfoV1`       | The device reports its firmware source id (a hash of the committed firmware inputs) and an uncommitted-changes flag; shown in the device's details, never gates a feature. |
 
-Known identity-only firmware shows firmware attention guidance and links to Device for the existing
-guarded matching-image workflow. Unknown identity shows app-update guidance and remains refused by
+Known identity-only firmware shows an update message that leads to the existing guarded matching-image
+workflow. Unknown identity shows app-update guidance and remains refused by
 flashing. Pending identity shows waiting status. These states keep configuration and host monitoring.
 
 ## Evidence and scope
@@ -159,14 +172,14 @@ the window regains focus, so anything showing disappears once it is granted).
   prompt once and opens the Accessibility list; the step turns green and continues by itself once
   macOS says on. **Not now** moves on and is listed as still open on the last step.
 - An install that finished setup before Kivori asked (an update, or setup skipped): on start, if it
-  is off and Kivori never asked, one in-app card explains why (shortcuts need it; media and volume
-  do not) with **Allow** and **Not now**.
+  is off and Kivori never asked, one message above the device explains why (shortcuts need it; media
+  and volume do not) with **Allow** and **Not now**. It waits while the connection needs attention.
 - "Asked" is stored once (`onboarding.accessibilityAsked` in `config.json`) the moment the step or
-  card shows, and by any button press that asks. After that nothing asks by itself again, whatever
+  message shows, and by any button press that asks. After that nothing asks by itself again, whatever
   the person chose; "Reset all settings" keeps it.
-- After that the just-in-time notices stay: the Controls page shows the request when a keyboard
-  shortcut is bound, and Home shows it when an action failed for lack of it. Settings, General has a
-  permanent Accessibility row (macOS only): Allowed, or Not allowed with the ask.
+- After that the just-in-time notices stay: the message returns once per run while a saved control
+  presses keys, the control's word reads **Waiting for permission**, and This computer shows the ask
+  when an action failed for lack of it. Settings has a permanent Accessibility row (macOS only).
 - Each button press asks once; nothing prompts repeatedly. If macOS still reports it off after the
   user came back from System Settings, the notice offers "Reset and ask again", which runs
   `tccutil reset Accessibility` for Kivori's own bundle identifier only, asks once and opens the

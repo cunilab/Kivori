@@ -10,3 +10,11 @@ dependencies recorded in `Cargo.lock` and `bun.lock`.
 - Project: <https://github.com/ungive/mediaremote-adapter>
 - License: BSD 3-Clause. The full text ships alongside the helper in
   `mediaremote-adapter/LICENSE` and in `apps/desktop/src-tauri/vendor/mediaremote-adapter/LICENSE`.
+
+## Instrument Sans and Silkscreen (fonts)
+
+- Bundled as WOFF2 subsets in the app's window (`apps/desktop/src/assets/fonts`).
+- Copyright 2022 The Instrument Sans Project Authors (<https://github.com/Instrument/instrument-sans>)
+  and Copyright 2001 The Silkscreen Project Authors (<https://github.com/googlefonts/silkscreen>).
+- License: SIL Open Font License 1.1. The full texts are in `OFL-instrument-sans.txt` and
+  `OFL-silkscreen.txt` beside the fonts.

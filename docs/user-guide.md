@@ -31,11 +31,11 @@ Touch ID. You only do this once. Do not turn Gatekeeper off. Public distribution
 tracked in [macOS support](./macos.md).
 
 Most things work without any permission on a Mac. Only keyboard shortcuts need **Accessibility**.
-Kivori asks once if it is not on yet (in setup, or in one card the first time you open an updated
-Kivori), and never when it is already on. Choose **Allow**, then switch Kivori on in System
-Settings, Privacy & Security, Accessibility. If you choose **Not now**, it will not ask again by
-itself: the Controls page reminds you when you bind a shortcut, and Settings shows whether it is
-**Allowed** and lets you allow it. Play/pause, next, previous, volume and mute never need it.
+Kivori asks once if it is not on yet (in setup, or in one message above the picture the first time
+you open an updated Kivori), and never when it is already on. Choose **Allow**, then switch Kivori
+on in System Settings, Privacy & Security, Accessibility. If you choose **Not now**, it will not ask
+again by itself unless one of your controls needs it, and **Settings** always shows whether macOS
+allows it. Play/pause, next, previous, volume and mute never need it.
 
 ### Linux (Ubuntu / Debian)
 
@@ -50,20 +50,34 @@ General or pin a profile. GNOME needs the AppIndicator extension for the tray ic
 
 Kivori walks you through a short setup. You can skip any step, and "Skip setup" is always at the top.
 
-1. **Welcome.**
-2. **Plug in.** Connect Kivori with a USB-C **data** cable. Kivori finds it by itself; there is no
+1. **Plug in.** Connect Kivori with a USB-C **data** cable. Kivori finds it by itself; there is no
    port to choose.
-3. **Allow Accessibility (macOS only).** Shown only if it is not on yet. **Allow** opens System
+2. **Allow Accessibility (macOS only).** Shown only if it is not on yet. **Allow** opens System
    Settings; the step continues by itself once you switch Kivori on. **Not now** skips it.
-4. **Try it.** Follow the guidance for your device's supported controls and check their assigned
-   actions in Controls. This step does not automatically tick or verify the hardware; continue
-   when you are ready.
-5. **How will you use Kivori?** Pick what fits. Kivori puts the matching profiles on your device so
-   you can switch with the knob. You can change this later in Controls.
-6. **Make it yours.** Pick the starting screen, your buddy's personality, and whether Kivori starts
-   at login.
+3. **What will you use it for?** Pick what fits. Kivori puts the matching profiles on your device so
+   you can switch with the knob. You can change this later.
+4. **Make it yours.** Pick the starting view, how lively your buddy is, and whether Kivori starts at
+   login.
+5. **Now try it.** Three things to do on the device itself. This step does not verify the hardware;
+   finish when you are ready.
 
-You can repeat setup any time: Device page, **Run setup again**.
+You can repeat setup any time: **Settings**, **Run setup again**.
+
+## The app window
+
+The window has three pages. The first carries your device's name, for example **Pip**, and shows the
+device itself; **Macros** and **Settings** are the other two. The top right says whether the device
+is connected and opens its details: model, firmware, **Copy a report** and **Restore with BOOT**.
+
+- **Turn the knob in the picture** (drag it, scroll on it, or use the arrow keys) and your volume
+  changes for real, when the knob controls a volume. A knob that sends shortcuts only says which
+  keys it would send.
+- **Click a key, the knob or the screen** to change it. Selecting never runs an action; **Try it**
+  does.
+- **Hold the knob in the picture and turn it** to walk through your profiles, as on the device.
+- The picture shows what the app can do. It does not follow your hand on the real device.
+- One message at a time appears above the picture when something needs you, with the next step on it.
+- Without a device everything is still editable. Your changes reach it when it connects.
 
 ## The controls
 
@@ -93,12 +107,14 @@ the screen. The built-in profiles include General, Browser, Code, Media, Zoom an
 Teams the left button mutes your microphones. Editable [starter profiles](./starter-profiles.md)
 also cover CapCut, Photoshop, After Effects, Premiere Pro, Blender, Claude Code, Codex and OpenCode.
 
-On Controls, choose **Lock to this profile** to pin the selected profile, or **Unlock (follow apps)**
-to return to Auto. Agent profiles need manual selection because Kivori cannot identify the agent
-inside a terminal window. Review the starter shortcuts for your app version and keymap before use.
+The list on the left of the first page shows your profiles. Pick one to see and change its controls.
+**Lock** keeps it in every app; **Unlock** returns to Auto. Agent profiles need locking by hand,
+because Kivori cannot identify the agent inside a terminal window. **Add an app** gives an app its own
+profile, and **Edit profile** holds its name, its apps, the reset and the delete. Review the starter
+shortcuts for your app version and keymap before use.
 
-To stay on one profile, **pin it to the device**: on Controls, switch on **Show on device** for the
-profiles you want on the knob (General, Browser, Code, Media, Zoom and Teams start pinned; the
+To pick profiles with the knob, open **Edit profile** and switch on **Show on the knob** for the
+profiles you want there (General, Browser, Code, Media, Zoom and Teams start pinned; the
 starter and your own profiles start unpinned; the device holds up to 10). Then hold the knob down
 and turn it two detents: the screen shows the profile picker, with the profile name large and a row of marks for
 Auto and each pinned profile. Turn to move the highlight, release to select. **Auto** follows the
@@ -111,26 +127,22 @@ working.
 
 ## Muting your microphones
 
-The **Mic mute** action (the left button in Zoom and Teams, or any control you give it on the
-Controls page) mutes every microphone your computer has, not just one app's, and then checks each
+The **Mic** action (the left button in Zoom and Teams, or any control you give it) mutes every microphone your computer has, not just one app's, and then checks each
 one. The buddy covers its mouth and a slashed microphone shows in the corner only when every
-microphone reads muted. If one stays live, Kivori says so and shows it as failed, and the Home page
+microphone reads muted. If one stays live, Kivori says so and shows it as failed, and **This computer**
 names the microphone. It is the computer's microphone, not Zoom's or Teams' own mute button, so
 those apps can still show their own mute as off. A red microphone ("Live") shows when an app is
 using an unmuted microphone, where your computer reports that; if it does not, nothing shows.
 
 ## Customising controls and macros
 
-Open the **Controls** page. Pick a profile, then **Edit** any control to choose a different action:
-system or per-app volume, media, mute, a keyboard shortcut, launching an app, or a macro. **Test**
-runs the selected action. Keyboard shortcuts, including those in macros, first show a 3-second
-countdown: focus the receiving app, or choose **Cancel** before it runs. The test shows Processing
-while it waits for its result. **Reset** puts the built-in action back. Changes are saved on this
-computer for your Windows user.
-
-Choose the knob or a button on the device illustration to see its gestures and bindings. The
-Knob, Left, Middle and Right tabs make the same selection, including when no device is connected.
-Selecting a control never runs its action; use **Test** when you want to try the saved binding.
+On the first page, pick a profile, then click a key or the knob. Its panel lists what you do with it
+(press, hold, twice, turn) and the actions it can have as caps. Click a cap, or drag it onto the
+device: it is saved at once, and **Undo** takes it back. **More actions** holds one app's volume or
+mute, a shortcut, opening an app, the screen view and your macros. **Try it** runs the saved action.
+Keyboard shortcuts, including those in macros, first show a 3-second countdown: click the app that
+should get the keys, or choose **Cancel**. **Use built-in** puts the original action back. Changes
+are saved on this computer for your user.
 
 For keyboard shortcuts, choose **Record** and press the combination, then review it before
 saving. **Escape** or **Cancel** leaves the previous value in place; you can also type
@@ -143,9 +155,9 @@ Firmware that does not support knob Hold keeps the binding saved and does not ru
 
 **Hold + rotate** opens the profile picker by default: two detents while the knob is held, then
 release to choose. You can bind it to volume or shortcuts instead, per profile. If no profile
-keeps the picker, switch profiles from the desktop with Lock. A shortcut pair saved for this
-gesture before it was the picker is dropped the next time those settings are opened. The row says
-when the connected firmware cannot use the binding; update the device from the Device page.
+keeps the picker, switch profiles in the app with **Lock**. A shortcut pair saved for this
+gesture before it was the picker is dropped the next time those settings are opened. The panel
+says when the connected firmware cannot use the binding; **Updates** has the newer firmware.
 
 **Hold ring.** Hold a button, or the knob switch when its Hold does something, and a ring on the
 device fills over one second; when it is full and bright, releasing runs the Hold. Release earlier
@@ -155,21 +167,23 @@ the ring. A turn that opens the picker, or a held turn you bound to something el
 press and shows no ring.
 
 A **macro** runs up to 8 steps in order, with optional waits. It stops at the first step that fails
-and does not undo earlier steps. Create macros on the Controls page, then bind one to a control.
+and does not undo earlier steps. Make macros on the **Macros** page, where they save by themselves,
+then give one to a control under **More actions**.
 
 ## Display views and the buddy
 
-The screen is home to your buddy, with the profile, clock and control labels around it. Under
-**Display** you choose the starting view and what a double press switches to. The views are Buddy,
-Clock, Volume, Media and System (CPU and memory).
+The screen is home to your buddy, with the profile, clock and control labels around it. Click the
+screen in the picture to switch what it shows now, and to choose the starting view, what pressing the
+knob twice goes to, and the brightness. The views are Buddy, Clock, Volume, Media and System (CPU and
+memory).
 
 The buddy shows what your computer is really doing: it looks strained under heavy load, muted when
-you are muted, and happy after a confirmed action. Under Display you can switch its reactions on or
-off and set its intensity (Low, Normal, High).
+you are muted, and happy after a confirmed action. In the same panel you can switch its reactions on
+or off and choose how lively it is (Calm, Cozy, Playful).
 
-## What the badges mean
+## What the results mean
 
-Feedback badges have these meanings:
+The device shows a small badge after an action, and the app says the same in words:
 
 | Badge       | Meaning                                                                                                                                |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -192,17 +206,18 @@ quiet press/label pulse instead of an amber badge; that pulse does not confirm t
 
 ## Updating firmware
 
-On the **Device** page, Kivori shows the firmware on your device and the firmware inside the app, and
-says when an update is available. An update is never installed without you asking.
+When newer firmware is ready, a message says so on the first page. **Updates** (from the button at the
+top right, or in Settings) shows the firmware inside the app and lets you start an update yourself. An
+update is never installed without you asking.
 
-1. Choose **Flash firmware**, then **Flash now**.
+1. Choose **Update now** in the message, or **Update** and then **Update now** in Updates.
 2. Keep USB plugged in. The screen shows **Updating**. This takes a short while.
 3. Kivori reconnects when it is done. A failed update says so.
 
 ## Recovery with the BOOT button
 
-If an update failed or the device will not connect, use **Restore with the BOOT button** on the
-Device page (or in setup). Connect only one Kivori, then follow the three steps in the app:
+If an update failed or the device will not connect, use **Restore with BOOT**: click the
+status at the top right, or use the message on the first page (setup offers it too). Connect only one Kivori, then follow the three steps in the app:
 
 1. Unplug your Kivori from the computer.
 2. Hold down the BOOT button, and keep holding it while you plug the USB cable back in.
@@ -221,11 +236,11 @@ BOOT is the pinhole in the base labelled BOOT; a paperclip reaches it.
   and antivirus detections need different investigation; do not assume a detection is a false positive.
 - **Shortcuts do nothing (macOS).** Allow Kivori under System Settings, Privacy & Security,
   Accessibility. If you switched it on and Kivori still says it is off, choose **Reset and ask
-  again** in the notice on the Controls page (or in Settings, General), then switch it on once
-  more.
+  again** in Settings, then switch it on once more.
 - **macOS will not open Kivori the first time.** See Open Anyway above.
 - **Still stuck.** Try the BOOT button recovery above.
-- **Asking for help.** On the Device page choose **Copy diagnostics** and paste it into your message.
+- **Asking for help.** Click the status at the top right, choose **Copy a report** and paste it into
+  your message.
   It holds versions and status only: no port names, file paths or device IDs.
 
 ## Uninstall
@@ -256,4 +271,4 @@ The core profiles use these button presses. Left and right holds start unbound i
 
 Media buttons use the system media backend (MPRIS on Linux); Browser and Code actions and Camera / Leave use application shortcuts. Microphone mute affects every capture device, so the call app's own mute icon may not change.
 
-Every built-in profile turns system volume. To opt in to browser tabs, Premiere frames, or agent history/navigation on the knob, open **Controls → Rotate → Edit** and choose the suggested action, then **Save**. Your saved rotate overrides and custom profiles keep their existing targets.
+Every built-in profile turns system volume. To opt in to browser tabs, Premiere frames, or agent history/navigation on the knob, click the knob, choose **Turn** and pick the suggested cap (**Tabs**, **Frames**, **History** or **Navigate**). Your saved rotate overrides and custom profiles keep their existing targets.
