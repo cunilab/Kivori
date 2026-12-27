@@ -94,6 +94,17 @@ fn settings_arrive_before_alerts_and_manual_mode_blocks_welcome() {
         40,
     );
     assert!(app.picture(40).extras.welcome.is_none());
+    app.receive(
+        Event::Data(Message::BuoyAlert(Alert {
+            session: 1,
+            id: 6,
+            kind: AlertKind::UsageLow,
+            name: Name::from_text("Claude"),
+        })),
+        45,
+    );
+    assert!(app.picture(45).alert.is_none());
+    assert_eq!(app.action(45).unwrap().kind, ActionKind::Seen(6));
     app.receive(Event::Data(alert), 50);
     assert!(app.picture(50).alert.is_some());
     assert!(app.sample(false, 51).is_none());

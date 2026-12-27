@@ -563,6 +563,10 @@ impl App {
         if !settings.welcome || !settings.by_itself {
             self.displays.welcome = None;
         }
+        if !settings.by_itself && self.alert.is_some_and(|(alert, _)| usage_popup(alert.kind)) {
+            self.alert = None;
+            self.player.stop();
+        }
         if !settings.shows(Display::Music) {
             self.displays.media = None;
         }
@@ -621,7 +625,10 @@ impl App {
             return;
         }
         self.latest_alert = Some((alert.id, false));
-        if self.quiet || (self.displays.timer.ends.is_some() && alert.kind != AlertKind::NeedsYou) {
+        if self.quiet
+            || (!self.displays.settings.by_itself && usage_popup(alert.kind))
+            || (self.displays.timer.ends.is_some() && alert.kind != AlertKind::NeedsYou)
+        {
             return;
         }
         let notes = match alert.kind {
@@ -1008,4 +1015,8 @@ impl App {
     pub const fn nudged(&self) -> bool {
         self.nudged
     }
+}
+
+fn usage_popup(kind: AlertKind) -> bool {
+    matches!(kind, AlertKind::UsageLow | AlertKind::LimitReset)
 }
