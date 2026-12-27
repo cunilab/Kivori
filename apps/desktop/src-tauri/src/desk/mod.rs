@@ -968,17 +968,18 @@ impl DeskRuntime {
     pub fn tick(&mut self, now: Duration, observe: &mut impl FnMut(SessionActivity)) -> DeskOutput {
         if now >= self.next_sample {
             self.next_sample = now + SAMPLE_EVERY;
+            let (media, now_playing) = self.media.snapshot();
             self.publisher.observe(Observed {
                 volume_percent: self.volume.read().ok(),
                 muted: self.volume.read_mute().ok(),
-                media: self.media.status(),
+                media,
                 system: if self.sample_system {
                     self.monitor.sample()
                 } else {
                     SystemSample::default()
                 },
             });
-            self.now_playing = self.media.now_playing();
+            self.now_playing = now_playing;
             self.sample_mic();
         }
         while let Some(change) = self.mic.try_recv_change() {

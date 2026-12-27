@@ -4,13 +4,14 @@
 //! the current session once a second (playback status, plus title and artist from the media
 //! properties), storing the mapped result for the (Sync) public API. The blocking
 //! `RequestAsync().join()` / `TryGetMediaPropertiesAsync().join()` are acceptable there because
-//! nothing else runs on that thread. Titles and artists are never logged (ADR-0005).
+//! nothing else runs on that thread. A call that stops answering would leave the last reading
+//! behind, so an old reading is unknown. Titles and artists are never logged (ADR-0005).
 //! Dropping the observer wakes the worker immediately if it is between polls.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kivori_model::desk::MediaStatus;
 use windows::Media::Control::{
@@ -22,9 +23,12 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITH
 use crate::platform::{MediaObserver, NowPlaying};
 
 const POLL: Duration = Duration::from_secs(1);
+/// A reading this old is from before a call that stopped answering.
+const STALE: Duration = Duration::from_secs(5);
 
 type View = (Option<MediaStatus>, Option<NowPlaying>);
-type Shared = Arc<Mutex<View>>;
+/// The last reading and when it was begun.
+type Shared = Arc<Mutex<(View, Instant)>>;
 
 pub struct WindowsMediaObserver {
     status: Shared,
@@ -34,7 +38,7 @@ pub struct WindowsMediaObserver {
 
 impl WindowsMediaObserver {
     pub fn new() -> Self {
-        let status: Shared = Arc::new(Mutex::new((None, None)));
+        let status: Shared = Arc::new(Mutex::new(((None, None), Instant::now())));
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_status, thread_stop) = (Arc::clone(&status), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
@@ -68,10 +72,18 @@ impl Drop for WindowsMediaObserver {
 
 impl MediaObserver for WindowsMediaObserver {
     fn status(&self) -> Option<MediaStatus> {
-        self.status.lock().expect("media status mutex").0
+        self.snapshot().0
     }
     fn now_playing(&self) -> Option<NowPlaying> {
-        self.status.lock().expect("media status mutex").1.clone()
+        self.snapshot().1
+    }
+    fn snapshot(&self) -> View {
+        let (view, read_at) = &*self.status.lock().expect("media status mutex");
+        if read_at.elapsed() < STALE {
+            view.clone()
+        } else {
+            (None, None)
+        }
     }
 }
 
@@ -142,10 +154,11 @@ fn media_thread(shared: &Shared, stop: &AtomicBool) {
 fn poll_loop(shared: &Shared, stop: &AtomicBool) {
     let mut manager: Option<Manager> = None;
     while !stop.load(Ordering::SeqCst) {
+        let read_at = Instant::now();
         if manager.is_none() {
             manager = Manager::RequestAsync().and_then(|op| op.join()).ok();
         }
-        let prev = shared.lock().expect("media status mutex").0;
+        let prev = shared.lock().expect("media status mutex").0 .0;
         let next = match manager.as_ref().map(|m| poll(m, prev)) {
             Some(Ok(view)) => view,
             Some(Err(_)) => {
@@ -155,7 +168,7 @@ fn poll_loop(shared: &Shared, stop: &AtomicBool) {
             }
             None => (None, None),
         };
-        *shared.lock().expect("media status mutex") = next;
+        *shared.lock().expect("media status mutex") = (next, read_at);
 
         std::thread::park_timeout(POLL);
     }
@@ -200,6 +213,22 @@ mod tests {
             );
             assert_eq!(map_playback(transient, None), None, "never guessed");
         }
+    }
+
+    #[test]
+    fn a_reading_that_stopped_answering_becomes_unknown() {
+        let playing = Some(MediaStatus::Playing);
+        let song = (playing, map_now_playing(playing, "T", "A"));
+        let read = |age| WindowsMediaObserver {
+            status: Arc::new(Mutex::new((song.clone(), Instant::now() - age))),
+            stop: Arc::default(),
+            thread: None,
+        };
+        assert_eq!(read(Duration::ZERO).snapshot(), song);
+        let old = read(STALE);
+        assert_eq!(old.snapshot(), (None, None));
+        assert_eq!(old.status(), None);
+        assert_eq!(old.now_playing(), None);
     }
 
     #[test]

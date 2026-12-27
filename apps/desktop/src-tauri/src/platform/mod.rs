@@ -341,6 +341,11 @@ pub trait MediaObserver: Send + Sync {
         None
     }
 
+    /// Status and track from one reading, so that the two cannot come from different moments.
+    fn snapshot(&self) -> (Option<MediaStatus>, Option<NowPlaying>) {
+        (self.status(), self.now_playing())
+    }
+
     /// Native observers may be parked while their product has no use for playback.
     fn set_observing(&self, _enabled: bool) {}
 }
@@ -406,6 +411,17 @@ impl MediaObserver for DemandMedia {
             .expect("media demand")
             .as_ref()
             .and_then(|observer| observer.now_playing())
+    }
+
+    fn snapshot(&self) -> (Option<MediaStatus>, Option<NowPlaying>) {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return (None, None);
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .map_or((None, None), |observer| observer.snapshot())
     }
 
     fn set_observing(&self, enabled: bool) {

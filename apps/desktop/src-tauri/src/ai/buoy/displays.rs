@@ -327,7 +327,8 @@ impl Absence {
 }
 
 pub fn media(session: u32, source: &dyn MediaObserver) -> Media {
-    let state = match source.status() {
+    let (status, track) = source.snapshot();
+    let state = match status {
         Some(MediaStatus::Playing) => MediaState::Playing,
         Some(MediaStatus::Paused) => MediaState::Paused,
         Some(MediaStatus::Stopped) => MediaState::Stopped,
@@ -339,7 +340,7 @@ pub fn media(session: u32, source: &dyn MediaObserver) -> Media {
         ..Media::default()
     };
     if matches!(state, MediaState::Playing | MediaState::Paused) {
-        if let Some(track) = source.now_playing() {
+        if let Some(track) = track {
             data.title = music_text(&track.title);
             data.artist = music_text(&track.artist);
         }
@@ -598,6 +599,7 @@ mod tests {
     use crate::ai::buoy::{AgentReading, Reading as AccountReading};
     use crate::ai::model::Provider;
     use crate::ai::service::UsageDto;
+    use crate::platform::NowPlaying;
     use kivori_model::desk::ClockTime;
 
     fn clock(at: u64) -> Option<LocalTime> {
@@ -611,6 +613,38 @@ mod tests {
             day: 27,
             weekday: 7,
         })
+    }
+
+    /// The track changes between a read of the status and a read of the title.
+    struct ChangingTrack;
+
+    impl MediaObserver for ChangingTrack {
+        fn status(&self) -> Option<MediaStatus> {
+            Some(MediaStatus::Playing)
+        }
+        fn now_playing(&self) -> Option<NowPlaying> {
+            Some(NowPlaying {
+                title: "next".into(),
+                artist: "other".into(),
+            })
+        }
+        fn snapshot(&self) -> (Option<MediaStatus>, Option<NowPlaying>) {
+            (
+                Some(MediaStatus::Paused),
+                Some(NowPlaying {
+                    title: "song".into(),
+                    artist: "band".into(),
+                }),
+            )
+        }
+    }
+
+    #[test]
+    fn music_takes_the_state_and_the_track_from_one_reading() {
+        let data = media(1, &ChangingTrack);
+        assert_eq!(data.state, MediaState::Paused);
+        assert_eq!(data.title, music_text("song"));
+        assert_eq!(data.artist, music_text("band"));
     }
 
     #[test]
