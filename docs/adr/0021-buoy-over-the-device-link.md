@@ -38,6 +38,11 @@ The host observes window focus for up to 1.5 seconds off the device thread. When
 and still in the background it requests system attention. The same request stays pending and its
 popup returns silently after the result. The appended `KivoriWaiting` result requires the optional
 `BUOY_ATTENTION_V1` bit, so older Buoy builds keep decoding action results.
+
+The desktop and Buoy firmware enable the protocol crate's `usage-display` Cargo feature.
+That feature includes wire tags 29 through 41. Pip builds without it and rejects these tags
+as unknown while keeping its session alive. Tags 0 through 28 have the same encoding in both
+builds. Live desktop traffic still depends on negotiated capabilities and resolved identity.
 No gesture answers an agent. Screens, immediate local gestures and sound belong to the firmware.
 
 Wire revision 0.7 appends the display extension, gated by `BUOY_DISPLAYS_V1`. Tags 35–41 carry

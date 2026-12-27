@@ -7,6 +7,7 @@
 //! host-only convenience). CRC-32 and COBS are implemented in-crate; see
 //! [`frame`] for the byte layout and [`codec`] for message encode/decode.
 
+#[cfg(feature = "usage-display")]
 pub mod buoy;
 pub mod codec;
 pub mod error;

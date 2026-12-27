@@ -1,3 +1,5 @@
+#![cfg(feature = "usage-display")]
+
 use heapless::Vec;
 use kivori_model::{Capabilities, ProtocolVersion};
 use kivori_protocol::buoy::displays::{

@@ -44,7 +44,7 @@ embedded = [
 
 # The same hardware crates and versions as firmware/pip.
 [dependencies]
-kivori-protocol = { path = "../../crates/kivori-protocol" }
+kivori-protocol = { path = "../../crates/kivori-protocol", features = ["usage-display"] }
 kivori-model = { path = "../../crates/kivori-model" }
 heapless = "0.9"
 rp2040-hal = { version = "0.11", default-features = false, features = ["rt", "critical-section-impl"], optional = true }
