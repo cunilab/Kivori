@@ -1,4 +1,4 @@
-use kivori_buoy::app::{App, LinkState, Screen, Sign};
+use kivori_buoy::app::{App, Layer, LinkState, Screen, Sign};
 use kivori_buoy::link::Event;
 use kivori_protocol::buoy::displays::{Display, DisplaySettings, Hold, Preferences, Welcome};
 use kivori_protocol::buoy::{
@@ -514,5 +514,66 @@ fn a_double_tap_changes_a_view_only_once_a_third_tap_is_ruled_out() {
                 "{display:?}, {count} taps"
             );
         }
+    }
+}
+
+/// What is on the screen is what a double tap is for.
+fn assert_focus_answers_a_double_tap(app: &mut App, now: u64, what: &str) -> u64 {
+    // Longer than the minute after which the board goes home by itself.
+    let now = now + 90_000;
+    app.sample(false, now);
+    let picture = app.picture(now);
+    assert_eq!(picture.layer(), Layer::Display(Screen::Focus), "{what}");
+    assert_eq!(picture.screen, Screen::Focus, "{what}");
+    let running = picture.extras.focus.running;
+    let end = taps(app, 2, 150, now);
+    assert_eq!(app.picture(end).extras.focus.running, !running, "{what}");
+    end
+}
+
+#[test]
+fn a_focus_timer_on_the_screen_answers_a_double_tap_without_the_link_and_after_it() {
+    for timer in ["running", "paused", "finished"] {
+        // Focus is not the first display, so going home would leave it.
+        let mut app = showing(Display::Usage);
+        let mut now = 100;
+        while app.picture(now).screen != Screen::Focus {
+            now = taps(&mut app, 1, 150, now);
+        }
+        now = taps(&mut app, 2, 150, now);
+        assert!(app.picture(now).extras.focus.running);
+        if timer == "paused" {
+            now = taps(&mut app, 2, 150, now);
+        }
+        if timer == "finished" {
+            // The end, then time for "Focus complete" to pass.
+            now += 25 * 60_000;
+            app.sample(false, now);
+            now += 5_000;
+            app.sample(false, now);
+            assert_eq!(app.picture(now).extras.focus.seconds, 0);
+        }
+        app.receive(Event::State(LinkState::Closed), now);
+        now = assert_focus_answers_a_double_tap(&mut app, now, timer);
+        now = assert_focus_answers_a_double_tap(&mut app, now, timer);
+        now = assert_focus_answers_a_double_tap(&mut app, now, timer);
+
+        // The link comes back with the timer on the screen.
+        app.receive(Event::DisplaysConnected(2), now);
+        preferences(&mut app, 2, DisplaySettings::default(), now);
+        assert_eq!(app.picture(now).layer(), Layer::Display(Screen::Focus));
+        let running = app.picture(now).extras.focus.running;
+        now = taps(&mut app, 2, 150, now);
+        assert_eq!(app.picture(now).extras.focus.running, !running, "{timer}");
+        // With the link, a timer that does not run is left for the first display after a minute.
+        now += 90_000;
+        app.sample(false, now);
+        let picture = app.picture(now);
+        assert_eq!(picture.layer(), Layer::Display(picture.screen), "{timer}");
+        assert_eq!(
+            picture.screen == Screen::Focus,
+            picture.extras.focus.running,
+            "{timer}"
+        );
     }
 }

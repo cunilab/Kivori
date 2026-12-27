@@ -737,7 +737,10 @@ impl App {
                 self.play(melody::DONE, now);
             }
         }
-        if self.alert.is_none()
+        // Without the link only the focus timer is ever shown, so going home would leave the
+        // screen for one that is not on it, and no touch would reach the timer.
+        if matches!(self.link, LinkState::Connected(_))
+            && self.alert.is_none()
             && self.sign.is_none()
             && !self.quiet
             && self.displays.welcome.is_none()
