@@ -7,197 +7,146 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../App';
-import { resetPageTabs } from '../components/kivori/page-tabs';
 import { setDevMode } from '../lib/dev-mode';
 
+type User = ReturnType<typeof userEvent.setup>;
 const DEV_MODE_KEY = 'kivori.developerMode';
-const navLabels = (): (string | null)[] =>
-  within(screen.getByRole('navigation', { name: 'Main navigation' }))
-    .getAllByRole('button')
-    .map((b) => b.textContent);
-const goSettings = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(screen.getByRole('button', { name: 'Settings' }));
-const goDeveloper = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
-  await goSettings(user);
-  await user.click(screen.getByRole('tab', { name: 'Developer' }));
-};
+const nav = () => within(screen.getByRole('navigation', { name: 'Main navigation' }));
+const go = (user: User, name: string) => user.click(nav().getByRole('button', { name }));
+const devSwitch = () => screen.getByRole('switch', { name: 'Developer tools' });
+
+/** Feeds the shell connection events by hand. */
+function connect(first: ConnectionStatusDto): (next: ConnectionStatusDto) => void {
+  const listeners = new Set<(status: ConnectionStatusDto) => void>();
+  vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(first);
+  vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
+    listeners.add(handler);
+    return () => listeners.delete(handler);
+  });
+  return (next) => act(() => listeners.forEach((handler) => handler(next)));
+}
 
 beforeEach(() => {
-  resetPageTabs();
+  history.replaceState({}, '', '/');
   localStorage.clear();
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('App shell', () => {
-  it('offers four device pages with Settings last in the same landmark', async () => {
+  it('has three pages, named after the product once one was connected', async () => {
+    const publish = connect(connectionFixture());
     render(<App />);
-    expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Developer' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(await nav().findByRole('button', { name: 'Pip' })).toBeInTheDocument();
+    expect(
+      nav()
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Pip', 'Macros', 'Settings']);
+    // The name stays while the cable is out.
+    publish(connectionFixture([], { connection: 'disconnected', device: null }));
+    expect(nav().getByRole('button', { name: 'Pip' })).toBeInTheDocument();
   });
 
-  it('navigates between sections and marks the current one', async () => {
+  it('claims no product before one was ever connected', async () => {
+    render(<App />);
+    expect(await screen.findByText('Plug in your Kivori')).toBeInTheDocument();
+    expect(nav().getByRole('button', { name: 'Kivori' })).toBeInTheDocument();
+    expect(screen.getByTestId('status')).toHaveTextContent('Not connected');
+  });
+
+  it('marks the current page and moves the focus to its title', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Controls' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Controls' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Controls' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    await goSettings(user);
+    await go(user, 'Settings');
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus(),
     );
-    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    expect(nav().getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    expect(nav().getByRole('button', { name: 'Kivori' })).not.toHaveAttribute('aria-current');
   });
 
-  it('keeps the whole navigation on screen as an icon rail in a narrow window', async () => {
-    const width = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });
-    try {
-      const user = userEvent.setup();
-      render(<App />);
-      await screen.findByRole('heading', { level: 1, name: 'Home' });
-      expect(screen.queryByRole('button', { name: 'Toggle sidebar' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('dialog', { name: 'Sidebar' })).not.toBeInTheDocument();
-      expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
-      expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
-      await user.click(screen.getByRole('button', { name: 'Device' }));
-      expect(screen.getByRole('button', { name: 'Device' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-      expect(screen.getByRole('button', { name: 'Home' })).not.toHaveAttribute('aria-current');
-      await user.click(screen.getByRole('button', { name: 'Settings' }));
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus(),
-      );
-      expect(
-        document.querySelector('[data-slot="sidebar"][data-collapsible="icon"]'),
-      ).toBeInTheDocument();
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-    }
+  it('opens and closes the device’s details from its status, on any page', async () => {
+    const user = userEvent.setup();
+    connect(connectionFixture());
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('Connected'));
+    await go(user, 'Settings');
+    await user.click(screen.getByTestId('status'));
+    const details = await screen.findByRole('region', { name: 'Kivori Pip' });
+    expect(within(details).getByTestId('device-firmware')).toHaveTextContent('0.1.0');
+    expect(within(details).getByTestId('device-hw-rev')).toHaveTextContent('Unknown');
+    expect(within(details).queryByTestId('device-build')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('status'));
+    expect(screen.queryByRole('region', { name: 'Kivori Pip' })).not.toBeInTheDocument();
   });
 
-  it('preserves configuration navigation and moves focus when a new device loses a focused live surface', async () => {
-    let publish: ((status: ConnectionStatusDto) => void) | undefined;
-    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(connectionFixture());
-    vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
-      publish = handler;
-      return () => {};
-    });
+  it('keeps the focus on the page when the thing that had it goes away', async () => {
+    const publish = connect(connectionFixture());
+    localStorage.setItem(DEV_MODE_KEY, 'true');
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: 'Display' }));
-    await user.click(await screen.findByRole('tab', { name: 'Show now' }));
-    const radio = within(await screen.findByRole('radiogroup', { name: 'Show now' })).getByRole(
-      'radio',
-      { name: /^Clock/ },
+    await go(user, 'Settings');
+    await user.click(screen.getByRole('button', { name: 'Social reactions' }));
+    screen.getByRole('button', { name: 'Greet' }).focus();
+    publish(
+      connectionFixture(['physicalInputV1', 'productIdentityV1'], { connectionGeneration: 2 }),
     );
-    radio.focus();
-    expect(radio).toHaveFocus();
-    act(() =>
-      publish?.(
-        connectionFixture(['physicalInputV1', 'productIdentityV1'], { connectionGeneration: 2 }),
-      ),
-    );
-    expect(screen.queryByRole('radiogroup', { name: 'Show now' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Display' })).toHaveFocus();
-    expect(screen.getByRole('radiogroup', { name: 'Default view' })).toBeInTheDocument();
-    expect(navLabels()).toEqual(['Home', 'Controls', 'Display', 'Device', 'Settings']);
-    act(() => publish?.(connectionFixture([], { connection: 'disconnected', device: null })));
-    expect(screen.getByRole('heading', { level: 1, name: 'Display' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Buddy' }));
-    expect(screen.getByRole('switch', { name: 'Reactions' })).not.toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-  });
-
-  it('shows the plug-in guidance when no Kivori is connected', async () => {
-    render(<App />);
-    expect(await screen.findByText('Plug in your Kivori')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Greet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
   });
 });
 
-describe('Developer mode', () => {
-  it('starts off and keeps technical tools away from the device and customer pages', async () => {
-    const user = userEvent.setup();
+describe('the build a device runs', () => {
+  const built = (sourceId: string, dirty = false): ConnectionStatusDto => {
+    const status = connectionFixture();
+    status.device!.build = { sourceId, dirty };
+    return status;
+  };
+  const open = async (status: ConnectionStatusDto): Promise<void> => {
+    vi.spyOn(hooks, 'useAppInfo').mockReturnValue({
+      appVersion: '0.1.0',
+      protocolVersion: { major: 0, minor: 1 },
+      supportedMajors: [0],
+      deviceStudioEnabled: false,
+      sourceId: 'aaaa1111',
+    });
+    connect(status);
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Device' }));
-    expect(screen.getByTestId('device-empty')).toBeInTheDocument();
-    expect(screen.queryByText('Protocol')).not.toBeInTheDocument();
-    expect(screen.queryByRole('switch', { name: 'Developer mode' })).not.toBeInTheDocument();
-    await goDeveloper(user);
-    expect(screen.getByRole('switch', { name: 'Developer mode' })).not.toBeChecked();
-    expect(screen.queryByRole('tab', { name: 'Activity' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Diagnostics' }));
-    expect(await screen.findAllByRole('button', { name: 'Copy diagnostics' })).toHaveLength(1);
+    await userEvent.click(await screen.findByTestId('status'));
+    await screen.findByTestId('device-firmware');
+  };
+
+  it('warns everyone about a build with uncommitted changes', async () => {
+    await open(built('aaaa1111', true));
+    expect(screen.getByTestId('device-build-dirty')).toBeInTheDocument();
   });
 
-  it('keeps tools behind its switch on Settings and persists the choice', async () => {
+  it('mentions another source only to a developer', async () => {
+    await open(built('bbbb2222'));
+    expect(screen.queryByTestId('device-build-differs')).not.toBeInTheDocument();
+    act(() => setDevMode(true));
+    expect(screen.getByTestId('device-build-differs')).toHaveTextContent('bbbb2222');
+    act(() => setDevMode(false));
+  });
+});
+
+describe('Developer tools', () => {
+  it('stay behind their switch, and the choice is kept', async () => {
     const user = userEvent.setup();
     const first = render(<App />);
-    await goDeveloper(user);
-    await user.click(screen.getByRole('switch', { name: 'Developer mode' }));
-    expect(await screen.findByRole('tab', { name: 'Activity' })).toBeInTheDocument();
-    expect(await screen.findByRole('tab', { name: 'Device Studio' })).toBeInTheDocument();
+    await go(user, 'Settings');
+    expect(devSwitch()).not.toBeChecked();
+    expect(screen.queryByText('Protocol')).not.toBeInTheDocument();
+    await user.click(devSwitch());
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    await user.click(screen.getByRole('tab', { name: 'Social reactions' }));
-    await user.click(screen.getByRole('tab', { name: 'Activity' }));
-    expect(screen.getByRole('heading', { level: 2, name: 'Activity' })).toBeInTheDocument();
     first.unmount();
     render(<App />);
-    await goDeveloper(user);
-    expect(screen.getByRole('switch', { name: 'Developer mode' })).toBeChecked();
+    await go(user, 'Settings');
+    expect(devSwitch()).toBeChecked();
   });
 
-  it('shows protocol rows and internals on Device only while developer mode is on', async () => {
-    localStorage.setItem(DEV_MODE_KEY, 'true');
-    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(connectionFixture());
-    vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
-      handler(connectionFixture());
-      return () => {};
-    });
-    const user = userEvent.setup();
-    render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Device' }));
-    await user.click(screen.getByRole('tab', { name: 'Internals' }));
-    expect(await screen.findByText('Protocol')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Device internals' })).toBeInTheDocument();
-    act(() => setDevMode(false));
-    expect(screen.queryByText('Protocol')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Device internals' })).not.toBeInTheDocument();
-  });
-
-  it('restores focus while remaining on Settings when its active tools are removed', async () => {
-    localStorage.setItem(DEV_MODE_KEY, 'true');
-    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(connectionFixture());
-    vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
-      handler(connectionFixture());
-      return () => {};
-    });
-    const user = userEvent.setup();
-    render(<App />);
-    await goDeveloper(user);
-    await user.click(screen.getByRole('tab', { name: 'Social reactions' }));
-    const greet = screen.getByRole('button', { name: 'Greet' });
-    greet.focus();
-    act(() => setDevMode(false));
-    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Greet' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Activity' })).not.toBeInTheDocument();
-    act(() => setDevMode(true));
-    expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('restores focus if native Studio availability removes its focused tab', async () => {
+  it('give the focus back when the Studio is taken away', async () => {
     localStorage.setItem(DEV_MODE_KEY, 'true');
     const info = {
       appVersion: '0.1.0',
@@ -208,35 +157,75 @@ describe('Developer mode', () => {
     const availability = vi.spyOn(hooks, 'useAppInfo').mockReturnValue(info);
     const user = userEvent.setup();
     const page = render(<App />);
-    await goDeveloper(user);
-    const studio = screen.getByRole('tab', { name: 'Device Studio' });
-    studio.focus();
+    await go(user, 'Settings');
+    screen.getByRole('button', { name: 'Device Studio' }).focus();
     availability.mockReturnValue({ ...info, deviceStudioEnabled: false });
     page.rerender(<App />);
-    expect(screen.queryByRole('tab', { name: 'Device Studio' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Device Studio' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
   });
 
-  it('falls back to off when storage throws', async () => {
-    localStorage.setItem(DEV_MODE_KEY, 'true');
+  it('are off when storage throws', async () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage blocked');
     });
     const user = userEvent.setup();
     render(<App />);
-    await goDeveloper(user);
-    expect(screen.getByRole('switch', { name: 'Developer mode' })).not.toBeChecked();
+    await go(user, 'Settings');
+    expect(devSwitch()).not.toBeChecked();
   });
 });
 
-describe('Brand art', () => {
-  it('uses shared brand art without assuming an unplugged device has a mascot', async () => {
+describe('updates', () => {
+  it('opens them when the tray asks, on whatever page the window is', async () => {
+    let show = (): void => {};
+    vi.spyOn(ipc, 'onUpdateDialogRequested').mockImplementation(async (handler) => {
+      show = handler;
+      return () => {};
+    });
+    const user = userEvent.setup();
     render(<App />);
-    expect(screen.getByTestId('brand-mark')).toHaveAttribute(
-      'src',
-      expect.stringContaining('kivori-icon.svg'),
+    await go(user, 'Macros');
+    act(() => show());
+    expect(await screen.findByRole('region', { name: 'Updates' })).toBeInTheDocument();
+  });
+
+  it('asks before new firmware, starts it on a yes, and can wait', async () => {
+    const user = userEvent.setup();
+    connect(connectionFixture());
+    const none = await ipc.getFirmwareOffer();
+    const status = await ipc.getFirmwareStatus();
+    vi.spyOn(ipc, 'getFirmwareStatus').mockResolvedValue({ ...status, advice: 'updateAvailable' });
+    vi.spyOn(ipc, 'getFirmwareOffer').mockResolvedValue({
+      ...none,
+      kind: 'offerOptional',
+      product: 'Kivori Pip',
+      from: '0.1.0',
+      to: '0.2.0',
+      key: 'a',
+    });
+    let offer: (next: typeof none) => void = () => {};
+    vi.spyOn(ipc, 'onFirmwareOffer').mockImplementation(async (handler) => {
+      offer = handler;
+      return () => {};
+    });
+    const accept = vi.spyOn(ipc, 'acceptFirmwareOffer').mockResolvedValue(undefined);
+    const later = vi.spyOn(ipc, 'dismissFirmwareOffer').mockImplementation(async () => {
+      offer(none);
+      return none;
+    });
+    render(<App />);
+    expect(await screen.findByText('New firmware for your Pip')).toBeInTheDocument();
+    expect(screen.getByText(/0\.1\.0.*0\.2\.0/)).toBeInTheDocument();
+    expect(accept).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Update now' }));
+    expect(accept).toHaveBeenCalledTimes(1);
+    await user.click(await screen.findByRole('button', { name: 'Later' }));
+    expect(later).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.queryByText('New firmware for your Pip')).not.toBeInTheDocument(),
     );
-    expect(await screen.findByText('Plug in your Kivori')).toBeInTheDocument();
-    expect(screen.queryByTestId('empty-mascot')).not.toBeInTheDocument();
+    // Put off, not forgotten.
+    expect(screen.getByRole('button', { name: 'Update ready' })).toBeInTheDocument();
   });
 });

@@ -1,104 +1,142 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { LoaderCircle } from 'lucide-react';
-import { Button } from '@kivori/ui/components/button';
-import { Label } from '@kivori/ui/components/label';
-import { Switch } from '@kivori/ui/components/switch';
+import { Act, Bar, Line, TextAct, Toggle } from '@/components/kivori/parts';
 import { useUpdateStatus } from '@/hooks/use-kivori';
-import { checkForUpdates, setAutoUpdateCheck } from '@/lib/ipc';
+import { checkForUpdates, installUpdate, setAutoUpdateCheck, skipUpdateVersion } from '@/lib/ipc';
+import type { UpdateStatusDto } from '@/lib/ipc/types';
 import { format, strings } from '@/lib/i18n/strings';
-import { requestUpdateDialog } from './dialog-request';
 
 const t = strings.updates;
+const u = strings.desk.updates;
 
-function when(iso: string | null): string {
-  if (!iso) return t.never;
+function when(iso: string | null, time = true): string | null {
+  if (!iso) return null;
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
-    ? t.never
-    : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    ? null
+    : date.toLocaleString([], { dateStyle: 'medium', ...(time ? { timeStyle: 'short' } : {}) });
+}
+
+/** Release notes are written as Markdown; the headings and bullets read better without its marks. */
+function plainNotes(notes: string): string {
+  return notes
+    .replace(/^#+\s*/gm, '')
+    .replace(/^\s*[*-]\s+/gm, '• ')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+}
+
+/** Where the app stands, in one line. */
+function standing(status: UpdateStatusDto): string | null {
+  const version = status.update?.version ?? '';
+  const checked = when(status.lastChecked);
+  switch (status.state) {
+    case 'disabled':
+      return t.disabled[status.reason ?? 'devBuild'];
+    case 'unsupported':
+      return t.unsupported;
+    case 'checking':
+      return t.checking;
+    case 'available':
+      return format(u.ready, { version });
+    case 'downloading':
+      return format(u.downloading, { version });
+    case 'readyToRestart':
+      return t.dialog.restarting;
+    case 'failed':
+      return format(u.failed, { version });
+    default:
+      return checked ? format(u.upToDate, { when: checked }) : u.notChecked;
+  }
 }
 
 /**
- * The Settings page's app update rows (ADR-0015): last check, the automatic-check switch, "Check
- * now", and the offer when there is one. A failed or offline check shows nothing (product.md).
+ * The app's own updates (ADR-0015): where it stands, what a new version brings, and installing it.
+ * Nothing installs unasked, and a check that finds no network says nothing.
  */
 export function AppUpdates(): ReactElement | null {
   const status = useUpdateStatus();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (!status) return null;
 
-  const off = status.state === 'disabled' || status.state === 'unsupported';
-  const checking = status.state === 'checking';
-
-  const toggle = (enabled: boolean): void => {
+  const { state, update: release, progress } = status;
+  const off = state === 'disabled' || state === 'unsupported';
+  const offered = release !== null && (state === 'available' || state === 'failed');
+  const run = (action: () => Promise<unknown>, failed: string): void => {
     setBusy(true);
-    setError(false);
-    setAutoUpdateCheck(enabled)
-      .catch(() => setError(true))
+    setError(null);
+    action()
+      .catch(() => setError(failed))
       .finally(() => setBusy(false));
   };
-  const check = (): void => {
-    // Nothing to say on failure: the result (or its absence) arrives as `updater://status`.
-    checkForUpdates().catch(() => {});
-  };
+  const released = release ? when(release.date, false) : null;
 
   return (
-    <div className="space-y-3 pt-3" data-testid="app-updates">
-      {off ? (
-        <p className="text-xs text-muted-foreground">
-          {status.state === 'unsupported' ? t.unsupported : t.disabled[status.reason ?? 'devBuild']}
-        </p>
+    <div data-testid="app-updates">
+      <Line
+        title={
+          <>
+            {u.app} <span data-testid="app-version">{status.currentVersion}</span>
+          </>
+        }
+        hint={<span role="status">{standing(status)}</span>}
+      >
+        {offered ? (
+          <Act main disabled={busy} onClick={() => run(installUpdate, t.dialog.failed)}>
+            {state === 'failed' ? u.retry : u.install}
+          </Act>
+        ) : release ? null : (
+          <Act
+            disabled={state !== 'idle'}
+            // Nothing to say on failure: the result, or its absence, arrives as the status.
+            onClick={() => void checkForUpdates().catch(() => {})}
+          >
+            {t.checkNow}
+          </Act>
+        )}
+      </Line>
+      {state === 'downloading' ? (
+        <Bar
+          label={t.dialog.downloading}
+          share={progress?.total ? progress.downloaded / progress.total : null}
+        />
       ) : null}
-      <div className="flex items-center justify-between gap-4 text-sm">
-        <span className="text-muted-foreground">{t.lastChecked}</span>
-        <span className="text-right font-medium" data-testid="update-last-checked">
-          {when(status.lastChecked)}
-        </span>
-      </div>
-      <div className="flex items-center justify-between gap-4">
-        <div className="space-y-0.5">
-          <Label htmlFor="auto-update-check">{t.autoCheck}</Label>
-          <p id="auto-update-check-hint" className="text-xs text-muted-foreground">
-            {t.autoCheckHint}
+      {release ? (
+        <section aria-label={t.dialog.notes}>
+          <h3>
+            {released
+              ? format(u.whatsNewDated, { version: release.version, date: released })
+              : format(u.whatsNew, { version: release.version })}
+          </h3>
+          {/* Plain text on purpose: release notes are never rendered as HTML. */}
+          <p data-testid="release-notes" className="release-notes" tabIndex={0}>
+            {plainNotes(release.notes) || t.dialog.noNotes}
           </p>
-        </div>
-        <Switch
+          {offered ? (
+            <div className="field">
+              <p className="small">{u.restartNote}</p>
+              <TextAct disabled={busy} onClick={() => run(skipUpdateVersion, t.failedToChange)}>
+                {u.skip}
+              </TextAct>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+      <Line id="auto-update-check" title={t.autoCheck} hint={t.autoCheckHint}>
+        <Toggle
           id="auto-update-check"
           aria-describedby="auto-update-check-hint"
           checked={status.autoCheck}
           disabled={busy || off}
-          onCheckedChange={toggle}
+          onChange={(on) => run(() => setAutoUpdateCheck(on), t.failedToChange)}
         />
-      </div>
+      </Line>
       {error ? (
-        <p role="alert" className="text-xs text-destructive">
-          {t.failedToChange}
+        <p role="alert" className="bad">
+          {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {status.update ? (
-          <>
-            <p className="text-sm font-medium" role="status">
-              {format(t.available, { version: status.update.version })}
-            </p>
-            <Button size="sm" onClick={requestUpdateDialog}>
-              {t.view}
-            </Button>
-          </>
-        ) : (
-          <>
-            <p className="text-xs text-muted-foreground" role="status">
-              {checking ? t.checking : status.lastChecked && !off ? t.upToDate : null}
-            </p>
-            <Button size="sm" variant="outline" disabled={status.state !== 'idle'} onClick={check}>
-              {checking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
-              {t.checkNow}
-            </Button>
-          </>
-        )}
-      </div>
     </div>
   );
 }

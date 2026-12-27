@@ -663,6 +663,27 @@ export function mockTestRotate(rotate: RotateSpec): DeskActionDto {
   return outcome;
 }
 
+/** Mirrors the native on-screen turn: two points a step, clamped, and only for a volume. */
+export function mockTurnVolume(rotate: RotateSpec, detents: number): DeskActionDto {
+  if (rotate.kind !== 'systemVolume' && rotate.kind !== 'appVolume') {
+    throw new Error('only a volume can be turned from the app');
+  }
+  if (detents === 0 || Math.abs(detents) > 25)
+    throw new Error('a turn is 1 to 25 steps either way');
+  const app = rotate.kind === 'appVolume';
+  const outcome: DeskActionDto = {
+    action: app ? 'appVolume' : 'volume',
+    result: app && scenario() === 'mac' ? 'error' : 'stateConfirmed',
+    permissionRequired: false,
+  };
+  const volume = Math.max(0, Math.min(100, (deskStatus.volumePercent ?? 0) + detents * 2));
+  updateDesk({
+    volumePercent: app ? deskStatus.volumePercent : volume,
+    lastAction: outcome,
+  });
+  return outcome;
+}
+
 const catalogEntry = (
   id: string,
   slot: ActionCatalogEntryDto['slot'],
@@ -1198,7 +1219,8 @@ function editProfile(
   resetting: boolean,
   edit: (profile: ProfileConfigDto, builtin: ProfileConfigDto) => void,
 ): ConfigDto {
-  const profiles = structuredClone(config.profiles);
+  // One at a time: built-in profiles share parts, and a clone of the list would keep sharing them.
+  const profiles = config.profiles.map((p) => structuredClone(p));
   const profile = profiles.find((p) => p.id === id);
   if (!profile) throw new Error('unknown profile');
   const original = builtinProfiles().find((p) => p.id === id) ?? profile;

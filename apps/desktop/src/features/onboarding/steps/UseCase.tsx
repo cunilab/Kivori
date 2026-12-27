@@ -1,13 +1,10 @@
 import { useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Check, Clapperboard, Coffee, Palette, Terminal } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { toast } from 'sonner';
-import { cn } from '@kivori/ui/lib/utils';
 import { setProfilePinCycle } from '@/lib/ipc';
 import { PROFILE_LIMITS } from '@/lib/ipc/types';
 import type { BuiltinProfileId, ConfigDto } from '@/lib/ipc/types';
 import { format, strings } from '@/lib/i18n/strings';
+import { listNames } from '../../desk/model';
 import { StepFrame } from './frame';
 
 const t = strings.onboarding.usecase;
@@ -16,31 +13,26 @@ const t = strings.onboarding.usecase;
 export const USE_CASES: readonly {
   key: keyof typeof t.cases;
   name: string;
-  icon: LucideIcon;
   profiles: readonly BuiltinProfileId[];
 }[] = [
   {
     key: 'video',
     name: t.cases.video,
-    icon: Clapperboard,
     profiles: ['capcut', 'premiere', 'aftereffects'],
   },
   {
     key: 'design',
     name: t.cases.design,
-    icon: Palette,
     profiles: ['photoshop', 'blender'],
   },
   {
     key: 'coding',
     name: t.cases.coding,
-    icon: Terminal,
     profiles: ['code', 'claudecode', 'codex', 'opencode'],
   },
   {
     key: 'everyday',
     name: t.cases.everyday,
-    icon: Coffee,
     profiles: ['browser', 'media', 'zoom', 'teams'],
   },
 ];
@@ -50,22 +42,24 @@ function isOn(config: ConfigDto, id: string): boolean {
 }
 
 /**
- * Chooses which built-in profiles start on the device. A card is on only when every one of its
+ * Chooses which built-in profiles start on the device. An answer is on only when every one of its
  * profiles is; the saved config is the only selection state.
  */
 export function UseCase({ config }: { config: ConfigDto | null }): ReactElement {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const toggle = async (useCase: (typeof USE_CASES)[number]): Promise<void> => {
     if (!config || running.current) return;
+    setProblem(null);
     const selected = useCase.profiles.every((id) => isOn(config, id));
     const ids = selected
       ? [...useCase.profiles]
       : useCase.profiles.filter((id) => !isOn(config, id));
     const pinned = config.profiles.filter((profile) => profile.inPinCycle).length;
     if (!selected && pinned + ids.length > PROFILE_LIMITS.pinned) {
-      toast.error(format(t.limit, { max: PROFILE_LIMITS.pinned }));
+      setProblem(format(t.limit, { max: PROFILE_LIMITS.pinned }));
       return;
     }
     running.current = true;
@@ -73,7 +67,7 @@ export function UseCase({ config }: { config: ConfigDto | null }): ReactElement 
     try {
       for (const id of ids) await setProfilePinCycle(id, !selected);
     } catch {
-      toast.error(t.failed);
+      setProblem(t.failed);
     } finally {
       running.current = false;
       setBusy(false);
@@ -84,46 +78,33 @@ export function UseCase({ config }: { config: ConfigDto | null }): ReactElement 
 
   return (
     <StepFrame title={t.title} body={t.body}>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="answers">
         {USE_CASES.map((useCase) => {
           const selected = config !== null && useCase.profiles.every((id) => isOn(config, id));
-          const Icon = useCase.icon;
-          const names =
-            config === null
-              ? ''
-              : useCase.profiles
-                  .flatMap((id) => {
-                    const name = config.profiles.find((profile) => profile.id === id)?.name;
-                    return name ? [name] : [];
-                  })
-                  .join(', ');
+          const names = (config?.profiles ?? [])
+            .filter(({ id }) => (useCase.profiles as readonly string[]).includes(id))
+            .map(({ name }) => name);
           return (
             <button
               key={useCase.key}
               type="button"
+              role="checkbox"
               data-testid={`usecase-${useCase.key}`}
-              aria-pressed={selected}
+              aria-checked={selected}
               disabled={config === null || busy}
               onClick={() => void toggle(useCase)}
-              className={cn(
-                'flex flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors motion-safe:animate-in motion-safe:fade-in disabled:opacity-50',
-                selected && 'border-primary bg-primary/10',
-              )}
             >
-              <span className="flex w-full items-center gap-2">
-                <Icon className="size-5 shrink-0" aria-hidden="true" />
-                <span className="font-medium">{useCase.name}</span>
-                {selected ? <Check className="ml-auto size-4 shrink-0" aria-hidden="true" /> : null}
-              </span>
-              <span className="text-sm text-muted-foreground">{names}</span>
+              <b>{useCase.name}</b>
+              <small>{listNames(names, 5)}</small>
             </button>
           );
         })}
       </div>
-      <p className="text-sm text-muted-foreground">
-        {onDevice.length === 0
-          ? t.none
-          : format(t.onDevice, { names: onDevice.map((profile) => profile.name).join(', ') })}
+      <p className="small field" role="status">
+        {problem ??
+          (onDevice.length === 0
+            ? t.none
+            : format(t.onDevice, { names: onDevice.map((profile) => profile.name).join(', ') }))}
       </p>
     </StepFrame>
   );

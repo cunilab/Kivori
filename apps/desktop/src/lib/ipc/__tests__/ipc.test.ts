@@ -42,6 +42,7 @@ import {
   listActionCatalog,
   testAction,
   testRotate,
+  turnVolume,
   setDisplayMode,
   renderPreviewFrame,
   addCustomProfile,
@@ -238,6 +239,11 @@ describe('desk ipc (Tauri)', () => {
     });
     await testRotate({ kind: 'systemVolume' });
     expect(tauri.invoke).toHaveBeenCalledWith('test_rotate', { rotate: { kind: 'systemVolume' } });
+    await turnVolume({ kind: 'systemVolume' }, -3);
+    expect(tauri.invoke).toHaveBeenCalledWith('turn_volume', {
+      rotate: { kind: 'systemVolume' },
+      detents: -3,
+    });
   });
 
   it.each([
@@ -251,6 +257,7 @@ describe('desk ipc (Tauri)', () => {
     tauri.invoke.mockResolvedValue(reply);
     await expect(testAction({ kind: 'systemMute' })).rejects.toThrow();
     await expect(testRotate({ kind: 'systemVolume' })).rejects.toThrow();
+    await expect(turnVolume({ kind: 'systemVolume' }, 1)).rejects.toThrow();
   });
 
   it('rejects a mic state with an unknown token', async () => {

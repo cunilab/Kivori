@@ -1,0 +1,92 @@
+{
+  "Shell": {
+    "vertices": 9850,
+    "indices": 31932,
+    "positionAt": 0,
+    "normalAt": 59100,
+    "indexAt": 88652,
+    "min": [-3.131, -1.95007, -31.21441],
+    "size": 100.23083
+  },
+  "DisplayCowl": {
+    "vertices": 4992,
+    "indices": 15426,
+    "positionAt": 152516,
+    "normalAt": 182468,
+    "indexAt": 197444,
+    "min": [14, 56, -3],
+    "size": 58
+  },
+  "DisplayBezel": {
+    "vertices": 1760,
+    "indices": 5280,
+    "positionAt": 228296,
+    "normalAt": 238856,
+    "indexAt": 244136,
+    "min": [29, 64, 3.1],
+    "size": 28
+  },
+  "HaloDiffuser": {
+    "vertices": 696,
+    "indices": 2088,
+    "positionAt": 254696,
+    "normalAt": 258872,
+    "indexAt": 260960,
+    "min": [22, 19.00996, 0],
+    "size": 42
+  },
+  "BackPlate": {
+    "vertices": 9169,
+    "indices": 27624,
+    "positionAt": 265136,
+    "normalAt": 320152,
+    "indexAt": 347660,
+    "min": [-3.131, -2.10045, -33.96519],
+    "size": 100.38122
+  },
+  "Knob": {
+    "vertices": 7434,
+    "indices": 21606,
+    "positionAt": 402908,
+    "normalAt": 447512,
+    "indexAt": 469816,
+    "min": [25.00309, 22.00246, 4.3],
+    "size": 35.99691
+  },
+  "KnobCap": {
+    "vertices": 1240,
+    "indices": 3696,
+    "positionAt": 513028,
+    "normalAt": 520468,
+    "indexAt": 524188,
+    "min": [27.5, 24.5, 14.3],
+    "size": 31
+  },
+  "CapLeft": {
+    "vertices": 2192,
+    "indices": 7056,
+    "positionAt": 531580,
+    "normalAt": 544732,
+    "indexAt": 551308,
+    "min": [17.4, 3.4, -5.5],
+    "size": 15.2
+  },
+  "CapMiddle": {
+    "vertices": 2194,
+    "indices": 7056,
+    "positionAt": 565420,
+    "normalAt": 578584,
+    "indexAt": 585168,
+    "min": [35.4, 3.4, -5.5],
+    "size": 15.2
+  },
+  "CapRight": {
+    "vertices": 2213,
+    "indices": 7170,
+    "positionAt": 599280,
+    "normalAt": 612560,
+    "indexAt": 619200,
+    "min": [53.4, 3.4, -5.5],
+    "size": 15.2
+  }
+}

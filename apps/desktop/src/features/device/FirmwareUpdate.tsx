@@ -1,38 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Download, LifeBuoy, LoaderCircle, Plug, TriangleAlert } from 'lucide-react';
-import { Alert, AlertDescription } from '@kivori/ui/components/alert';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@kivori/ui/components/alert-dialog';
-import { Button } from '@kivori/ui/components/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@kivori/ui/components/card';
-import { useFirmwareOffer, useUpdateStatus } from '@/hooks/use-kivori';
+import { Act, Line } from '@/components/kivori/parts';
+import { useFirmwareOffer } from '@/hooks/use-kivori';
 import { flashFirmware, getFirmwareStatus, restoreFirmware } from '@/lib/ipc';
 import type { FirmwareStatusDto } from '@/lib/ipc/types';
-import { failureMessage, needsRestore } from './firmware-copy';
+import { failureMessage, failureTitle, needsRestore } from './firmware-copy';
 import { RecoveryDialog } from './RecoveryDialog';
-import { requestUpdateDialog } from '../updates/dialog-request';
 import { format, strings } from '@/lib/i18n/strings';
-import { cn } from '@kivori/ui/lib/utils';
 
 const PHASES = ['preparing', 'flashing', 'reconnecting', 'succeeded'] as const;
 
-/** Native state keeps an update observable when Overview is left and reopened. */
+/** The firmware part of Updates. Native state keeps an update observable when it is reopened. */
 export function FirmwareUpdate({
   connected,
   incompatible = false,
@@ -54,7 +32,6 @@ export function FirmwareUpdate({
   const [pollError, setPollError] = useState<string | null>(null);
   const pending = useRef(false);
   const mounted = useRef(false);
-  const appUpdate = useUpdateStatus()?.update ?? null;
   const offerKind = useFirmwareOffer()?.kind ?? null;
   const t = strings.firmwareUpdate;
 
@@ -180,183 +157,129 @@ export function FirmwareUpdate({
     return null;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle id="firmware-heading" role="heading" aria-level={2}>
-          {t.heading}
-        </CardTitle>
-        <CardDescription>{t.description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {stepIndex >= 0 || phase === 'failed' ? (
-          <ol className="grid grid-cols-4 gap-2" aria-label={t.heading}>
-            {PHASES.map((step, index) => {
-              const done = phase === 'succeeded' || index < stepIndex;
-              const current = index === stepIndex && phase !== 'succeeded';
-              return (
-                <li
-                  key={step}
-                  aria-current={current ? 'step' : undefined}
-                  className="flex flex-col gap-1.5 text-xs"
-                >
-                  <span
-                    className={cn(
-                      'h-1.5 rounded-full bg-muted transition-colors',
-                      done && 'bg-success',
-                      current && 'bg-primary motion-safe:animate-pulse',
-                    )}
-                  />
-                  <span
-                    className={cn('text-muted-foreground', (done || current) && 'text-foreground')}
-                  >
-                    {t.phases[step]}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        ) : null}
-
-        <p
-          aria-live="polite"
-          className={cn(
-            'text-sm',
-            phase === 'failed' ? 'text-destructive' : 'text-muted-foreground',
-          )}
-        >
-          {requesting
-            ? t.preparing
-            : phase === 'failed'
-              ? failureMessage(status?.failure ?? null, status?.wrongProduct ?? null)
-              : (status?.message ?? t.checking)}
-        </p>
-        {status ? (
-          <dl className="flex flex-wrap gap-2 text-xs">
-            <div className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1">
-              <dt className="text-muted-foreground">{t.bundled}</dt>
-              <dd className="font-medium" data-testid="bundled-version">
-                {status.bundledVersion ?? t.unknownVersion}
-              </dd>
-            </div>
-          </dl>
-        ) : null}
-        {advice && t.advice[advice] ? (
-          <p
-            className={cn(
-              'text-sm',
-              advice === 'updateAvailable' ? 'font-medium' : 'text-muted-foreground',
-            )}
-            data-testid="update-advice"
-          >
-            {t.advice[advice]}
-          </p>
-        ) : null}
-        {/* A device newer than this app is told to update the app, and can go straight to it. */}
-        {advice === 'deviceNewer' && appUpdate ? (
-          <Button size="sm" variant="outline" onClick={requestUpdateDialog}>
-            {strings.updates.view}
-          </Button>
-        ) : null}
-        {!connected && !incompatible && !busy ? (
-          <p className="text-sm text-muted-foreground">{t.connect}</p>
-        ) : null}
-
+    <section aria-labelledby="firmware-heading" data-testid="firmware">
+      <h3 id="firmware-heading">{t.heading}</h3>
+      <Line
+        title={
+          <>
+            {t.bundled}{' '}
+            <span className="num" data-testid="bundled-version">
+              {status?.bundledVersion ?? t.unknownVersion}
+            </span>
+          </>
+        }
+        hint={
+          advice && t.advice[advice] ? (
+            <span data-testid="update-advice">{t.advice[advice]}</span>
+          ) : null
+        }
+      >
         {!recoveryOnly ? (
-          <AlertDialog open={confirming} onOpenChange={setConfirming}>
-            <AlertDialogTrigger
-              render={<Button disabled={!canFlash} aria-describedby="firmware-caution" />}
+          <Act
+            main={advice === 'updateAvailable'}
+            disabled={!canFlash}
+            aria-describedby="firmware-caution"
+            onClick={() => setConfirming(true)}
+          >
+            {busy ? t.working : t.action}
+          </Act>
+        ) : null}
+      </Line>
+      {stepIndex >= 0 || phase === 'failed' ? (
+        <ol className="phases phases--plain" aria-label={t.heading}>
+          {PHASES.map((step, index) => (
+            <li
+              key={step}
+              aria-current={index === stepIndex && phase !== 'succeeded' ? 'step' : undefined}
+              data-on={phase === 'succeeded' || index <= stepIndex}
             >
-              {busy ? (
-                <LoaderCircle aria-hidden="true" className="animate-spin" />
-              ) : (
-                <Download aria-hidden="true" />
-              )}
-              {busy ? t.working : t.action}
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{t.confirmTitle}</AlertDialogTitle>
-                <AlertDialogDescription>{t.caution}</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={() => {
-                    setConfirming(false);
-                    void start();
-                  }}
-                >
-                  {t.confirm}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        ) : null}
-        <p id="firmware-caution" className="flex items-start gap-2 text-xs text-muted-foreground">
-          <Plug className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-          {t.caution}
-        </p>
-        {phase === 'failed' && status?.failure === 'chooseProduct' ? (
-          <ul className="space-y-2" aria-label={t.failures.chooseProduct}>
-            {status.restoreChoices.map((choice) => (
-              <li key={`${choice.id}/${choice.board}`}>
-                <Button
-                  variant="outline"
-                  disabled={!canRestore}
-                  onClick={() => {
-                    setRecoveryChoice(choice);
-                    setRecovering(true);
-                  }}
-                >
-                  <LifeBuoy aria-hidden="true" />
-                  {format(t.chooseProductAction, { product: choice.name, board: choice.boardName })}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {showRestore ? (
-          <div className="space-y-2">
-            <Button
-              variant="outline"
-              disabled={!canRestore}
+              {t.phases[step]}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <p aria-live="polite" className={phase === 'failed' ? 'bad field' : 'small field'}>
+        {requesting
+          ? t.preparing
+          : phase === 'failed'
+            ? `${failureTitle(status?.failure ?? null, t.device)}. ${failureMessage(status?.failure ?? null, status?.wrongProduct ?? null)}`
+            : (status?.message ?? t.checking)}
+      </p>
+      {!connected && !incompatible && !busy ? <p className="small field">{t.connect}</p> : null}
+      <p id="firmware-caution" className="small field">
+        {t.caution}
+      </p>
+      {confirming ? (
+        <div className="inset" role="group" aria-label={t.confirmTitle}>
+          <b>{t.confirmTitle}</b>
+          <div className="acts field">
+            <Act
+              main
+              disabled={!canFlash}
               onClick={() => {
-                setRecoveryChoice(null);
-                setRecovering(true);
+                setConfirming(false);
+                void start();
               }}
-              aria-describedby="firmware-restore-hint"
             >
-              <LifeBuoy aria-hidden="true" />
-              {t.restore}
-            </Button>
-            <p id="firmware-restore-hint" className="text-xs text-muted-foreground">
-              {t.restoreHint}
-            </p>
+              {t.confirm}
+            </Act>
+            <Act onClick={() => setConfirming(false)}>{t.cancel}</Act>
           </div>
-        ) : null}
-        <RecoveryDialog
-          open={recovering}
-          onOpenChange={(open) => {
-            setRecovering(open);
-            if (!open) setRecoveryChoice(null);
-          }}
-          target={
-            recoveryChoice ? `${recoveryChoice.name} / ${recoveryChoice.boardName}` : undefined
-          }
-          disabled={!canRestore || !choiceValid}
-          onRestore={() => {
-            if (!choiceValid) return;
-            setRecovering(false);
-            void restore(recoveryChoice?.id, recoveryChoice?.board);
-          }}
-        />
-        {error ? (
-          <Alert variant="destructive">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
-      </CardContent>
-    </Card>
+        </div>
+      ) : null}
+      {phase === 'failed' && status?.failure === 'chooseProduct' ? (
+        <ul className="field" aria-label={t.failures.chooseProduct}>
+          {status.restoreChoices.map((choice) => (
+            <li key={`${choice.id}/${choice.board}`} className="field">
+              <Act
+                disabled={!canRestore}
+                onClick={() => {
+                  setRecoveryChoice(choice);
+                  setRecovering(true);
+                }}
+              >
+                {format(t.chooseProductAction, { product: choice.name, board: choice.boardName })}
+              </Act>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {showRestore ? (
+        <div className="field">
+          <Act
+            disabled={!canRestore}
+            aria-describedby="firmware-restore-hint"
+            onClick={() => {
+              setRecoveryChoice(null);
+              setRecovering(true);
+            }}
+          >
+            {t.restore}
+          </Act>
+          <p id="firmware-restore-hint" className="small">
+            {t.restoreHint}
+          </p>
+        </div>
+      ) : null}
+      <RecoveryDialog
+        open={recovering}
+        onOpenChange={(open) => {
+          setRecovering(open);
+          if (!open) setRecoveryChoice(null);
+        }}
+        target={recoveryChoice ? `${recoveryChoice.name} / ${recoveryChoice.boardName}` : undefined}
+        disabled={!canRestore || !choiceValid}
+        onRestore={() => {
+          if (!choiceValid) return;
+          setRecovering(false);
+          void restore(recoveryChoice?.id, recoveryChoice?.board);
+        }}
+      />
+      {error ? (
+        <p role="alert" className="bad field">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
