@@ -25,6 +25,7 @@ pub enum AccountError {
     FolderUsed,
     FolderMissing,
     Unknown,
+    DeviceDisconnected,
     /// The list could not be saved, or is full.
     Failed,
 }
@@ -37,6 +38,7 @@ impl AccountError {
             Self::FolderUsed => "folderUsed",
             Self::FolderMissing => "folderMissing",
             Self::Unknown => "unknownAccount",
+            Self::DeviceDisconnected => "deviceDisconnected",
             Self::Failed => "failed",
         }
     }

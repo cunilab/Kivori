@@ -1,5 +1,11 @@
 [
   {
+    "path": "apps/desktop/src-tauri/src/runtime/device_task.rs",
+    "text": "&& session.supports_buoy()",
+    "count": 1,
+    "reason": "Checks the previously resolved and negotiated usage wire feature before enabling the AI worker. Catalog features still control whether the product uses the AI service."
+  },
+  {
     "path": "apps/desktop/src/lib/device-support.ts",
     "text": "return hasCapability(connection, 'buoyLinkV1');",
     "count": 1,

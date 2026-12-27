@@ -53,7 +53,7 @@ impl Receiver {
         let token: Arc<str> = token.into();
         let on_report: Arc<dyn Fn(Report) + Send + Sync> = Arc::new(on_report);
         let open = Arc::new(AtomicUsize::new(0));
-        std::thread::Builder::new()
+        let launched = std::thread::Builder::new()
             .name("ai-receiver".into())
             .spawn(move || {
                 for stream in listener.incoming() {
@@ -78,7 +78,11 @@ impl Receiver {
                         open.fetch_sub(1, Ordering::SeqCst);
                     });
                 }
-            })?;
+            });
+        if let Err(error) = launched {
+            let _ = fs::remove_file(endpoint_file);
+            return Err(error);
+        }
         Ok(Self {
             port,
             endpoint_file: endpoint_file.to_path_buf(),

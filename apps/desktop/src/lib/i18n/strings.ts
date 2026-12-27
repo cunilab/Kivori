@@ -253,6 +253,7 @@ export const strings = {
       settingsNotRestored:
         'Kivori could not finish writing your settings file. Your settings from before are in {backup}',
       unknownAccount: 'That account no longer exists.',
+      deviceDisconnected: 'Connect your device to do this.',
       failed: 'That did not work. Try again.',
     },
     time: {

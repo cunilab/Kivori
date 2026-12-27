@@ -371,7 +371,9 @@ impl BuoyRuntime {
         let now = Now::read();
         let displays = session.supports_buoy_displays();
         self.connect(nonce, displays, now);
-        let ai = app.try_state::<AiService>();
+        let ai = app
+            .try_state::<AiService>()
+            .filter(|ai| ai.serves_session(session.connection_generation()));
         let revision = ai.as_ref().map_or(0, |ai| ai.buoy_revision());
         let actions = session.take_buoy_actions();
         let due = self.host.due(nonce, now.up);

@@ -257,6 +257,7 @@ fn device_loop(
     lifecycle::refresh_tray(&app, &last);
     let mut previous_state = manager.state();
     let mut remembered_session = None;
+    let mut ai_demand = None;
     let mut active_session = None;
     let mut activity_planner = RuntimeActivityPlanner::new();
     record(&app, &activity_log, &manager, started);
@@ -1108,12 +1109,26 @@ fn device_loop(
         )
         .with_identity(session.identity())
         .with_build(session.build_info());
+        let product = session.identity().and_then(|identity| identity.resolve());
+        let ai_generation = (manager.state() == ConnectionState::Connected
+            && session.supports_buoy()
+            && product.is_some_and(|(product, _)| {
+                product
+                    .desktop_features
+                    .contains(&crate::catalog::DesktopFeature::AiAccounts)
+            }))
+        .then_some(snapshot.connection_generation);
+        if ai_demand != Some(ai_generation) {
+            if let Some(ai) = app.try_state::<crate::ai::service::AiService>() {
+                ai.set_demand(ai_generation);
+                ai_demand = Some(ai_generation);
+            }
+        }
         if manager.state() == ConnectionState::Connected
             && remembered_session != Some(snapshot.connection_generation)
         {
-            let known = session.identity().and_then(|identity| identity.resolve());
             if let Some(((product, _), state)) =
-                known.zip(app.try_state::<super::state::AppState>())
+                product.zip(app.try_state::<super::state::AppState>())
             {
                 let result = state
                     .config

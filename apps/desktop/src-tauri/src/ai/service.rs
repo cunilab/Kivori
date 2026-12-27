@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -216,6 +216,7 @@ type Key = (Provider, String);
 struct Reading {
     /// When the read began, on the running clock.
     started: u64,
+    generation: u32,
     /// The accounts that take the answer. None while a search asks about a folder that is no account.
     accounts: Vec<String>,
 }
@@ -223,13 +224,15 @@ struct Reading {
 /// What reserving an account's read left to do.
 enum Reserved {
     /// Ask the tool about this folder.
-    Ask(Key, Option<PathBuf>),
+    Ask(Key, Option<PathBuf>, u32),
     /// A read of the folder is running, and its answer is this account's too.
     Joined,
 }
 
 #[derive(Debug)]
 struct State {
+    generation: Option<u32>,
+    stopping: bool,
     reading: HashMap<Key, Reading>,
     store: AccountStore,
     sessions: Sessions,
@@ -340,6 +343,7 @@ impl State {
 
 struct Shared {
     state: Mutex<State>,
+    demand_changed: Condvar,
     places: Places,
     reader: Box<Reader>,
     sign_in: Box<SignIn>,
@@ -478,6 +482,8 @@ impl AiService {
         Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(State {
+                    generation: Some(0),
+                    stopping: false,
                     reading: HashMap::new(),
                     store,
                     sessions: Sessions::default(),
@@ -492,6 +498,7 @@ impl AiService {
                     wall_offset: now.wall_offset(),
                     search: Search::default(),
                 }),
+                demand_changed: Condvar::new(),
                 places,
                 reader,
                 sign_in,
@@ -536,37 +543,101 @@ impl AiService {
             notify,
             Box::new(Now::read),
         );
-        service.listen();
+        service.set_demand(None);
+        if let Some(data) = &service.shared.places.data {
+            let _ = std::fs::remove_file(data.join(ENDPOINT_FILE));
+        }
         let timer = service.clone();
         let spawned = std::thread::Builder::new()
             .name("ai-poll".into())
-            .spawn(move || loop {
-                timer.tick();
-                std::thread::sleep(TICK);
-            });
+            .spawn(move || timer.work());
         if spawned.is_err() {
             tracing::warn!("AI usage cannot be read on a timer");
         }
         service
     }
 
-    fn listen(&self) {
-        let Some(data) = &self.shared.places.data else {
+    /// Active demand comes from an identified, negotiated device session, never a saved product.
+    pub fn set_demand(&self, generation: Option<u32>) {
+        let mut state = lock(&self.shared.state);
+        if state.stopping || state.generation == generation {
+            return;
+        }
+        state.generation = generation;
+        state.sessions = Sessions::default();
+        state.usage.clear();
+        state.heard.clear();
+        state.versions.clear();
+        state.versions_at = None;
+        state.trust.clear();
+        state.trust_turn += 1;
+        state.search = Search {
+            running: state.search.running,
+            ..Search::default()
+        };
+        self.shared.demand_changed.notify_one();
+    }
+
+    fn work(&self) {
+        let mut listening = None;
+        loop {
+            let generation = {
+                let state = lock(&self.shared.state);
+                if state.stopping {
+                    return;
+                }
+                state.generation
+            };
+            if generation != listening {
+                self.sync_listener(generation);
+                listening = generation;
+                self.publish();
+            }
+            if generation.is_some() {
+                self.tick();
+            }
+            let state = lock(&self.shared.state);
+            let unchanged = |s: &mut State| !s.stopping && s.generation == generation;
+            if generation.is_some() {
+                drop(
+                    self.shared
+                        .demand_changed
+                        .wait_timeout_while(state, TICK, unchanged),
+                );
+            } else {
+                drop(self.shared.demand_changed.wait_while(state, unchanged));
+            }
+        }
+    }
+
+    fn sync_listener(&self, generation: Option<u32>) {
+        let mut receiver = lock(&self.receiver);
+        if lock(&self.shared.state).generation != generation {
+            return;
+        }
+        receiver.take();
+        let (Some(generation), Some(data)) = (generation, &self.shared.places.data) else {
             return;
         };
         let service = self.clone();
         match Receiver::start(&data.join(ENDPOINT_FILE), move |report| {
-            service.report(&report);
+            service.report_in(generation, &report);
         }) {
-            Ok(receiver) => *lock(&self.receiver) = Some(receiver),
+            Ok(active) => *receiver = Some(active),
             Err(error) => tracing::warn!(kind = ?error.kind(), "agent events cannot be received"),
         }
     }
 
     /// Stops listening, removes the address file and saves what still has to be saved.
     pub fn shutdown(&self) {
+        {
+            let mut state = lock(&self.shared.state);
+            state.generation = None;
+            state.stopping = true;
+            state.store.retry_save();
+            self.shared.demand_changed.notify_one();
+        }
         lock(&self.receiver).take();
-        lock(&self.shared.state).store.retry_save();
     }
 
     fn publish(&self) -> Snapshot {
@@ -611,7 +682,11 @@ impl AiService {
                     usage_enabled: account.usage_enabled,
                     alerts_enabled: account.alerts_enabled,
                     usage: state.usage_dto(account, now),
-                    hooks: hooks::state(&target),
+                    hooks: if state.generation.is_some() {
+                        hooks::state(&target)
+                    } else {
+                        HookState::NotInstalled
+                    },
                     hook_trust: state.trust.get(&account.id).copied(),
                     alerts_need_version: tool(account.provider)
                         .minimum_version()
@@ -718,8 +793,12 @@ impl AiService {
     /// Looks for sign-ins of the installed tools and adds those it finds. Without `again` only the
     /// very first search runs. It answers at once; the tools are asked in the background.
     pub fn search(&self, again: bool) -> Snapshot {
-        {
+        let generation = {
             let mut state = lock(&self.shared.state);
+            let Some(generation) = state.generation else {
+                drop(state);
+                return self.snapshot();
+            };
             let wanted = again || !state.store.searched();
             // With nowhere to save, nothing could be added.
             if state.search.running || !wanted || self.shared.places.data.is_none() {
@@ -730,14 +809,42 @@ impl AiService {
                 running: true,
                 ..Search::default()
             };
-        }
+            generation
+        };
         let snapshot = self.publish();
         let service = self.clone();
-        std::thread::spawn(move || service.look());
+        std::thread::spawn(move || service.look(generation));
         snapshot
     }
 
-    fn look(&self) {
+    fn is_current(&self, generation: u32) -> bool {
+        lock(&self.shared.state).generation == Some(generation)
+    }
+
+    pub(crate) fn serves_session(&self, generation: u32) -> bool {
+        self.is_current(generation)
+    }
+
+    fn look(&self, generation: u32) {
+        if self.is_current(generation) {
+            self.discover(generation);
+        }
+        {
+            let mut state = lock(&self.shared.state);
+            state.search.running = false;
+            if state.generation == Some(generation) {
+                let unchecked = std::mem::take(&mut state.search.unchecked);
+                if state.store.finish_search(unchecked).is_err() {
+                    tracing::warn!("the search could not be remembered yet");
+                }
+                state.search.done = true;
+            }
+        }
+        self.check_versions();
+        self.publish();
+    }
+
+    fn discover(&self, generation: u32) {
         let places = &self.shared.places;
         let mut candidates = discovery::candidates(&places.home, &places.around);
         {
@@ -748,23 +855,15 @@ impl AiService {
         let mut seen = HashSet::new();
         candidates.retain(|c| seen.insert((c.provider, identity(&self.folder_of(c)))));
         let (copies, own): (Vec<_>, Vec<_>) = candidates.into_iter().partition(|c| c.copy);
-        self.ask(&own);
+        self.ask(&own, generation);
+        if !self.is_current(generation) {
+            return;
+        }
         let copies: Vec<_> = copies
             .into_iter()
             .filter(|copy| self.may_ask_copy(copy.provider))
             .collect();
-        self.ask(&copies);
-        {
-            let mut state = lock(&self.shared.state);
-            let unchecked = std::mem::take(&mut state.search.unchecked);
-            if state.store.finish_search(unchecked).is_err() {
-                tracing::warn!("the search could not be remembered yet");
-            }
-            state.search.running = false;
-            state.search.done = true;
-        }
-        self.check_versions();
-        self.publish();
+        self.ask(&copies, generation);
     }
 
     fn folder_of(&self, candidate: &Candidate) -> PathBuf {
@@ -802,10 +901,13 @@ impl AiService {
     }
 
     /// Asks the tools about these folders, a few at a time, and adds what is signed in.
-    fn ask(&self, candidates: &[Candidate]) {
+    fn ask(&self, candidates: &[Candidate], generation: u32) {
         for some in candidates.chunks(ASKED_AT_ONCE) {
             {
                 let mut state = lock(&self.shared.state);
+                if state.generation != Some(generation) {
+                    return;
+                }
                 if state.store.full() {
                     state.search.full = true;
                     return;
@@ -815,8 +917,11 @@ impl AiService {
                 let asking: Vec<_> = some
                     .iter()
                     .filter_map(|candidate| {
-                        let (key, started) = self.reserve(candidate)?;
+                        let (key, started) = self.reserve(candidate, generation)?;
                         let one = scope.spawn(move || {
+                            if !self.is_current(generation) {
+                                return (Err(UsageProblem::Failed), None);
+                            }
                             let folder = candidate.folder.as_deref();
                             let answer = or_if_panicked(Err(UsageProblem::Failed), || {
                                 (self.shared.reader)(candidate.provider, folder, None)
@@ -826,7 +931,7 @@ impl AiService {
                                 answer,
                                 Err(UsageProblem::NoLimits | UsageProblem::CostReported)
                             );
-                            let signed_in = unproven
+                            let signed_in = (unproven && self.is_current(generation))
                                 .then(|| {
                                     or_if_panicked(None, || {
                                         (self.shared.sign_in)(candidate.provider, folder)
@@ -855,11 +960,11 @@ impl AiService {
 
     /// Reserves a folder, just before the search asks about it. `None`: it became an account or was
     /// removed since the search began, or it is being read.
-    fn reserve(&self, candidate: &Candidate) -> Option<(Key, u64)> {
+    fn reserve(&self, candidate: &Candidate, generation: u32) -> Option<(Key, u64)> {
         let started = (self.shared.clock)().up;
         let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
         let mut state = lock(&self.shared.state);
-        if !state.store.is_new(provider, folder) {
+        if state.generation != Some(generation) || !state.store.is_new(provider, folder) {
             return None;
         }
         let key = (provider, state.store.folder_identity(provider, folder));
@@ -868,6 +973,7 @@ impl AiService {
             Entry::Vacant(free) => {
                 free.insert(Reading {
                     started,
+                    generation,
                     accounts: Vec::new(),
                 });
                 Some((key, started))
@@ -886,13 +992,24 @@ impl AiService {
     ) {
         let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
         let mut state = lock(&self.shared.state);
+        let Some(read) = state.reading.remove(key) else {
+            return;
+        };
+        if state.generation != Some(read.generation) {
+            if answer == Err(UsageProblem::CostReported) {
+                if read.accounts.is_empty() {
+                    let _ = state.store.set_costly(provider, folder);
+                }
+                for id in read.accounts {
+                    let _ = state.store.set_billed(&id, true);
+                }
+            }
+            return;
+        }
         if folder.is_none() && answer == Err(UsageProblem::SignedOut) {
             state.search.signed_out.insert(provider);
         }
-        let waiting = state
-            .reading
-            .remove(key)
-            .map_or_else(Vec::new, |r| r.accounts);
+        let waiting = read.accounts;
         // Added by hand while it was being asked about: this answer is that account's first read.
         if !waiting.is_empty() {
             for id in waiting {
@@ -959,6 +1076,9 @@ impl AiService {
         let now = (self.shared.clock)();
         let (changed, due) = {
             let mut state = lock(&self.shared.state);
+            if state.generation.is_none() {
+                return;
+            }
             state.store.retry_save();
             let mut changed = state.wake(now.up);
             changed |= state.sessions.expire(now.up);
@@ -993,8 +1113,11 @@ impl AiService {
     /// older answer never takes the place of a newer one.
     fn check_versions(&self) {
         let now = (self.shared.clock)().up;
-        let wanted: Vec<Provider> = {
+        let (generation, wanted) = {
             let mut state = lock(&self.shared.state);
+            let Some(generation) = state.generation else {
+                return;
+            };
             state.versions_at = Some(now);
             let accounts = state.store.accounts();
             let used: Vec<Provider> = Provider::ALL
@@ -1003,9 +1126,11 @@ impl AiService {
                 .filter(|provider| accounts.iter().any(|a| a.provider == *provider))
                 .filter(|provider| tool(*provider).hooks().iter().any(|h| h.since.is_some()))
                 .collect();
-            used.into_iter()
+            let wanted: Vec<Provider> = used
+                .into_iter()
                 .filter(|provider| state.versions_checking.insert(*provider))
-                .collect()
+                .collect();
+            (generation, wanted)
         };
         if wanted.is_empty() {
             return;
@@ -1014,9 +1139,16 @@ impl AiService {
         std::thread::spawn(move || {
             let mut changed = false;
             for provider in wanted {
-                let found = (service.shared.version)(provider);
+                let found = service
+                    .is_current(generation)
+                    .then(|| (service.shared.version)(provider))
+                    .flatten();
                 let mut state = lock(&service.shared.state);
                 state.versions_checking.remove(&provider);
+                if state.generation != Some(generation) {
+                    state.versions_at = None;
+                    continue;
+                }
                 // A check that fails leaves the version unknown: what was found before may be gone.
                 let before = match found {
                     Some(version) => state.versions.insert(provider, version),
@@ -1040,11 +1172,23 @@ impl AiService {
 
     /// Marks an account as being read and reserves its folder. `None`: there is nothing to read.
     fn reserve_read(&self, state: &mut State, id: &str) -> Option<Reserved> {
+        let generation = state.generation?;
         let account = state.store.get(id)?;
         if !account.usage_enabled || account.usage_billed {
             return None;
         }
         let (provider, folder) = (account.provider, account.folder.clone());
+        let key = (
+            provider,
+            state.store.folder_identity(provider, folder.as_deref()),
+        );
+        if state
+            .reading
+            .get(&key)
+            .is_some_and(|read| read.generation != generation)
+        {
+            return None;
+        }
         let usage = state.usage.entry(id.to_string()).or_default();
         if usage.reading {
             return None;
@@ -1052,10 +1196,6 @@ impl AiService {
         usage.reading = true;
         usage.wanted = false;
         let now = (self.shared.clock)().up;
-        let key = (
-            provider,
-            state.store.folder_identity(provider, folder.as_deref()),
-        );
         Some(match state.reading.entry(key.clone()) {
             // The search asks about it, or an account removed since is being read: that answer is
             // this account's.
@@ -1068,9 +1208,10 @@ impl AiService {
                 usage.started = Some(now);
                 free.insert(Reading {
                     started: now,
+                    generation,
                     accounts: vec![id.to_string()],
                 });
-                Reserved::Ask(key, folder)
+                Reserved::Ask(key, folder, generation)
             }
         })
     }
@@ -1079,15 +1220,23 @@ impl AiService {
     /// the lock: the tool takes its time.
     fn start_read(&self, reserved: Reserved) {
         self.publish();
-        let Reserved::Ask(key, folder) = reserved else {
+        let Reserved::Ask(key, folder, generation) = reserved else {
             return;
         };
         let service = self.clone();
         std::thread::spawn(move || {
+            if !service.is_current(generation) {
+                service.finish_read(&key, &Err(UsageProblem::Failed), None);
+                return;
+            }
             let lines = service.lines_to_check(&key);
             let alerts = lines.as_ref().map(|(_, _, alerts)| alerts);
             let result = or_if_panicked(Err(UsageProblem::Failed), || {
-                (service.shared.reader)(key.0, folder.as_deref(), alerts)
+                if service.is_current(generation) {
+                    (service.shared.reader)(key.0, folder.as_deref(), alerts)
+                } else {
+                    Err(UsageProblem::Failed)
+                }
             });
             let stands = lines.and_then(|(id, turn, alerts)| Some((id, turn, alerts.seen.get()?)));
             service.finish_read(&key, &result, stands);
@@ -1101,9 +1250,11 @@ impl AiService {
             return None;
         }
         let state = lock(&self.shared.state);
-        let account = state
-            .reading
-            .get(key)?
+        let read = state.reading.get(key)?;
+        if state.generation != Some(read.generation) {
+            return None;
+        }
+        let account = read
             .accounts
             .iter()
             .find_map(|id| state.store.get(id).filter(|a| a.alerts_enabled))?;
@@ -1124,11 +1275,18 @@ impl AiService {
     ) {
         {
             let mut state = lock(&self.shared.state);
-            let waiting = state
-                .reading
-                .remove(key)
-                .map_or_else(Vec::new, |r| r.accounts);
-            for id in waiting {
+            let Some(read) = state.reading.remove(key) else {
+                return;
+            };
+            if state.generation != Some(read.generation) {
+                if result == &Err(UsageProblem::CostReported) {
+                    for id in read.accounts {
+                        let _ = state.store.set_billed(&id, true);
+                    }
+                }
+                return;
+            }
+            for id in read.accounts {
                 state.apply(&id, result.clone());
             }
             if let Some((id, turn, stands)) = stands {
@@ -1146,10 +1304,21 @@ impl AiService {
     }
 
     /// Applies one report from a hook.
+    #[cfg(test)]
     pub fn report(&self, report: &Report) {
+        let generation = lock(&self.shared.state).generation;
+        if let Some(generation) = generation {
+            self.report_in(generation, report);
+        }
+    }
+
+    fn report_in(&self, generation: u32, report: &Report) {
         let now = (self.shared.clock)().up;
         let changed = {
             let mut state = lock(&self.shared.state);
+            if state.generation != Some(generation) {
+                return;
+            }
             let slept = state.wake(now);
             let known = state.store.get(&report.account).is_some_and(|account| {
                 account.provider == report.provider && account.alerts_enabled
@@ -1195,6 +1364,9 @@ impl AiService {
         // Saved and reserved under one lock, so that no answer about the folder comes between.
         let reserved = {
             let mut state = lock(&self.shared.state);
+            if state.generation.is_none() {
+                return Err(AccountError::DeviceDisconnected);
+            }
             let account = state
                 .store
                 .add(new.provider, &new.name, new.folder.as_deref())?;
@@ -1250,6 +1422,9 @@ impl AiService {
     pub fn remove(&self, id: &str, keep_lines: bool) -> Result<Snapshot, String> {
         {
             let mut state = lock(&self.shared.state);
+            if state.generation.is_none() {
+                return Err(AccountError::DeviceDisconnected.code().into());
+            }
             let account = state
                 .store
                 .get(id)
@@ -1269,14 +1444,23 @@ impl AiService {
 
     /// Reads now, for the "test" button.
     pub fn refresh(&self, id: &str) -> Result<Snapshot, AccountError> {
-        if lock(&self.shared.state).store.get(id).is_none() {
-            return Err(AccountError::Unknown);
+        {
+            let state = lock(&self.shared.state);
+            if state.generation.is_none() {
+                return Err(AccountError::DeviceDisconnected);
+            }
+            if state.store.get(id).is_none() {
+                return Err(AccountError::Unknown);
+            }
         }
         self.read(id);
         Ok(self.publish())
     }
 
     fn account_target(&self, state: &State, id: &str) -> Result<Target, String> {
+        if state.generation.is_none() {
+            return Err(AccountError::DeviceDisconnected.code().into());
+        }
         let account = state
             .store
             .get(id)
@@ -1306,6 +1490,9 @@ impl AiService {
     pub fn install_hooks(&self, id: &str, fingerprint: &str) -> Result<Snapshot, String> {
         let to_trust = {
             let mut state = lock(&self.shared.state);
+            let generation = state
+                .generation
+                .ok_or(AccountError::DeviceDisconnected.code())?;
             let target = self.account_target(&state, id)?;
             let approved = hooks::install(&target, fingerprint).map_err(|error| error.report())?;
             state
@@ -1317,16 +1504,27 @@ impl AiService {
             if approved.is_none() && tool(target.provider).needs_trust() {
                 state.take_trust(id, HookTrust::Needed);
             }
-            approved.map(|approved| (target.provider, folder, alerts_of(target, approved)))
+            approved.map(|approved| {
+                (
+                    generation,
+                    target.provider,
+                    folder,
+                    alerts_of(target, approved),
+                )
+            })
         };
-        if let Some((provider, folder, alerts)) = to_trust {
+        if let Some((generation, provider, folder, alerts)) =
+            to_trust.filter(|(generation, ..)| self.is_current(*generation))
+        {
             // Never under the lock: the tool takes its time.
             let stands = or_if_panicked(HookTrust::Needed, || {
                 (self.shared.truster)(provider, folder.as_deref(), &alerts)
             });
             let mut state = lock(&self.shared.state);
-            state.trust_turn += 1;
-            state.take_trust(id, stands);
+            if state.generation == Some(generation) {
+                state.trust_turn += 1;
+                state.take_trust(id, stands);
+            }
         }
         Ok(self.publish())
     }
@@ -1555,6 +1753,39 @@ mod tests {
     }
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn unplugging_stops_ai_and_removes_the_address_used_by_hooks() {
+        let setup = setup();
+        let id = setup.account("work");
+        let (_, waiting) = setup.next_ask();
+        let endpoint = setup.root.path().join("data").join(ENDPOINT_FILE);
+        setup.service.sync_listener(Some(0));
+        assert!(endpoint.is_file());
+
+        setup.service.set_demand(None);
+        setup.service.sync_listener(None);
+        assert!(!endpoint.exists());
+        assert_eq!(setup.service.search(false).search.state, SearchState::Never);
+        setup.service.tick();
+        setup.no_ask();
+        waiting.send(Ok(window(25.0))).unwrap();
+        let end = Instant::now() + WAIT;
+        while !lock(&setup.service.shared.state).reading.is_empty() {
+            assert!(Instant::now() < end, "the old read did not return");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(setup.dto(&id).usage.windows.is_empty());
+
+        setup.service.set_demand(Some(1));
+        setup.service.sync_listener(Some(1));
+        assert!(endpoint.is_file());
+        setup.service.tick();
+        setup.answer(&id, Ok(window(50.0)));
+        assert_eq!(setup.dto(&id).usage.windows[0].used_percent, 50.0);
+        setup.service.shutdown();
+        assert!(!endpoint.exists());
+    }
 
     impl Setup {
         /// Adds a Claude account with its own folder, with alerts on.
