@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
 use super::model::Provider;
@@ -31,10 +31,15 @@ pub fn run(args: impl Iterator<Item = OsString>) {
     let _ = io::copy(&mut input, &mut io::sink());
 }
 
-fn forward(
+fn forward(args: impl Iterator<Item = OsString>, input: &mut impl BufRead, at: u64) -> Option<()> {
+    forward_with(args, input, at, TcpStream::connect_timeout)
+}
+
+fn forward_with(
     mut args: impl Iterator<Item = OsString>,
     input: &mut impl BufRead,
     at: u64,
+    connect: impl FnOnce(&SocketAddr, Duration) -> io::Result<TcpStream>,
 ) -> Option<()> {
     let provider = Provider::from_token(args.next()?.to_str()?)?;
     let account = args.next()?.into_string().ok()?;
@@ -55,7 +60,7 @@ fn forward(
     if !valid_session(&hook.session_id) || !hook.agent_id.as_deref().is_none_or(valid_session) {
         return None;
     }
-    let mut stream = TcpStream::connect_timeout(&loopback(endpoint.port), WAIT).ok()?;
+    let mut stream = connect(&loopback(endpoint.port), WAIT).ok()?;
     stream.set_write_timeout(Some(WAIT)).ok()?;
     let mut message = serde_json::to_vec(&Report {
         token: endpoint.token,
@@ -80,7 +85,6 @@ mod tests {
     use std::io::BufReader;
     use std::net::TcpListener;
     use std::path::Path;
-    use std::time::Instant;
 
     use super::*;
 
@@ -132,18 +136,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let hook = r#"{"hook_event_name":"Stop","session_id":"s"}"#;
         let missing = dir.path().join("none.json");
-        assert!(forward(args("claude", &missing), &mut input(hook), 0).is_none());
+        assert!(
+            forward_with(args("claude", &missing), &mut input(hook), 0, |_, _| {
+                panic!("no connection for a missing endpoint")
+            })
+            .is_none()
+        );
 
-        // An address left behind by a run that ended badly.
-        let port = TcpListener::bind(loopback(0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let file = endpoint_file(dir.path(), port);
-        let started = Instant::now();
-        assert!(forward(args("claude", &file), &mut input(hook), 0).is_none());
-        assert!(started.elapsed() < Duration::from_secs(1));
+        // Exercise both a stale endpoint and a connection that never answers.
+        let file = endpoint_file(dir.path(), 12345);
+        for error in [io::ErrorKind::ConnectionRefused, io::ErrorKind::TimedOut] {
+            let mut attempts = 0;
+            let started = std::time::Instant::now();
+            assert!(
+                forward_with(args("claude", &file), &mut input(hook), 0, |addr, wait| {
+                    assert_eq!(*addr, loopback(12345));
+                    assert!(wait <= Duration::from_millis(250));
+                    attempts += 1;
+                    Err(error.into())
+                })
+                .is_none()
+            );
+            assert_eq!(attempts, 1);
+            assert!(started.elapsed() < Duration::from_secs(1));
+        }
     }
 
     #[test]
