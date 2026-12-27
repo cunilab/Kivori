@@ -10,7 +10,7 @@ use kivori_protocol::buoy::LocalTime;
 
 use crate::platform::MediaObserver;
 
-use super::{headline, is_stale, window_kind, AgentKey, Snapshot};
+use super::{headline, is_stale, same_reset, window_kind, AgentKey, Snapshot, RESET_JITTER_MS};
 use crate::ai::clock::Now;
 use crate::ai::model::{SessionState, UsageWindow, WindowKind};
 
@@ -34,20 +34,24 @@ struct History {
 
 impl History {
     fn observe(&mut self, reset: u64, reading: Reading) {
-        if self.reset != reset {
+        if !same_reset(Some(self.reset), Some(reset)) {
             self.readings.clear();
-            self.reset = reset;
         }
         if let Some(last) = self.readings.back() {
             if last.at == reading.at {
                 return;
             }
-            if last.at > reading.at
+            // A provider may move the end of an unused window until its first use.
+            if last.used == 0.0
+                || last.at > reading.at
                 || reading.at - last.at >= FIVE_HOUR_GAP
                 || reading.used < last.used
             {
                 self.readings.clear();
             }
+        }
+        if self.readings.is_empty() {
+            self.reset = reset;
         }
         while self
             .readings
@@ -60,16 +64,19 @@ impl History {
         self.readings.push_back(reading);
     }
 
-    fn estimate(&self, reading: Reading) -> Estimate {
+    fn estimate(&self, reading: Reading, reset: u64) -> Estimate {
         let Some(first) = self.readings.front() else {
             return Estimate::Learning;
         };
+        if reading.used == 0.0 {
+            return Estimate::Lasts;
+        }
         let span = reading.at.saturating_sub(first.at);
         let growth = reading.used - first.used;
         if span < FIVE_HOUR_SPAN || (growth > 0.0 && growth < 2.0) {
             return Estimate::Learning;
         }
-        project(reading, span, growth, self.reset)
+        project(reading, span, growth, reset)
     }
 }
 
@@ -106,7 +113,12 @@ fn observed(window: &UsageWindow, at: u64, wall: u64) -> Option<(u64, u64, Readi
     let reset = window.resets_at.filter(|&reset| reset > wall)?;
     let duration = u64::from(window.window_minutes.filter(|&minutes| minutes != 0)?) * MINUTE;
     let start = reset.checked_sub(duration)?;
-    if at < start || at > wall || !window.used_percent.is_finite() {
+    let earliest = if window.kind == WindowKind::FiveHour {
+        start.saturating_sub(RESET_JITTER_MS)
+    } else {
+        start
+    };
+    if at < earliest || at > wall || !window.used_percent.is_finite() {
         return None;
     }
     Some((
@@ -175,8 +187,10 @@ impl UsageHistory {
                 Some((_, reset, reading)) if window.kind == WindowKind::FiveHour => self
                     .five_hours
                     .get(&account.id)
-                    .filter(|history| history.reset == reset)
-                    .map_or(Estimate::Learning, |history| history.estimate(reading)),
+                    .filter(|history| same_reset(Some(history.reset), Some(reset)))
+                    .map_or(Estimate::Learning, |history| {
+                        history.estimate(reading, reset)
+                    }),
                 _ => Estimate::Unavailable,
             };
             let mut local_parts = |at: u64| {
@@ -646,6 +660,50 @@ mod tests {
     }
 
     #[test]
+    fn unused_five_hour_window_lasts_until_use_starts_a_stable_window() {
+        let start = DAY;
+        let duration = 300 * MINUTE;
+        let mut history = UsageHistory::default();
+        let mut estimate = |elapsed, reset, used| {
+            let at = start + elapsed;
+            let mut snapshot = usage(WindowKind::FiveHour, Some(300), at, reset, used);
+            snapshot.accounts[0].provider = Provider::Codex;
+            history
+                .details(1, 2, &snapshot, Now { wall: at, up: at }, clock)
+                .accounts[0]
+                .forecast
+        };
+        assert_eq!(estimate(0, start + duration, 0.0), Forecast::Lasts);
+        assert_eq!(
+            estimate(60_000, start + duration + 60_000, 0.0),
+            Forecast::Lasts
+        );
+
+        let first_use = 88_000;
+        let reset = start + first_use + duration;
+        for (minutes, jitter, used) in [(0, 1000, 1.0), (5, 0, 4.0), (10, 1000, 7.0), (15, 0, 10.0)]
+        {
+            assert_eq!(
+                estimate(first_use + minutes * MINUTE, reset + jitter, used),
+                Forecast::Learning
+            );
+        }
+        assert!(matches!(
+            estimate(first_use + 20 * MINUTE, reset, 13.0),
+            Forecast::MayRunOut(_)
+        ));
+
+        assert_eq!(
+            estimate(first_use + duration, reset + duration, 0.0),
+            Forecast::Lasts
+        );
+        assert_eq!(
+            estimate(first_use + duration + MINUTE, reset + duration, 1.0),
+            Forecast::Learning
+        );
+    }
+
+    #[test]
     fn five_hour_forecast_uses_real_reads_and_recovers_after_gaps_sleep_and_reset() {
         let start = DAY;
         let reset = start + 300 * MINUTE;
@@ -686,7 +744,7 @@ mod tests {
         assert_eq!(estimate(&mut history, 70, reset, 64.0), Forecast::Learning);
         assert_eq!(
             estimate(&mut history, 301, reset + 300 * MINUTE, 0.0),
-            Forecast::Learning
+            Forecast::Lasts
         );
         let at = start + 320 * MINUTE;
         let unknown = usage(WindowKind::FiveHour, None, at, reset * 2, 65.0);

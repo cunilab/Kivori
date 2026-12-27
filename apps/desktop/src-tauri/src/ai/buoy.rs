@@ -1,4 +1,4 @@
-//! Projection of the AI service's in-memory state to the Buoy wire link.
+//! Projection of the AI service's in-memory state to the usage and agent display link.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, VecDeque};
@@ -20,6 +20,7 @@ const REMIND_MS: u64 = 10 * 60_000;
 const TRANSIENT_MS: u64 = 4_000;
 const EVENT_AGE_MS: u64 = 15_000;
 const MAX_ALERTS: usize = 16;
+const RESET_JITTER_MS: u64 = 2_000;
 type Request = (AgentKey, u64);
 
 /// Native-only account projection. File paths and hook settings are omitted at the source.
@@ -66,6 +67,13 @@ fn left(window: &UsageWindow) -> Option<u8> {
 
 fn current(window: &UsageWindow, wall: u64) -> bool {
     window.resets_at.is_none_or(|at| at > wall) && left(window).is_some()
+}
+
+fn same_reset(a: Option<u64>, b: Option<u64>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.abs_diff(b) <= RESET_JITTER_MS,
+        _ => a == b,
+    }
 }
 
 fn window_kind(usage: &UsageDto, kind: WindowKind, wall: u64) -> Option<&UsageWindow> {
@@ -211,7 +219,7 @@ impl Notice {
                     && !is_stale(&reading.usage, wall)
                     && windows.iter().any(|&(kind, reset)| {
                         alert_window(&reading.usage, kind, wall).is_some_and(|window| {
-                            window.resets_at == reset
+                            same_reset(window.resets_at, reset)
                                 && (self.kind == AlertKind::LimitReset
                                     || left(window).is_some_and(|left| left <= 20))
                         })
@@ -416,9 +424,11 @@ impl Host {
                 low: left(window).is_some_and(|left| left <= 20),
             };
             let old = self.windows.insert(key, next);
-            let rolled = old
-                .and_then(|old| old.resets_at)
-                .is_some_and(|at| at <= now.wall && next.resets_at.is_some_and(|next| next > at));
+            let rolled = old.and_then(|old| old.resets_at).is_some_and(|at| {
+                at <= now.wall
+                    && next.resets_at.is_some_and(|next| next > at)
+                    && !same_reset(Some(at), next.resets_at)
+            });
             if rolled {
                 reset.push((kind, next.resets_at));
             }
@@ -774,6 +784,49 @@ mod tests {
         snap.accounts[0].usage.windows[0].used_percent = 0.0;
         snap.accounts[0].usage.windows[0].resets_at = Some(400);
         assert!(notice(&host.refresh(1, &snap, at(120), None), AlertKind::UsageLow).is_none());
+    }
+
+    #[test]
+    fn a_queued_usage_notice_survives_small_reset_shifts_for_the_same_window() {
+        let mut host = Host::default();
+        let mut snap = Snapshot {
+            accounts: vec![account()],
+            sessions: vec![agent(SessionState::NeedsYou, 0)],
+        };
+        let reset = 18_000_000;
+        snap.accounts[0].usage.windows = vec![window(WindowKind::FiveHour, 90.0, reset)];
+        let messages = host.refresh(1, &snap, at(0), None);
+        assert!(notice(&messages, AlertKind::NeedsYou).is_some());
+        assert!(notice(&messages, AlertKind::UsageLow).is_none());
+
+        snap.sessions[0].state = SessionState::Working;
+        snap.accounts[0].usage.windows[0].resets_at = Some(reset + 1000);
+        let messages = host.refresh(1, &snap, at(1000), None);
+        assert!(notice(&messages, AlertKind::UsageLow).is_some());
+
+        snap.accounts[0].usage.windows[0].resets_at = Some(reset * 2);
+        let messages = host.refresh(1, &snap, at(2000), None);
+        assert!(notice(&messages, AlertKind::Cleared).is_some());
+    }
+
+    #[test]
+    fn only_a_new_window_emits_a_reset_notice() {
+        let mut host = Host::default();
+        let mut snap = Snapshot {
+            accounts: vec![account()],
+            ..Snapshot::default()
+        };
+        let reset = 18_000_000;
+        snap.accounts[0].usage.windows = vec![window(WindowKind::FiveHour, 50.0, reset)];
+        host.refresh(1, &snap, at(0), None);
+
+        snap.accounts[0].usage.windows[0].resets_at = Some(reset + 1000);
+        let messages = host.refresh(1, &snap, at(reset), None);
+        assert!(notice(&messages, AlertKind::LimitReset).is_none());
+
+        snap.accounts[0].usage.windows[0] = window(WindowKind::FiveHour, 0.0, reset * 2);
+        let messages = host.refresh(1, &snap, at(reset + 1000), None);
+        assert!(notice(&messages, AlertKind::LimitReset).is_some());
     }
 
     #[test]
