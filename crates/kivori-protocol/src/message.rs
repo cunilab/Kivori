@@ -487,4 +487,18 @@ pub enum Message {
     BuoyAction(crate::buoy::Action),
     /// Tag 34 — desktop action outcome (`BUOY_LINK_V1`).
     BuoyResult(crate::buoy::Result),
+    /// Tag 35 — settings and host clock format (`BUOY_DISPLAYS_V1`).
+    BuoySettings(crate::buoy::displays::Preferences),
+    /// Tag 36 — context for the matching usage snapshot (`BUOY_DISPLAYS_V1`).
+    BuoyUsageDetails(crate::buoy::displays::UsageDetails),
+    /// Tag 37 — current media (`BUOY_DISPLAYS_V1`).
+    BuoyMedia(crate::buoy::displays::Media),
+    /// Tag 38 — computer load (`BUOY_DISPLAYS_V1`).
+    BuoyLoad(crate::buoy::displays::Load),
+    /// Tag 39 — welcome summary (`BUOY_DISPLAYS_V1`).
+    BuoyWelcome(crate::buoy::displays::Welcome),
+    /// Tag 40 — device request for play/pause, microphone toggle or lock (`BUOY_DISPLAYS_V1`).
+    BuoyControl(crate::buoy::displays::Control),
+    /// Tag 41 — desktop control outcome (`BUOY_DISPLAYS_V1`).
+    BuoyControlResult(crate::buoy::displays::ControlResult),
 }

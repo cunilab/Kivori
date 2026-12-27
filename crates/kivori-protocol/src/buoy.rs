@@ -5,6 +5,8 @@
 use kivori_model::desk::ClockTime;
 use serde::{Deserialize, Serialize};
 
+pub mod displays;
+
 pub const ACCOUNTS: usize = 12;
 pub const AGENTS: usize = 8;
 

@@ -6,7 +6,7 @@ use kivori_model::Capabilities;
 /// Negotiates the session's effective minor version and capability set from both peers.
 ///
 /// The negotiated minor is the lower of the two minors; the negotiated capabilities are the
-/// intersection (features both peers advertise).
+/// intersection (features both peers advertise), limited by the negotiated minor where required.
 #[must_use]
 pub fn negotiate(
     desktop_minor: u16,
@@ -19,5 +19,11 @@ pub fn negotiate(
     } else {
         device_minor
     };
-    (minor, desktop_caps.intersection(device_caps))
+    let common = desktop_caps.intersection(device_caps);
+    let common = if minor < 7 {
+        Capabilities::from_bits(common.bits() & !Capabilities::BUOY_DISPLAYS_V1.bits())
+    } else {
+        common
+    };
+    (minor, common)
 }

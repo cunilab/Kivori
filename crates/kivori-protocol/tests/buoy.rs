@@ -1,5 +1,9 @@
 use heapless::Vec;
 use kivori_model::{Capabilities, ProtocolVersion};
+use kivori_protocol::buoy::displays::{
+    Control, ControlKind, ControlResult, ControlStatus, Display, DisplaySettings, Forecast, Load,
+    Media, MediaState, MediaText, Preferences, UsageDetail, UsageDetails, Welcome,
+};
 use kivori_protocol::buoy::{Account, Agent, AgentState, Agents, Limit, Name, Usage};
 use kivori_protocol::{decode_message, encode_message, negotiate, Message, MAX_FRAME, MAX_WIRE};
 
@@ -49,11 +53,88 @@ fn pip_keeps_the_same_negotiated_features_at_both_minors() {
     let pip = Capabilities::MASCOT_INTERACTION
         .union(Capabilities::PRODUCT_IDENTITY_V1)
         .union(Capabilities::HOST_TAKEOVERS_V1);
-    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 6);
-    for minor in [5, 6] {
+    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 7);
+    for minor in [5, 6, 7] {
         assert_eq!(
-            negotiate(6, minor, pip.union(Capabilities::BUOY_LINK_V1), pip),
+            negotiate(7, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
             (minor, pip)
         );
     }
+}
+
+#[test]
+fn part_two_frames_fit_and_follow_the_existing_tags() {
+    let session = u32::MAX;
+    let label = MediaText::from_ascii(&"W".repeat(64));
+    assert_eq!(label.text().len(), 64);
+    let messages = [
+        Message::BuoySettings(Preferences {
+            session,
+            settings: DisplaySettings::default(),
+            twelve_hour: true,
+        }),
+        Message::BuoyUsageDetails(UsageDetails {
+            session,
+            usage_seq: u16::MAX,
+            accounts: [UsageDetail {
+                reset_minute: Some(1439),
+                forecast: Forecast::MayRunOut(1439),
+                ..UsageDetail::default()
+            }; 12],
+        }),
+        Message::BuoyMedia(Media {
+            session,
+            state: MediaState::Playing,
+            title: label,
+            artist: label,
+        }),
+        Message::BuoyLoad(Load {
+            session,
+            cpu: Some(100),
+            memory: Some(100),
+            high: true,
+        }),
+        Message::BuoyWelcome(Welcome {
+            session,
+            id: u32::MAX,
+            finished: u16::MAX,
+            needs_you: u16::MAX,
+            minutes: u16::MAX,
+        }),
+        Message::BuoyControl(Control {
+            session,
+            id: u32::MAX,
+            kind: ControlKind::Lock,
+        }),
+        Message::BuoyControlResult(ControlResult {
+            session,
+            id: u32::MAX,
+            status: ControlStatus::Locked,
+        }),
+    ];
+    let version = ProtocolVersion::new(0, 7);
+    for (index, message) in messages.into_iter().enumerate() {
+        let mut wire = Vec::<u8, MAX_WIRE>::new();
+        encode_message(&message, version, u16::MAX, &mut wire).unwrap();
+        let mut decoded = Vec::<u8, MAX_FRAME>::new();
+        let (header, round_trip) =
+            decode_message(&wire[..wire.len() - 1], &mut decoded, &[0]).unwrap();
+        assert_eq!(round_trip, message);
+        assert!(header.payload_len <= 144);
+        assert_eq!(decoded[kivori_protocol::HEADER_LEN], 35 + index as u8);
+    }
+}
+
+#[test]
+fn settings_require_all_displays_once_and_at_least_one_enabled() {
+    let mut settings = DisplaySettings::default();
+    assert!(settings.valid());
+    assert_eq!(settings.order, Display::ALL);
+    assert!(settings.enabled.iter().all(|&enabled| enabled));
+    settings.enabled = [false; 6];
+    assert!(!settings.valid());
+    settings.enabled[Display::Focus as usize] = true;
+    assert!(settings.valid());
+    settings.order[0] = Display::Focus;
+    assert!(!settings.valid());
 }
