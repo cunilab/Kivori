@@ -318,12 +318,15 @@ impl BuoyRuntime {
                 self.send_control_result(session, link, request, ControlStatus::Locked)?;
                 continue;
             }
-            let platform = Arc::clone(&self.platform);
-            let active = Arc::clone(&self.active);
             // Counted from before the request can have arrived: however late it is read, nothing
             // is written after the board has said "not confirmed" (3 s after it sent it).
-            let deadline = not_before.unwrap_or_else(std::time::Instant::now)
-                + std::time::Duration::from_millis(CONTROL_MS);
+            let deadline = not_before.map(|at| at + std::time::Duration::from_millis(CONTROL_MS));
+            let Some(deadline) = deadline.filter(|at| std::time::Instant::now() < *at) else {
+                self.send_control_result(session, link, request, ControlStatus::Unconfirmed)?;
+                continue;
+            };
+            let platform = Arc::clone(&self.platform);
+            let active = Arc::clone(&self.active);
             let job = query(move || {
                 execute_buoy(
                     request.kind,
@@ -558,7 +561,10 @@ mod tests {
 
     /// Holds Buoy for a microphone request that the app reads `busy` after it last found the port
     /// empty, and gives what was answered and how the microphone is left.
-    fn microphone_request_read_after(busy: Duration) -> (ControlStatus, MicMute) {
+    fn microphone_request_read_after(
+        busy: Option<Duration>,
+        split: bool,
+    ) -> (ControlStatus, MicMute) {
         let mut session = Session::with_nonce_source(
             SessionConfig::default(),
             Box::new(FixedNonceSource::new(vec![NONCE])),
@@ -588,8 +594,9 @@ mod tests {
             hw_rev: None,
             source: IdentitySource::Build,
         }));
-        let found_empty = Instant::now().checked_sub(busy).expect("uptime");
-        session.set_host_instant(found_empty);
+        if let Some(busy) = busy {
+            session.set_host_instant(Instant::now().checked_sub(busy).expect("uptime"));
+        }
         session
             .pump(&mut port, &mut manager, &mut orchestrator)
             .expect("handshake");
@@ -619,6 +626,13 @@ mod tests {
             kind: ControlKind::Microphone,
         }));
         session.set_host_instant(Instant::now());
+        if split {
+            let rest = port.arrived.split_off(2);
+            session
+                .pump(&mut port, &mut manager, &mut orchestrator)
+                .expect("partial request");
+            port.arrived = rest;
+        }
         session
             .pump(&mut port, &mut manager, &mut orchestrator)
             .expect("request");
@@ -638,12 +652,28 @@ mod tests {
     #[test]
     fn a_request_that_may_be_old_when_it_is_read_changes_nothing() {
         assert_eq!(
-            microphone_request_read_after(Duration::from_secs(5)),
+            microphone_request_read_after(Some(Duration::from_secs(5)), false),
             (ControlStatus::Unconfirmed, MicMute::Live)
         );
         assert_eq!(
-            microphone_request_read_after(Duration::ZERO),
+            microphone_request_read_after(Some(Duration::ZERO), false),
             (ControlStatus::MicrophoneMuted, MicMute::Muted)
+        );
+    }
+
+    #[test]
+    fn a_split_request_keeps_the_deadline_from_before_its_first_byte() {
+        assert_eq!(
+            microphone_request_read_after(Some(Duration::from_secs(5)), true),
+            (ControlStatus::Unconfirmed, MicMute::Live)
+        );
+    }
+
+    #[test]
+    fn a_request_without_a_known_arrival_bound_changes_nothing() {
+        assert_eq!(
+            microphone_request_read_after(None, false),
+            (ControlStatus::Unconfirmed, MicMute::Live)
         );
     }
 }

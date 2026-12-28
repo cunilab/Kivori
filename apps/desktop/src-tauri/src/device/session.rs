@@ -165,8 +165,7 @@ pub struct Session {
     /// clock of its own.
     host_ms: u32,
     host_instant: Option<std::time::Instant>,
-    /// [`Session::set_host_instant`] of the last pump that found the port empty. What a later pump
-    /// reads arrived after it.
+    /// Last time the port was empty between packets. A partial packet keeps its original bound.
     drained_at: Option<std::time::Instant>,
     /// Device-to-host clock offset learned from `Pong`s. Connection-scoped like
     /// `current_session`: the device clock restarts with the device.
@@ -547,7 +546,9 @@ impl Session {
                 }
             };
             if n == 0 {
-                self.drained_at = self.host_instant;
+                if self.rx.is_empty() && !self.discard_rx {
+                    self.drained_at = self.host_instant;
+                }
                 break;
             }
             for &byte in &chunk[..n] {
@@ -1342,6 +1343,7 @@ impl Session {
         self.usage_screen = None;
         self.rx.clear();
         self.discard_rx = false;
+        self.drained_at = None;
         self.reported = None;
         self.last_mascot_action_applied = None;
         self.heartbeat = HeartbeatMonitor::default();
