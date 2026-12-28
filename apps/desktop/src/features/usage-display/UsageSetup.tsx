@@ -144,7 +144,11 @@ export function UsageSetup({
           {step === 'firmware' && (
             <>
               <p className="text-sm">{version ? format(t.version, { version }) : t.reconnect}</p>
-              <FirmwareUpdate connected={connected} />
+              <FirmwareUpdate
+                connected={connected}
+                incompatible={connection?.connection === 'incompatible'}
+                setup={{ installedVersion: version || null }}
+              />
             </>
           )}
           {step === 'accounts' &&

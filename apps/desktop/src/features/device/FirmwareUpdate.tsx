@@ -59,11 +59,13 @@ export function FirmwareUpdate({
   connected,
   incompatible = false,
   recoveryOnly = false,
+  setup,
 }: {
   connected: boolean;
   incompatible?: boolean;
   /** Setup shows recovery when needed, with native progress, rather than normal flash controls. */
   recoveryOnly?: boolean;
+  setup?: { installedVersion: string | null };
 }): ReactElement | null {
   const [status, setStatus] = useState<FirmwareStatusDto | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -112,7 +114,22 @@ export function FirmwareUpdate({
     status?.phase === 'preparing' ||
     status?.phase === 'flashing' ||
     status?.phase === 'reconnecting';
+  const advice =
+    status?.advice === 'deviceNewer' || offerKind === 'updateApp'
+      ? 'deviceNewer'
+      : (status?.advice ?? null);
+  const showFlash =
+    !recoveryOnly &&
+    (!setup ||
+      (incompatible
+        ? advice !== 'deviceNewer' && offerKind === 'required'
+        : connected &&
+          (advice === 'updateAvailable' ||
+            (advice === 'unknown' &&
+              setup.installedVersion === null &&
+              status?.bundledVersion != null))));
   const canFlash =
+    showFlash &&
     (incompatible || (connected && status?.bundledVersion != null)) &&
     status?.available &&
     !busy &&
@@ -178,17 +195,11 @@ export function FirmwareUpdate({
     }
   };
 
-  // A device newer than this app, by firmware version or (incompatible) by protocol major.
-  const advice =
-    status?.advice === 'deviceNewer' || offerKind === 'updateApp'
-      ? 'deviceNewer'
-      : (status?.advice ?? null);
-
   const phase = status?.phase ?? 'idle';
   const stepIndex = PHASES.indexOf(phase as (typeof PHASES)[number]);
   const showRestore =
-    incompatible ||
-    (!connected && !recoveryOnly) ||
+    (incompatible && (!setup || showFlash)) ||
+    (!setup && !connected && !recoveryOnly) ||
     needsRestore(status) ||
     (recoveryOnly &&
       (busy ||
@@ -203,6 +214,13 @@ export function FirmwareUpdate({
     (connected || (phase !== 'failed' && !error))
   )
     return null;
+
+  if (setup && connected && advice === 'upToDate' && !busy && !error)
+    return (
+      <p role="status" className="text-sm">
+        {t.advice.upToDate}
+      </p>
+    );
 
   return (
     <Card>
@@ -286,10 +304,16 @@ export function FirmwareUpdate({
           <p className="text-sm text-muted-foreground">{t.connect}</p>
         ) : null}
 
-        {!recoveryOnly ? (
+        {showFlash ? (
           <AlertDialog open={confirming} onOpenChange={setConfirming}>
             <AlertDialogTrigger
-              render={<Button disabled={!canFlash} aria-describedby="firmware-caution" />}
+              render={
+                <Button
+                  variant={setup ? 'outline' : 'default'}
+                  disabled={!canFlash}
+                  aria-describedby="firmware-caution"
+                />
+              }
             >
               {busy ? (
                 <LoaderCircle aria-hidden="true" className="animate-spin" />
@@ -317,10 +341,12 @@ export function FirmwareUpdate({
             </AlertDialogContent>
           </AlertDialog>
         ) : null}
-        <p id="firmware-caution" className="flex items-start gap-2 text-xs text-muted-foreground">
-          <Plug className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-          {t.caution}
-        </p>
+        {(!setup || showFlash || busy) && (
+          <p id="firmware-caution" className="flex items-start gap-2 text-xs text-muted-foreground">
+            <Plug className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {t.caution}
+          </p>
+        )}
         {phase === 'failed' && status?.failure === 'chooseProduct' && !dismissedChoices ? (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">{strings.recovery.identify}</p>

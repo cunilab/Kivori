@@ -65,6 +65,26 @@ beforeEach(() => {
 });
 
 describe('firmware update', () => {
+  it.each(['upToDate', 'deviceNewer'] as const)(
+    'omits the setup flash button when the advice is %s',
+    async (advice) => {
+      bridge.get.mockResolvedValue({ ...ready, advice });
+      render(<FirmwareUpdate connected setup={{ installedVersion: '0.1.0' }} />);
+      expect(await screen.findByText(strings.firmwareUpdate.advice[advice])).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Flash firmware' })).not.toBeInTheDocument();
+      if (advice === 'upToDate') expect(screen.queryByText(ready.message)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    { advice: 'updateAvailable', installedVersion: '0.0.9' },
+    { advice: 'unknown', installedVersion: null },
+  ] as const)('lets setup install an applicable image ($advice)', async (version) => {
+    bridge.get.mockResolvedValue({ ...ready, advice: version.advice });
+    render(<FirmwareUpdate connected setup={version} />);
+    expect(await screen.findByRole('button', { name: 'Flash firmware' })).toBeEnabled();
+  });
+
   it('shows recovery from an idle Device page with no live device', async () => {
     render(<FirmwareUpdate connected={false} />);
     expect(
