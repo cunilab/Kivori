@@ -45,6 +45,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('App shell', () => {
   it('uses catalog pages, remembers them on disconnect and moves focus on a product switch', async () => {
+    localStorage.setItem('kivori.device-setup.KV-B1', 'true');
     let publish: ((value: ConnectionStatusDto) => void) | undefined;
     const display = usageDisplayConnection();
     vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(display);
@@ -79,16 +80,53 @@ describe('App shell', () => {
   });
 
   it('looks for AI tools only once the AI accounts page is opened', async () => {
+    localStorage.setItem('kivori.device-setup.KV-B1', 'true');
     mockResetAi();
     vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(usageDisplayConnection());
     vi.spyOn(ipc, 'onConnectionStatus').mockResolvedValue(() => {});
     const search = vi.spyOn(ipc, 'searchAiAccounts');
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await screen.findByRole('heading', { level: 1, name: 'Kivori Buoy is connected' });
     expect(search).not.toHaveBeenCalled();
     await user.click(await navigation().findByRole('button', { name: 'AI accounts' }));
     await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith(false));
+  });
+
+  it('starts device setup by itself and waits for a tap from the current connection', async () => {
+    const device = usageDisplayConnection();
+    device.capabilities.push('usageScreenV1');
+    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(device);
+    let publish: ((value: ConnectionStatusDto) => void) | undefined;
+    vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
+      publish = handler;
+      return () => {};
+    });
+    let taps = 3;
+    const read = vi.spyOn(ipc, 'getUsageScreen').mockImplementation(async () => ({
+      taps,
+      face: 0,
+      layer: 0,
+      pixels: null,
+    }));
+    render(<App />);
+    const user = userEvent.setup();
+    expect(await screen.findByRole('heading', { name: 'Check firmware' })).toHaveFocus();
+    for (const heading of ['Find AI accounts', 'Choose your first display', 'Try a tap']) {
+      await user.click(screen.getByRole('button', { name: 'Skip step' }));
+      expect(screen.getByRole('heading', { name: heading })).toHaveFocus();
+    }
+    await waitFor(() => expect(read).toHaveBeenCalledWith(1, false));
+    const finish = screen.getByRole('button', { name: 'Go to Home' });
+    expect(finish).toBeDisabled();
+    taps = 20;
+    act(() => publish?.({ ...device, connectionGeneration: 2 }));
+    await waitFor(() => expect(read).toHaveBeenCalledWith(2, false));
+    expect(finish).toBeDisabled();
+    taps = 21;
+    await waitFor(() => expect(finish).toBeEnabled(), { timeout: 2000 });
+    await user.click(finish);
+    expect(await screen.findByRole('heading', { name: 'Kivori Buoy is connected' })).toBeVisible();
   });
 
   it('navigates between sections and marks the current one', async () => {

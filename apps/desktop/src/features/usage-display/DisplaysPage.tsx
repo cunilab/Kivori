@@ -208,6 +208,60 @@ function FaceExample({ face, label }: { face: keyof typeof faces; label: string 
   );
 }
 
+export function FirstDisplayChoice({
+  preferences: { settings, change, error },
+}: {
+  preferences: UsageDisplaySettings;
+}): ReactElement | null {
+  if (!settings) return error ? <p role="alert">{error}</p> : null;
+  const first = settings.order.find((display) => settings.enabled[DISPLAYS.indexOf(display)]);
+  if (!first) return null;
+  return (
+    <div className="grid gap-3">
+      <Choice
+        label={strings.usageSetup.first}
+        options={DISPLAYS}
+        labels={t.display}
+        value={first}
+        onChange={(value) => {
+          change((base) => {
+            const order: DisplaySettings['order'] = [...base.order];
+            order.unshift(...order.splice(order.indexOf(value), 1));
+            const enabled: DisplaySettings['enabled'] = [...base.enabled];
+            enabled[DISPLAYS.indexOf(value)] = true;
+            return { ...base, order, enabled };
+          });
+        }}
+      />
+      {first === 'usage' && (
+        <div className="flex items-end gap-2">
+          <FaceExample face={settings.usageFace} label={t.usageFace[settings.usageFace]} />
+          <Choice
+            label={t.usageFaceLabel}
+            options={USAGE_FACES}
+            labels={t.usageFace}
+            value={settings.usageFace}
+            onChange={(usageFace) => change((base) => ({ ...base, usageFace }))}
+          />
+        </div>
+      )}
+      {first === 'clock' && (
+        <div className="flex items-end gap-2">
+          <FaceExample face={settings.clockFace} label={t.clockFace[settings.clockFace]} />
+          <Choice
+            label={t.clockFaceLabel}
+            options={CLOCK_FACES}
+            labels={t.clockFace}
+            value={settings.clockFace}
+            onChange={(clockFace) => change((base) => ({ ...base, clockFace }))}
+          />
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function DisplayPreferences({
   settings,
   change,

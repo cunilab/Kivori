@@ -41,6 +41,8 @@ import { SettingsPage } from './features/settings/SettingsPage';
 import { DisplaysPage } from './features/usage-display/DisplaysPage';
 import { TouchPage } from './features/usage-display/TouchPage';
 import { UsageHome } from './features/usage-display/UsageHome';
+import { UsageSetup } from './features/usage-display/UsageSetup';
+import { useUsageSetup } from './features/usage-display/use-usage-setup';
 import { useUsageDisplaySettings } from './features/usage-display/settings';
 import { Onboarding } from './features/onboarding/Onboarding';
 import { AccessibilityAskDialog } from './features/permissions/AccessibilityAskDialog';
@@ -226,7 +228,9 @@ export function App(): ReactElement {
   }, [liveProduct]);
   const product = liveProduct ?? seenProduct ?? catalog?.remembered;
   const features = product?.desktopFeatures ?? [];
-  const displayPreferences = useUsageDisplaySettings(features.includes('usage-displays'));
+  const usageDevice = features.includes('usage-displays');
+  const displayPreferences = useUsageDisplaySettings(usageDevice);
+  const usageSetup = useUsageSetup(usageDevice ? (product?.model ?? null) : null, !!liveProduct);
   const primary = product
     ? [HOME, ...features.map((feature) => FEATURE_PAGES[feature]), DEVICE]
     : ui === 'connected' || ui === 'incompatible'
@@ -299,7 +303,25 @@ export function App(): ReactElement {
   const allItems = [...primary, DEVICE, SETTINGS];
   const title = allItems.find((entry) => entry.id === page)?.label ?? '';
 
-  if (onboarding.completed === false) {
+  if (usageSetup.open && product) {
+    return (
+      <TooltipProvider>
+        <UsageSetup
+          key={product.model}
+          connection={connection}
+          preferences={displayPreferences}
+          onFinish={() => {
+            usageSetup.finish();
+            go('home');
+          }}
+        />
+        <UpdateDialog />
+        <Toaster theme={resolvedTheme} position="bottom-right" richColors closeButton />
+      </TooltipProvider>
+    );
+  }
+
+  if (onboarding.completed === false && !usageDevice && product) {
     return (
       <TooltipProvider>
         <Onboarding
@@ -404,7 +426,11 @@ export function App(): ReactElement {
                 connection={connection}
                 appInfo={appInfo}
                 onRunSetupAgain={() => {
-                  onboarding.restart().catch(() => toast.error(strings.onboarding.runAgain.failed));
+                  if (usageDevice) usageSetup.reopen();
+                  else
+                    onboarding
+                      .restart()
+                      .catch(() => toast.error(strings.onboarding.runAgain.failed));
                 }}
               />
             ) : null}

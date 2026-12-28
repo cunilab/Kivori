@@ -13,7 +13,10 @@ export function useUsageScreen(
       : undefined;
   const [sample, setSample] = useState<{ generation: number; frame: UsageScreenFrame | null }>();
   useEffect(() => {
-    if (generation === undefined) return;
+    if (generation === undefined) {
+      setSample(undefined);
+      return;
+    }
     let active = true;
     let timer: number;
     async function read(): Promise<void> {

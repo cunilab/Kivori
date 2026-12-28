@@ -8,6 +8,7 @@ type Edit = (settings: DisplaySettings) => DisplaySettings;
 export interface UsageDisplaySettings {
   settings: DisplaySettings | null;
   error: string | null;
+  saving?: boolean;
   change: (edit: Edit) => void;
 }
 
@@ -20,6 +21,7 @@ function reason(error: unknown, fallback: string): string {
 export function useUsageDisplaySettings(enabled: boolean): UsageDisplaySettings {
   const [settings, setSettings] = useState<DisplaySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const saved = useRef<DisplaySettings | null>(null);
   const pending = useRef<Edit[]>([]);
   const writing = useRef(false);
@@ -49,6 +51,7 @@ export function useUsageDisplaySettings(enabled: boolean): UsageDisplaySettings 
   async function savePending(): Promise<void> {
     if (writing.current || !saved.current) return;
     writing.current = true;
+    setSaving(true);
     try {
       let base = saved.current;
       for (let edit = pending.current[0]; edit; edit = pending.current[0]) {
@@ -64,6 +67,7 @@ export function useUsageDisplaySettings(enabled: boolean): UsageDisplaySettings 
       }
     } finally {
       writing.current = false;
+      setSaving(false);
     }
   }
 
@@ -75,5 +79,5 @@ export function useUsageDisplaySettings(enabled: boolean): UsageDisplaySettings 
     void savePending();
   };
 
-  return { settings, error, change };
+  return { settings, error, saving, change };
 }
