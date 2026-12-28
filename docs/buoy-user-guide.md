@@ -7,7 +7,7 @@ Buoy (model KV-B1) is the Kivori with a round screen and one touch sensor.
 1. Open Kivori and connect Buoy with a USB data cable. Setup opens when Kivori first sees Buoy.
 2. Check the firmware. If Kivori offers an update, keep Buoy plugged in until it reconnects.
 3. Kivori looks for signed-in Claude Code and Codex accounts. To get alerts, read the prompt and confirm **Turn on alerts**. You can still see usage if you skip alerts.
-4. Choose the first display and its face. Tap Buoy once when asked, then go to **Home**.
+4. Choose the first display. Pick AI usage and clock faces by clicking their pictures. Tap Buoy once when asked, then go to **Home**.
 
 You can skip any step. The same choices are in **Device**, **AI accounts**, **Displays** and **Touch**. To reopen the walkthrough, go to **Settings** → **Run setup again**.
 
@@ -15,7 +15,9 @@ Home shows a picture of the screen when Buoy reports it. Your settings stay avai
 
 ## Displays and touch
 
-In **Displays**, switch displays on or off and drag them into order. The arrow buttons move a display up or down with the keyboard. Keep at least one display on. You can also choose faces, clock format, brightness and sound volume. A short tone plays at the new volume. Zero volume and Quiet mode are silent.
+In **Displays**, switch displays on or off and drag them into order. The arrow buttons move a display up or down with the keyboard. Keep at least one display on. Click a picture to choose its face, or tab to the face group and use the arrow keys. You can also choose the clock format, brightness and sound volume. A short tone plays at the new volume. Zero volume and Quiet mode are silent.
+
+**Sea with ring** shows your weekly limit in the water. The ring shows your 5-hour limit when the account reports one. **Sea with labels** names the limit shown in the water and shows the other limit as text when available.
 
 **Change displays by itself** lets Buoy return to the first display after a while and show timely updates. **Welcome back** needs this switch. It can show how many agents finished or need you while the computer was locked. Agent alerts can still appear with automatic display changes off.
 

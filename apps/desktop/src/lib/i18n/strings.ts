@@ -98,8 +98,8 @@ export const strings = {
       load: 'Computer load',
     },
     usageFace: {
-      livingSeaB: 'Living sea B',
-      livingSeaA: 'Living sea A',
+      livingSeaB: 'Sea with ring',
+      livingSeaA: 'Sea with labels',
       rings: 'Rings',
       fuelDial: 'Fuel dial',
       allAccounts: 'All accounts',
