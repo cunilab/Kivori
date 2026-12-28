@@ -425,7 +425,10 @@ export function App(): ReactElement {
             ) : page === 'device' ? (
               <DevicePage connection={connection} appInfo={appInfo} />
             ) : page === 'ai' ? (
-              <AiPage connected={canReadAiAccounts(connection)} />
+              <AiPage
+                connected={canReadAiAccounts(connection)}
+                generation={connection?.connectionGeneration}
+              />
             ) : page === 'displays' ? (
               <DisplaysPage
                 preferences={displayPreferences}

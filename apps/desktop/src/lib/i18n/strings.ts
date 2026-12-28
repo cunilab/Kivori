@@ -220,6 +220,7 @@ export const strings = {
         'A run without a window can end before “finished” arrives. It then just disappears.',
     },
     search: {
+      notStarted: 'No account search has finished yet.',
       looking: 'Looking for Claude Code and Codex…',
       none: 'Kivori found no signed-in Claude Code or Codex on this computer.',
       unchecked: 'Kivori could not check these folders. Look again later.',

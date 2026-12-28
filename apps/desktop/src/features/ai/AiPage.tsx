@@ -50,7 +50,8 @@ function Search({ snapshot }: { snapshot: AiSnapshotDto }): ReactElement {
   return (
     <div className="space-y-2 text-sm text-muted-foreground">
       <div role="status" className="space-y-1">
-        {done ? null : <p>{t.search.looking}</p>}
+        {state === 'running' ? <p>{t.search.looking}</p> : null}
+        {state === 'never' ? <p>{t.search.notStarted}</p> : null}
         {done && !snapshot.accounts.length && !unclear.length ? <p>{t.search.none}</p> : null}
         {done
           ? unclear.map(({ folders, why }) => (
@@ -68,7 +69,7 @@ function Search({ snapshot }: { snapshot: AiSnapshotDto }): ReactElement {
           <p className="text-warning">{format(t.search.full, { max: AI_ACCOUNTS_MAX })}</p>
         ) : null}
       </div>
-      {done ? (
+      {state !== 'running' ? (
         <Button size="sm" variant="outline" onClick={() => search(true)}>
           {t.search.again}
         </Button>
@@ -181,14 +182,16 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
 }
 
 /** AI accounts and a preview of the usage and alerts Kivori follows. */
-export function AiPage({ connected = true }: { connected?: boolean } = {}): ReactElement {
+export function AiPage({
+  connected = true,
+  generation,
+}: { connected?: boolean; generation?: number | undefined } = {}): ReactElement {
   const snapshot = useAiSnapshot();
   const now = useNow();
-  const never = snapshot?.search.state === 'never';
   // Opening this page is what starts the first search. Nothing is looked at before.
   useEffect(() => {
-    if (connected && never) search(false);
-  }, [connected, never]);
+    if (connected) search(false);
+  }, [connected, generation]);
   return (
     <Page title={t.title} description={t.description}>
       {!connected ? (

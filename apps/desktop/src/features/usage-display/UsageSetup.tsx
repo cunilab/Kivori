@@ -34,11 +34,13 @@ function AccountsStep(): ReactElement {
   }, []);
   const accounts = snapshot?.accounts ?? [];
   const status =
-    snapshot?.search.state !== 'done'
+    snapshot?.search.state === 'running'
       ? strings.ai.search.looking
       : accounts.length
         ? format(t.found, { names: accounts.map(({ name }) => name).join(', ') })
-        : strings.ai.search.none;
+        : snapshot?.search.state === 'done'
+          ? strings.ai.search.none
+          : strings.ai.search.notStarted;
   return (
     <div className="grid gap-3">
       <p role="status" className="text-sm">
@@ -152,7 +154,11 @@ export function UsageSetup({
             </>
           )}
           {step === 'accounts' &&
-            (canReadAiAccounts(connection) ? <AccountsStep /> : <p>{t.reconnect}</p>)}
+            (canReadAiAccounts(connection) ? (
+              <AccountsStep key={generation} />
+            ) : (
+              <p>{t.reconnect}</p>
+            ))}
           {step === 'displays' && <FirstDisplayChoice preferences={preferences} />}
           {step === 'tap' && (
             <div className="grid justify-items-start gap-3">

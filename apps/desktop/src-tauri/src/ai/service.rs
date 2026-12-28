@@ -256,7 +256,9 @@ struct State {
 /// The search for sign-ins, since Kivori started.
 #[derive(Debug, Default)]
 struct Search {
-    running: bool,
+    running: Option<u32>,
+    /// The current session asked to search while the previous session's search was still ending.
+    requested: bool,
     done: bool,
     /// Saved when the search is over.
     unchecked: Vec<(Provider, Option<PathBuf>)>,
@@ -695,7 +697,7 @@ impl AiService {
                     hook_file: text(&target.file),
                     last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
                     // Not while a search runs: one question for all that it finds.
-                    asks_alerts: !state.search.running
+                    asks_alerts: state.search.running.is_none()
                         && account.found
                         && !account.alerts_enabled
                         && !account.alerts_asked,
@@ -715,7 +717,7 @@ impl AiService {
             })
             .collect();
         let search = SearchDto {
-            state: if state.search.running {
+            state: if state.search.running.is_some() {
                 SearchState::Running
             } else if state.search.done || state.store.searched() {
                 SearchState::Done
@@ -801,12 +803,17 @@ impl AiService {
             };
             let wanted = again || !state.store.searched();
             // With nowhere to save, nothing could be added.
-            if state.search.running || !wanted || self.shared.places.data.is_none() {
+            if !wanted || self.shared.places.data.is_none() {
+                drop(state);
+                return self.snapshot();
+            }
+            if let Some(running) = state.search.running {
+                state.search.requested |= running != generation;
                 drop(state);
                 return self.snapshot();
             }
             state.search = Search {
-                running: true,
+                running: Some(generation),
                 ..Search::default()
             };
             generation
@@ -825,19 +832,26 @@ impl AiService {
         self.is_current(generation)
     }
 
-    fn look(&self, generation: u32) {
-        if self.is_current(generation) {
-            self.discover(generation);
-        }
-        {
+    fn look(&self, mut generation: u32) {
+        loop {
+            if self.is_current(generation) {
+                self.discover(generation);
+            }
             let mut state = lock(&self.shared.state);
-            state.search.running = false;
-            if state.generation == Some(generation) {
+            let current = state.generation;
+            if current == Some(generation) {
                 let unchecked = std::mem::take(&mut state.search.unchecked);
                 if state.store.finish_search(unchecked).is_err() {
                     tracing::warn!("the search could not be remembered yet");
                 }
                 state.search.done = true;
+            }
+            if let Some(next) = current.filter(|_| std::mem::take(&mut state.search.requested)) {
+                state.search.running = Some(next);
+                generation = next;
+            } else {
+                state.search.running = None;
+                break;
             }
         }
         self.check_versions();
@@ -1939,6 +1953,27 @@ mod tests {
         }
         let around = with_apps(root.path());
         (service_with(root, around), profiles)
+    }
+
+    #[test]
+    fn a_search_requested_after_reconnect_waits_for_the_old_search_then_runs_once() {
+        let (setup, _) = gated(&[]);
+        setup.service.search(false);
+        let (_, old) = setup.next_ask();
+        setup.service.set_demand(None);
+        setup.service.set_demand(Some(1));
+        setup.service.search(false);
+        setup.service.search(false);
+        setup.no_ask();
+
+        old.send(Ok(window(10.0))).unwrap();
+        let (_, current) = setup.next_ask();
+        current.send(Ok(window(20.0))).unwrap();
+        let snapshot = setup.search_ends();
+        assert_eq!(snapshot.search.state, SearchState::Done);
+        assert_eq!(snapshot.accounts.len(), 1);
+        assert_eq!(snapshot.accounts[0].usage.windows[0].used_percent, 20.0);
+        setup.no_ask();
     }
 
     #[test]
