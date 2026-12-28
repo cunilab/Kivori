@@ -70,6 +70,16 @@ struct DeviceSelection {
     product: String,
 }
 
+#[derive(Debug, Default)]
+enum SelectionState {
+    #[default]
+    Missing,
+    Invalid {
+        backup: Option<Backup>,
+    },
+    Known(DeviceSelection),
+}
+
 impl DeviceSelection {
     fn parse(bytes: &[u8]) -> Result<Self, LoadError> {
         let raw: Value = serde_json::from_slice(bytes).map_err(|_| LoadError::Corrupt)?;
@@ -154,8 +164,7 @@ pub struct ConfigStore {
     notice: Option<ConfigNotice>,
     pending_backup: Option<Backup>,
     usage_display: UsageDisplay,
-    device_selection: Option<DeviceSelection>,
-    device_selection_backup: Option<Backup>,
+    device_selection: SelectionState,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -193,6 +202,16 @@ impl Backup {
                 &backup_path(dir, &format!("{stem}.v{from}"), "bak"),
             );
         }
+        let target = self.quarantine_path(stem, dir);
+        if rename(&source, &target).is_err() {
+            copy(&source, &target)?;
+            let _ = fs::remove_file(&source);
+        }
+        prune(stem, dir, &target);
+        Ok(())
+    }
+
+    fn quarantine_path(self, stem: &str, dir: &Path) -> PathBuf {
         let tag = match self {
             Self::Corrupt => "corrupt".to_string(),
             Self::Newer(version) => format!("v{version}"),
@@ -201,13 +220,7 @@ impl Backup {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let target = backup_path(dir, &format!("{stem}.{tag}-{secs}"), "json");
-        if rename(&source, &target).is_err() {
-            copy(&source, &target)?;
-            let _ = fs::remove_file(&source);
-        }
-        prune(stem, dir, &target);
-        Ok(())
+        backup_path(dir, &format!("{stem}.{tag}-{secs}"), "json")
     }
 }
 
@@ -238,7 +251,7 @@ impl ConfigStore {
             ..Self::detached()
         };
         let has_own_file = store.load_usage_display(dir, &preserve);
-        store.load_device_selection(dir, &preserve);
+        store.load_device_selection(dir);
         // The preferences a test build's file still holds.
         let mut moved = None;
         let path = dir.join(FILE);
@@ -347,26 +360,24 @@ impl ConfigStore {
         self.resolved = Arc::new(resolved);
     }
 
-    fn load_device_selection(
-        &mut self,
-        dir: &Path,
-        preserve: &impl Fn(Backup, Document, &Path) -> io::Result<()>,
-    ) {
+    fn load_device_selection(&mut self, dir: &Path) {
         let parsed = match read(&dir.join(DEVICE_SELECTION.file)) {
             Read::Missing => return,
             Read::Unreadable => Err(LoadError::Corrupt),
             Read::Bytes(bytes) => DeviceSelection::parse(&bytes),
         };
         match parsed {
-            Ok(selection) => self.device_selection = Some(selection),
+            Ok(selection) => self.device_selection = SelectionState::Known(selection),
             Err(error) => {
+                // Keep the original until a verified product can replace it. An absent file
+                // would invite the legacy fallback again the next time the app starts.
                 let backup = match error {
                     LoadError::Newer(version) => Backup::Newer(version),
                     LoadError::Corrupt => Backup::Corrupt,
                 };
-                if preserve(backup, DEVICE_SELECTION, dir).is_err() {
-                    self.device_selection_backup = Some(backup);
-                }
+                self.device_selection = SelectionState::Invalid {
+                    backup: Some(backup),
+                };
             }
         }
     }
@@ -382,8 +393,7 @@ impl ConfigStore {
             notice: None,
             pending_backup: None,
             usage_display: UsageDisplay::default(),
-            device_selection: None,
-            device_selection_backup: None,
+            device_selection: SelectionState::Missing,
         }
     }
 
@@ -397,11 +407,11 @@ impl ConfigStore {
     #[must_use]
     pub fn remembered_product(&self) -> Option<&'static Product> {
         match &self.device_selection {
-            Some(selection) => Catalog::embedded().product(&selection.product),
-            None if self.file.onboarding.completed => DeviceIdentity::legacy()
+            SelectionState::Known(selection) => Catalog::embedded().product(&selection.product),
+            SelectionState::Missing if self.file.onboarding.completed => DeviceIdentity::legacy()
                 .resolve()
                 .map(|(product, _)| product),
-            None => None,
+            _ => None,
         }
     }
 
@@ -410,19 +420,20 @@ impl ConfigStore {
     /// # Errors
     /// Saving can fail when settings storage is unavailable or cannot preserve the previous file.
     pub fn remember_product(&mut self, product: &Product) -> Result<(), ConfigError> {
-        if self
-            .device_selection
-            .as_ref()
-            .is_some_and(|saved| saved.product == product.id)
+        if matches!(&self.device_selection, SelectionState::Known(saved) if saved.product == product.id)
         {
             return Ok(());
         }
         let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
-        if let Some(backup) = self.device_selection_backup {
-            backup
-                .preserve(DEVICE_SELECTION, dir)
+        if let SelectionState::Invalid {
+            backup: Some(backup),
+        } = self.device_selection
+        {
+            let target = backup.quarantine_path(DEVICE_SELECTION.stem, dir);
+            copy_backup(&dir.join(DEVICE_SELECTION.file), &target)
                 .map_err(|_| ConfigError::BackupFailed)?;
-            self.device_selection_backup = None;
+            prune(DEVICE_SELECTION.stem, dir, &target);
+            self.device_selection = SelectionState::Invalid { backup: None };
         }
         let selection = DeviceSelection {
             version: DEVICE_SELECTION_VERSION,
@@ -431,7 +442,7 @@ impl ConfigStore {
         let mut bytes = serde_json::to_vec_pretty(&selection).map_err(|_| ConfigError::Io)?;
         bytes.push(b'\n');
         write_atomic(dir, DEVICE_SELECTION, &bytes)?;
-        self.device_selection = Some(selection);
+        self.device_selection = SelectionState::Known(selection);
         Ok(())
     }
 

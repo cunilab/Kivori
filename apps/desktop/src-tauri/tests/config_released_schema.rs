@@ -93,6 +93,27 @@ fn remembering_a_device_keeps_the_released_config_byte_for_byte() {
 }
 
 #[test]
+fn corrupt_device_selection_does_not_fall_back_to_the_legacy_product() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = ConfigStore::open(dir.path());
+    save_personal_settings(&mut store);
+    assert!(ConfigStore::open(dir.path()).remembered_product().is_some());
+
+    fs::write(dir.path().join("device-selection.json"), "damaged").unwrap();
+    let mut store = ConfigStore::open(dir.path());
+    assert!(store.remembered_product().is_none());
+    assert!(ConfigStore::open(dir.path()).remembered_product().is_none());
+    let product = kivori_desktop::catalog::Catalog::embedded()
+        .product("buoy")
+        .unwrap();
+    store.remember_product(product).unwrap();
+    assert_eq!(
+        ConfigStore::open(dir.path()).remembered_product(),
+        Some(product)
+    );
+}
+
+#[test]
 fn a_selection_from_a_newer_build_is_preserved_before_a_new_save() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("device-selection.json");
@@ -100,6 +121,11 @@ fn a_selection_from_a_newer_build_is_preserved_before_a_new_save() {
     fs::write(&file, future).unwrap();
     let mut store = ConfigStore::open(dir.path());
     assert!(store.remembered_product().is_none());
+    assert_eq!(fs::read_to_string(&file).unwrap(), future);
+    let (product, _) = kivori_desktop::identity::DeviceIdentity::legacy()
+        .resolve()
+        .unwrap();
+    store.remember_product(product).unwrap();
     let saved = fs::read_dir(dir.path()).unwrap().find_map(|entry| {
         let path = entry.unwrap().path();
         path.file_name()
@@ -109,10 +135,6 @@ fn a_selection_from_a_newer_build_is_preserved_before_a_new_save() {
             .then(|| fs::read_to_string(path).unwrap())
     });
     assert_eq!(saved.as_deref(), Some(future));
-    let (product, _) = kivori_desktop::identity::DeviceIdentity::legacy()
-        .resolve()
-        .unwrap();
-    store.remember_product(product).unwrap();
     assert_eq!(
         ConfigStore::open(dir.path()).remembered_product(),
         Some(product)

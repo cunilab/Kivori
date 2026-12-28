@@ -32,7 +32,7 @@ use crate::device::discovery::{
     default_allowlist, filter_candidates, is_candidate, CandidateRotator,
 };
 use crate::device::fsm::{ConnectionManager, ManagerEvent};
-use crate::device::reconnect::base_delay_ms;
+use crate::device::reconnect::{base_delay_ms, Backoff};
 use crate::device::serial::{enumerate, is_permission_denied, SerialPortLink};
 use crate::device::session::{Session, SessionConfig, SessionError};
 use crate::device::transport::SerialLink;
@@ -68,6 +68,25 @@ const TICK: Duration = Duration::from_millis(50);
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often an established session is checked for liveness.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+struct RememberProduct {
+    generation: Option<u32>,
+    retry_at: Option<Duration>,
+    backoff: Backoff,
+}
+
+impl RememberProduct {
+    fn save_if_due(&mut self, generation: u32, now: Duration, save: impl FnOnce() -> bool) {
+        if self.generation != Some(generation) {
+            self.generation = Some(generation);
+            self.backoff = Backoff::new();
+        } else if self.retry_at.is_none_or(|retry| now < retry) {
+            return;
+        }
+        self.retry_at = (!save()).then(|| now + self.backoff.next_delay());
+    }
+}
 
 /// Timer policy owned by the device task. It uses elapsed durations rather than `Instant` so the
 /// transitions remain deterministic in host tests.
@@ -256,13 +275,17 @@ fn device_loop(
     events::emit_status(&app, &last);
     lifecycle::refresh_tray(&app, &last);
     let mut previous_state = manager.state();
-    let mut remembered_session = None;
+    let mut remember = RememberProduct::default();
     let mut ai_demand = None;
     let mut active_session = None;
     let mut activity_planner = RuntimeActivityPlanner::new();
     record(&app, &activity_log, &manager, started);
 
     while !cancel.load(Ordering::SeqCst) {
+        if flash.poll_interrupted_write(&mut writer) {
+            drain_firmware_activity(&app, &activity_log, &mut flash);
+            publish_firmware_status(&firmware_status, &flash);
+        }
         // 1. Apply queued UI commands.
         while let Ok(command) = commands.try_recv() {
             record_observations(
@@ -1140,21 +1163,21 @@ fn device_loop(
                 ai_demand = Some(ai_generation);
             }
         }
-        if manager.state() == ConnectionState::Connected
-            && remembered_session != Some(snapshot.connection_generation)
-        {
+        if manager.state() == ConnectionState::Connected {
             if let Some(((product, _), state)) =
                 product.zip(app.try_state::<super::state::AppState>())
             {
-                let result = state
-                    .config
-                    .lock()
-                    .expect("config lock")
-                    .remember_product(product);
-                if result.is_err() {
-                    tracing::warn!("the last known product could not be saved");
-                }
-                remembered_session = Some(snapshot.connection_generation);
+                remember.save_if_due(snapshot.connection_generation, started.elapsed(), || {
+                    let saved = state
+                        .config
+                        .lock()
+                        .expect("config lock")
+                        .remember_product(product);
+                    if saved.is_err() {
+                        tracing::warn!("the last known product could not be saved");
+                    }
+                    saved.is_ok()
+                });
             }
         }
         if snapshot != last {
@@ -2059,6 +2082,27 @@ impl InputPermissionProbe {
 #[cfg(test)]
 mod diagnostics_tests {
     use super::*;
+
+    #[test]
+    fn remembering_a_product_retries_failures_with_backoff_and_stops_after_success() {
+        let mut remember = RememberProduct::default();
+        let mut tried = Vec::new();
+        for (generation, ms, saved) in [
+            (1, 0, false),
+            (1, 100, false),
+            (1, 250, false),
+            (1, 500, false),
+            (1, 750, true),
+            (1, 900, true),
+            (2, 950, true),
+        ] {
+            remember.save_if_due(generation, Duration::from_millis(ms), || {
+                tried.push(ms);
+                saved
+            });
+        }
+        assert_eq!(tried, [0, 250, 750, 950]);
+    }
 
     #[test]
     fn the_input_permission_row_is_not_needed_while_no_binding_presses_keys() {
