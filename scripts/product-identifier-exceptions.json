@@ -1,5 +1,11 @@
 [
   {
+    "path": "apps/desktop/src/lib/device-support.ts",
+    "text": "return hasCapability(connection, 'buoyDisplaysV1');",
+    "count": 1,
+    "reason": "Maps the existing negotiated display capability to firmware support for saved settings."
+  },
+  {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
     "text": "import productArt from '../../../../../products/buoy/recognition.png';",
     "count": 1,

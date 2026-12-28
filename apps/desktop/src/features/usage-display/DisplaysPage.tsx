@@ -362,13 +362,18 @@ function DisplayPreferences({
 export function DisplaysPage({
   preferences: { settings, error, change },
   connected,
+  supported = connected,
 }: {
   preferences: UsageDisplaySettings;
   connected: boolean;
+  supported?: boolean;
 }): ReactElement {
   return (
     <Page title={strings.navigation.displays} description={t.description}>
       {!connected && settings && <p className="text-sm text-muted-foreground">{t.savedOffline}</p>}
+      {connected && !supported && settings && (
+        <p className="text-sm text-muted-foreground">{t.savedForUpdate}</p>
+      )}
       {error && (
         <p role="alert" className="rounded-lg border border-destructive p-3 text-sm">
           {error}

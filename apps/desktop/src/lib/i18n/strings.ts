@@ -67,6 +67,7 @@ export const strings = {
   usageDisplay: {
     description: 'Choose what your device shows and in what order.',
     savedOffline: 'Settings reach your device the next time you plug it in.',
+    savedForUpdate: 'Update your device firmware to apply these display settings.',
     loadFailed: 'Could not read display settings.',
     saveFailed: 'Could not save the change. The saved value has been restored.',
     oneStaysOn: 'Keep at least one display on.',
@@ -483,6 +484,7 @@ export const strings = {
       unknown: 'This device is not supported by this app',
       unknownBody:
         'Update Kivori Desktop to check for support. Firmware flashing is unavailable for an unknown device.',
+      appUpdates: 'Check for app updates',
       recovery: 'Device firmware needs attention',
       recoveryBody:
         'This device can identify itself but has no ordinary features enabled. Open Device to check its matching firmware.',

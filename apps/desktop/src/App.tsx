@@ -61,7 +61,7 @@ import {
 import { brandIconUrl } from './lib/brand';
 import { appReady, getDeviceCatalog } from './lib/ipc';
 import type { DesktopFeature, DeviceCatalogDto, ProductPresentationDto } from './lib/ipc/types';
-import { canReadAiAccounts } from './lib/device-support';
+import { canApplyUsageDisplaySettings, canReadAiAccounts } from './lib/device-support';
 import { Page } from './components/kivori/page';
 import { openPageTab } from './components/kivori/page-tabs';
 import { useDevMode } from './lib/dev-mode';
@@ -227,7 +227,8 @@ export function App(): ReactElement {
   useEffect(() => {
     if (liveProduct) setSeenProduct(liveProduct);
   }, [liveProduct]);
-  const product = liveProduct ?? seenProduct ?? catalog?.remembered;
+  const rememberedProduct = seenProduct ?? catalog?.remembered;
+  const product = ui === 'connected' || ui === 'incompatible' ? liveProduct : rememberedProduct;
   const features = product?.desktopFeatures ?? [];
   const usageDevice = features.includes('usage-displays');
   const displayPreferences = useUsageDisplaySettings(usageDevice);
@@ -396,7 +397,7 @@ export function App(): ReactElement {
                 }}
               />
             ) : page === 'home' &&
-              (liveProduct || ui === 'disconnected') &&
+              (liveProduct || connection?.connection === 'disconnected') &&
               product &&
               features.includes('usage-displays') ? (
               <UsageHome
@@ -407,6 +408,19 @@ export function App(): ReactElement {
                   .filter((id) => id === 'displays' || id === 'ai' || id === 'touch')}
                 onNavigate={go}
               />
+            ) : page === 'home' && connection?.device?.identity?.known === false ? (
+              <Page title={strings.home.hero.unknown} description={strings.home.hero.unknownBody}>
+                <Button
+                  variant="outline"
+                  className="self-start"
+                  onClick={() => {
+                    openPageTab('settings', 'updates');
+                    go('settings');
+                  }}
+                >
+                  {strings.home.hero.appUpdates}
+                </Button>
+              </Page>
             ) : page === 'home' ? (
               <HomePage
                 connection={connection}
@@ -423,7 +437,11 @@ export function App(): ReactElement {
             ) : page === 'ai' ? (
               <AiPage connected={canReadAiAccounts(connection)} />
             ) : page === 'displays' ? (
-              <DisplaysPage preferences={displayPreferences} connected={!!liveProduct} />
+              <DisplaysPage
+                preferences={displayPreferences}
+                connected={!!liveProduct}
+                supported={canApplyUsageDisplaySettings(connection)}
+              />
             ) : page === 'touch' ? (
               <TouchPage preferences={displayPreferences} />
             ) : page === 'settings' ? (

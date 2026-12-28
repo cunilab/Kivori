@@ -44,6 +44,32 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('App shell', () => {
+  it('keeps an unknown device neutral even when it remembers a display device', async () => {
+    const remembered = usageDisplayConnection().device!.presentation!;
+    const unknown = connectionFixture([], {
+      device: {
+        ...connectionFixture().device!,
+        identity: { ...connectionFixture().device!.identity!, known: false },
+        presentation: null,
+      },
+    });
+    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(unknown);
+    vi.spyOn(ipc, 'onConnectionStatus').mockResolvedValue(() => {});
+    vi.spyOn(ipc, 'getDeviceCatalog').mockResolvedValue({ remembered, announced: [] });
+    render(<App />);
+    expect(await screen.findByText('This device is not supported by this app')).toBeVisible();
+    expect(navLabels()).toEqual(['Home', 'Device', 'Settings']);
+  });
+
+  it('connects an empty install through the neutral page and does not name the unannounced device', async () => {
+    history.replaceState({}, '', '/?mock=none');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Plug in your Kivori' })).toBeVisible();
+    expect(navLabels()).toEqual(['Home', 'Settings']);
+    expect(screen.queryByText('Kivori Buoy')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore firmware' })).toBeEnabled();
+  });
+
   it('uses catalog pages, remembers them on disconnect and moves focus on a product switch', async () => {
     localStorage.setItem('kivori.device-setup.KV-B1', 'true');
     let publish: ((value: ConnectionStatusDto) => void) | undefined;
