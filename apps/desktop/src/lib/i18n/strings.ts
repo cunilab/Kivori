@@ -1495,6 +1495,11 @@ export const strings = {
     },
   },
   recovery: {
+    picture: 'Picture of {product}',
+    identify:
+      'Read the model on your device. If you built it and there is no label, compare the picture and controls.',
+    confirmModel: 'Check for model {model}, or confirm the picture if your device has no label.',
+    unsure: 'I’m not sure',
     target: 'Restore firmware for {target}.',
     matchTarget: 'Only continue if your board is a {target}.',
     title: 'Restore your Kivori',

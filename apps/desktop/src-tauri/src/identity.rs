@@ -240,7 +240,7 @@ pub enum RecoveryRefusal {
 }
 
 /// Binds recovery evidence to exactly one allowlisted port from this enumeration snapshot.
-/// Only a connected session waiting for identity blocks identity-free BOOT recovery.
+/// A connected session must belong to the selected port and have a verified identity.
 #[must_use]
 pub fn decide_recovery_for_port(
     catalog: &Catalog,
@@ -258,7 +258,7 @@ pub fn decide_recovery_for_port(
         return RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate);
     };
     let same_port = connected_port == Some(port.port_name.as_str());
-    if same_port && state == ConnectionState::Connected && reported.is_none() {
+    if state == ConnectionState::Connected && (!same_port || reported.is_none()) {
         return RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate);
     }
     decide_recovery(

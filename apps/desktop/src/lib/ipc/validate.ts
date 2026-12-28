@@ -453,6 +453,18 @@ export function parseFirmwareStatus(raw: unknown): FirmwareStatusDto {
             name: text('product name', choice.name, 96),
             board,
             boardName: text('board name', choice.boardName, 96),
+            ...(choice.model !== undefined && {
+              model: choice.model === null ? null : text('model', choice.model, 96),
+            }),
+            ...(choice.recognitionHint !== undefined && {
+              recognitionHint:
+                choice.recognitionHint === null
+                  ? null
+                  : text('recognition hint', choice.recognitionHint, 96),
+            }),
+            ...(choice.art !== undefined && {
+              art: choice.art === null ? null : oneOf('recovery art key', [id], choice.art),
+            }),
           };
         })
       : [],

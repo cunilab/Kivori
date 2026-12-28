@@ -12,11 +12,13 @@ const bridge = vi.hoisted(() => ({
   restore: vi.fn(),
   updates: vi.fn(),
   offer: vi.fn(),
+  art: vi.fn(),
 }));
 vi.mock('../../../lib/ipc', () => ({
   getFirmwareStatus: bridge.get,
   flashFirmware: bridge.flash,
   restoreFirmware: bridge.restore,
+  getProductArt: bridge.art,
   getUpdateStatus: bridge.updates,
   onUpdateStatus: () => Promise.resolve(() => {}),
   getFirmwareOffer: bridge.offer,
@@ -42,6 +44,7 @@ beforeEach(() => {
   bridge.get.mockReset().mockResolvedValue(ready);
   bridge.flash.mockReset().mockResolvedValue(undefined);
   bridge.restore.mockReset().mockResolvedValue(undefined);
+  bridge.art.mockReset().mockResolvedValue('data:image/png;base64,cGljdHVyZQ==');
   bridge.offer.mockReset().mockResolvedValue({
     kind: 'none',
     product: null,
@@ -62,6 +65,42 @@ beforeEach(() => {
 });
 
 describe('firmware update', () => {
+  it('shows recovery from an idle Device page with no live device', async () => {
+    render(<FirmwareUpdate connected={false} />);
+    expect(
+      await screen.findByRole('button', { name: 'Restore with the BOOT button' }),
+    ).toBeEnabled();
+  });
+
+  it('shows identification pictures and a way to leave without writing', async () => {
+    bridge.get.mockResolvedValue({
+      ...ready,
+      phase: 'failed',
+      failure: 'chooseProduct',
+      restoreChoices: [
+        {
+          id: 'fixture',
+          name: 'Fixture',
+          board: 'board-a',
+          boardName: 'Board A',
+          model: 'KV-X1',
+          art: 'fixture',
+          recognitionHint: 'Round screen with a touch sensor',
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<FirmwareUpdate connected={false} />);
+    expect(await screen.findByText('KV-X1')).toBeVisible();
+    expect(screen.getByText('Round screen with a touch sensor')).toBeVisible();
+    expect(await screen.findByRole('img', { name: 'Picture of Fixture' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'I’m not sure' }));
+    expect(
+      screen.queryByRole('button', { name: 'Choose Fixture on Board A' }),
+    ).not.toBeInTheDocument();
+    expect(bridge.restore).not.toHaveBeenCalled();
+  });
+
   it('only enables flashing when connected and firmware is available', async () => {
     const { rerender } = render(<FirmwareUpdate connected={false} />);
     await screen.findByText(ready.message);

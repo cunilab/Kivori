@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::activity::{ActivityEventKind, SessionActivity};
+use crate::catalog::Catalog;
 use crate::device::discovery::{default_allowlist, filter_candidates, PortCandidate};
 use crate::firmware_bundle::{FirmwareBundle, FirmwareImage};
 use crate::identity::{RecoveryRefusal, RestoreOption, WrongProduct};
@@ -257,6 +258,9 @@ pub struct RestoreChoice {
     pub board: String,
     /// Board name shown to the user.
     pub board_name: String,
+    pub model: Option<String>,
+    pub recognition_hint: Option<String>,
+    pub art: Option<String>,
 }
 
 /// Result of a completed programming attempt, consumed by the device runtime.
@@ -434,7 +438,7 @@ impl FlashWorkflow {
         }
         let found = filter_candidates(candidates, default_allowlist());
         let port = match found.as_slice() {
-            [only] => only.port_name.clone(),
+            [only] if drives == 0 => only.port_name.clone(),
             [] if drives == 1 => String::new(),
             [] if drives > 1 => return Err(
                 "More than one board is in firmware download mode; leave only the one to restore."
@@ -516,11 +520,17 @@ impl FlashWorkflow {
         self.fail_preparation_with(FlashFailure::ChooseProduct);
         self.status.restore_choices = options
             .into_iter()
-            .map(|o| RestoreChoice {
-                id: o.id,
-                name: o.name,
-                board: o.board,
-                board_name: o.board_name,
+            .map(|option| {
+                let product = Catalog::embedded().product(&option.id);
+                RestoreChoice {
+                    model: product.map(|entry| entry.model.clone()),
+                    recognition_hint: product.and_then(|entry| entry.recognition_hint.clone()),
+                    art: product.and_then(|entry| entry.image.as_ref().map(|_| option.id.clone())),
+                    id: option.id,
+                    name: option.name,
+                    board: option.board,
+                    board_name: option.board_name,
+                }
             })
             .collect();
     }
@@ -609,8 +619,8 @@ pub fn initial_status() -> FirmwareStatus {
 
 /// Runs an explicitly selected, validated image through the native UF2 flasher: the board is put
 /// in its ROM bootloader (or already is, for a recovery), the image is copied to its drive, and the
-/// caller then verifies the reconnect handshake. Pass an empty `port` when no serial port exists
-/// (a board held in BOOTSEL).
+/// caller then verifies the reconnect handshake. A board already in BOOTSEL uses an empty
+/// `port` and the exact drive seen when the recovery request was admitted.
 ///
 /// Cancellation and [`FLASH_TIMEOUT`] are polled; the copy itself cannot be interrupted, so a
 /// cancelled or timed-out write is abandoned on its own thread.
@@ -620,11 +630,22 @@ pub fn initial_status() -> FirmwareStatus {
 pub fn flash_image(
     image: &FirmwareImage<'_>,
     port: &str,
+    expected_drive: Option<&Path>,
     cancel: &AtomicBool,
 ) -> Result<(), FlashFailure> {
     let started = Instant::now();
     let uf2 = uf2::elf_to_uf2(image.bytes()).ok_or(FlashFailure::ImageUnavailable)?;
-    let drive = enter_bootloader(port, cancel)?;
+    let drive = if port.is_empty() {
+        let expected = expected_drive.ok_or(FlashFailure::NoDownloadMode)?;
+        verify_recovery_drive(
+            expected,
+            &uf2::bootloader_drives(),
+            &crate::device::serial::enumerate(),
+        )?;
+        expected.to_path_buf()
+    } else {
+        enter_bootloader(port, cancel)?
+    };
     write_image(
         &drive.join("kivori-firmware.uf2"),
         uf2,
@@ -632,6 +653,22 @@ pub fn flash_image(
         started,
         FLASH_TIMEOUT,
     )
+}
+
+fn verify_recovery_drive(
+    expected: &Path,
+    drives: &[PathBuf],
+    ports: &[PortCandidate],
+) -> Result<(), FlashFailure> {
+    match drives {
+        [] => Err(FlashFailure::NoDownloadMode),
+        [drive]
+            if drive == expected && filter_candidates(ports, default_allowlist()).is_empty() =>
+        {
+            Ok(())
+        }
+        _ => Err(FlashFailure::Unknown),
+    }
 }
 
 /// The one drive in `drives` that is not in `known`. `None` while there is none yet; `Unknown` when
@@ -648,27 +685,18 @@ fn single_new_drive(
 }
 
 /// Returns the bootloader drive of the board being flashed. With a `port` it is reached with the
-/// Arduino-style 1200-baud touch and must be a drive that appeared since, so another board already
-/// in BOOTSEL is never flashed by mistake. An empty `port` is a drive-only recovery: the board
-/// already shows its (single) drive.
+/// Arduino-style 1200-baud touch, the target must be a newly appeared drive.
 fn enter_bootloader(port: &str, cancel: &AtomicBool) -> Result<PathBuf, FlashFailure> {
-    let known = if port.is_empty() {
-        Vec::new()
-    } else {
-        uf2::bootloader_drives()
-    };
-    let mut touch_failed = false;
-    if !port.is_empty() {
-        // The firmware reboots into the ROM bootloader when the host sets 1200 baud and drops DTR.
-        // On Windows the 1200-baud line coding set inside `open` already triggers it, and a later
-        // call can fail although the board is rebooting, so only a missing drive means failure.
-        match serialport::new(port, 1200).open() {
-            Ok(mut serial) => {
-                let _ = serial.write_data_terminal_ready(false);
-            }
-            Err(_) => touch_failed = true,
+    let known = uf2::bootloader_drives();
+    // Windows can trigger the reboot during open. A subsequent DTR error only affects the outcome
+    // if the drive does not appear.
+    let touch_failed = match serialport::new(port, 1200).open() {
+        Ok(mut serial) => {
+            let _ = serial.write_data_terminal_ready(false);
+            false
         }
-    }
+        Err(_) => true,
+    };
     await_new_drive(
         uf2::bootloader_drives,
         &known,
@@ -1052,12 +1080,17 @@ mod tests {
             assert!(flash.request_recovery_with(&[], drives).is_err());
             assert_eq!(flash.status().phase, FirmwarePhase::Idle);
         }
-        // One v2 port wins whatever drives are mounted; two Kivori ports are ambiguous either way.
+        // A serial candidate and a mounted recovery drive are two targets.
+        assert_eq!(
+            fresh().request_recovery_with(std::slice::from_ref(&rp), 0),
+            Ok("COM8".to_string())
+        );
+        for drives in [1, 2] {
+            assert!(fresh()
+                .request_recovery_with(std::slice::from_ref(&rp), drives)
+                .is_err());
+        }
         for drives in [0, 1, 2] {
-            assert_eq!(
-                fresh().request_recovery_with(std::slice::from_ref(&rp), drives),
-                Ok("COM8".to_string())
-            );
             assert!(fresh()
                 .request_recovery_with(&[c3.clone(), rp.clone()], drives)
                 .is_err());
@@ -1075,6 +1108,28 @@ mod tests {
         assert!(FlashWorkflow::new(false, 0)
             .request_recovery_with(&[], 1)
             .is_err());
+    }
+
+    #[test]
+    fn the_confirmed_recovery_drive_must_still_be_the_only_target() {
+        let expected = Path::new("/original");
+        assert_eq!(
+            verify_recovery_drive(expected, &drives(&["/original"]), &[]),
+            Ok(())
+        );
+        assert_eq!(
+            verify_recovery_drive(expected, &drives(&["/replacement"]), &[]),
+            Err(FlashFailure::Unknown)
+        );
+        assert_eq!(
+            verify_recovery_drive(expected, &drives(&["/original", "/replacement"]), &[]),
+            Err(FlashFailure::Unknown)
+        );
+        let port = PortCandidate::new("COM8", Some(0x2E8A), Some(0x000A));
+        assert_eq!(
+            verify_recovery_drive(expected, &drives(&["/original"]), &[port]),
+            Err(FlashFailure::Unknown)
+        );
     }
 
     fn kinds(flash: &mut FlashWorkflow) -> Vec<ActivityEventKind> {

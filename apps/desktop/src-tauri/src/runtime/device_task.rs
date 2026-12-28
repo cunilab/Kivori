@@ -442,6 +442,7 @@ fn device_loop(
                     let recovery = !matches!(flash_command, DeviceCommand::FlashFirmware)
                         || manager.state() == ConnectionState::Incompatible;
                     let mut refusal = firmware::FlashFailure::Unknown;
+                    let mut expected_drive = None;
                     let bundled = if recovery {
                         let candidates = enumerate();
                         let found = filter_candidates(&candidates, default_allowlist());
@@ -449,7 +450,7 @@ fn device_loop(
                         // With several drives and no port there is no telling which board to restore.
                         let drives = crate::uf2::bootloader_drives();
                         let drive_only = found.is_empty() && drives.len() == 1;
-                        if !drive_only && found.len() != 1 {
+                        if !drive_only && (found.len() != 1 || !drives.is_empty()) {
                             refusal = if found.is_empty() && drives.is_empty() {
                                 firmware::FlashFailure::NoDownloadMode
                             } else {
@@ -461,6 +462,7 @@ fn device_loop(
                             continue;
                         }
                         let target = if drive_only {
+                            expected_drive = drives.into_iter().next();
                             decide_recovery(
                                 Catalog::embedded(),
                                 None,
@@ -558,7 +560,12 @@ fn device_loop(
                         |flashing_status| {
                             *firmware_status.lock().expect("firmware status lock") =
                                 flashing_status.clone();
-                            firmware::flash_image(bundled, &port, &cancel)
+                            firmware::flash_image(
+                                bundled,
+                                &port,
+                                expected_drive.as_deref(),
+                                &cancel,
+                            )
                         },
                         |observation| {
                             record_observations(&app, &activity_log, [observation]);

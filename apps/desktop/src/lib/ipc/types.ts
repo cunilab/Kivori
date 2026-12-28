@@ -224,7 +224,15 @@ export interface FirmwareStatusDto {
   /** Both names; set only with the `wrongProduct` failure. */
   wrongProduct: { device: string; image: string } | null;
   /** The product/board pairs to pick from; set only with the `chooseProduct` failure. */
-  restoreChoices: { id: string; name: string; board: string; boardName: string }[];
+  restoreChoices: {
+    id: string;
+    name: string;
+    board: string;
+    boardName: string;
+    model?: string | null;
+    recognitionHint?: string | null;
+    art?: string | null;
+  }[];
 }
 
 export const CAPABILITY_NAMES = [

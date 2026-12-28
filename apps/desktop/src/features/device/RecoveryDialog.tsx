@@ -20,12 +20,14 @@ export function RecoveryDialog({
   onOpenChange,
   onRestore,
   target,
+  model,
   disabled = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRestore: () => void;
   target?: string | undefined;
+  model?: string | null | undefined;
   disabled?: boolean;
 }): ReactElement {
   const t = strings.recovery;
@@ -41,6 +43,7 @@ export function RecoveryDialog({
           <div className="space-y-1 text-sm">
             <p className="font-medium">{format(t.target, { target })}</p>
             <p>{format(t.matchTarget, { target })}</p>
+            {model && <p>{format(t.confirmModel, { model })}</p>}
           </div>
         ) : null}
         <ol className="space-y-2 text-sm">

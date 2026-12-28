@@ -22,7 +22,7 @@ import {
   CardTitle,
 } from '@kivori/ui/components/card';
 import { useFirmwareOffer, useUpdateStatus } from '@/hooks/use-kivori';
-import { flashFirmware, getFirmwareStatus, restoreFirmware } from '@/lib/ipc';
+import { flashFirmware, getFirmwareStatus, getProductArt, restoreFirmware } from '@/lib/ipc';
 import type { FirmwareStatusDto } from '@/lib/ipc/types';
 import { failureMessage, needsRestore } from './firmware-copy';
 import { RecoveryDialog } from './RecoveryDialog';
@@ -31,6 +31,28 @@ import { format, strings } from '@/lib/i18n/strings';
 import { cn } from '@kivori/ui/lib/utils';
 
 const PHASES = ['preparing', 'flashing', 'reconnecting', 'succeeded'] as const;
+
+function RecoveryPicture({ art, name }: { art: string; name: string }): ReactElement | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getProductArt(art)
+      .then((value) => {
+        if (active) setUrl(value);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [art]);
+  return url ? (
+    <img
+      src={url}
+      alt={format(strings.recovery.picture, { product: name })}
+      className="size-12 shrink-0 object-contain"
+    />
+  ) : null;
+}
 
 /** Native state keeps an update observable when Overview is left and reopened. */
 export function FirmwareUpdate({
@@ -47,12 +69,14 @@ export function FirmwareUpdate({
   const [requesting, setRequesting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [dismissedChoices, setDismissedChoices] = useState(false);
   const [recoveryChoice, setRecoveryChoice] = useState<
     FirmwareStatusDto['restoreChoices'][number] | null
   >(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const pending = useRef(false);
+  const restoreButton = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
   const appUpdate = useUpdateStatus()?.update ?? null;
   const offerKind = useFirmwareOffer()?.kind ?? null;
@@ -164,6 +188,7 @@ export function FirmwareUpdate({
   const stepIndex = PHASES.indexOf(phase as (typeof PHASES)[number]);
   const showRestore =
     incompatible ||
+    (!connected && !recoveryOnly) ||
     needsRestore(status) ||
     (recoveryOnly &&
       (busy ||
@@ -296,31 +321,65 @@ export function FirmwareUpdate({
           <Plug className="mt-px size-3.5 shrink-0" aria-hidden="true" />
           {t.caution}
         </p>
-        {phase === 'failed' && status?.failure === 'chooseProduct' ? (
-          <ul className="space-y-2" aria-label={t.failures.chooseProduct}>
-            {status.restoreChoices.map((choice) => (
-              <li key={`${choice.id}/${choice.board}`}>
-                <Button
-                  variant="outline"
-                  disabled={!canRestore}
-                  onClick={() => {
-                    setRecoveryChoice(choice);
-                    setRecovering(true);
-                  }}
-                >
-                  <LifeBuoy aria-hidden="true" />
-                  {format(t.chooseProductAction, { product: choice.name, board: choice.boardName })}
-                </Button>
-              </li>
-            ))}
-          </ul>
+        {phase === 'failed' && status?.failure === 'chooseProduct' && !dismissedChoices ? (
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">{strings.recovery.identify}</p>
+            <ul className="grid gap-2" aria-label={t.failures.chooseProduct}>
+              {status.restoreChoices.map((choice) => {
+                const label = format(t.chooseProductAction, {
+                  product: choice.name,
+                  board: choice.boardName,
+                });
+                return (
+                  <li key={`${choice.id}/${choice.board}`}>
+                    <Button
+                      variant="outline"
+                      aria-label={label}
+                      disabled={!canRestore}
+                      className="h-auto w-full justify-start p-2 text-left whitespace-normal"
+                      onClick={() => {
+                        setRecoveryChoice(choice);
+                        setRecovering(true);
+                      }}
+                    >
+                      {choice.art && (
+                        <RecoveryPicture key={choice.art} art={choice.art} name={choice.name} />
+                      )}
+                      <span>
+                        <span className="block">{label}</span>
+                        {choice.model && <span className="block font-normal">{choice.model}</span>}
+                        {choice.recognitionHint && (
+                          <span className="block font-normal text-muted-foreground">
+                            {choice.recognitionHint}
+                          </span>
+                        )}
+                      </span>
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDismissedChoices(true);
+                setRecoveryChoice(null);
+                setRecovering(false);
+                restoreButton.current?.focus();
+              }}
+            >
+              {strings.recovery.unsure}
+            </Button>
+          </div>
         ) : null}
         {showRestore ? (
           <div className="space-y-2">
             <Button
+              ref={restoreButton}
               variant="outline"
               disabled={!canRestore}
               onClick={() => {
+                setDismissedChoices(false);
                 setRecoveryChoice(null);
                 setRecovering(true);
               }}
@@ -343,6 +402,7 @@ export function FirmwareUpdate({
           target={
             recoveryChoice ? `${recoveryChoice.name} / ${recoveryChoice.boardName}` : undefined
           }
+          model={recoveryChoice?.model}
           disabled={!canRestore || !choiceValid}
           onRestore={() => {
             if (!choiceValid) return;

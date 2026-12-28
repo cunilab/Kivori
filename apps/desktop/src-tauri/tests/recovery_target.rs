@@ -250,14 +250,14 @@ fn recovery_binds_live_identity_and_pending_state_to_the_only_selected_port() {
         resolve(&[&port], Some("fixture-port"), Some(&id)),
         target(42, 9)
     );
-    assert!(matches!(
+    assert_eq!(
         resolve(&[&port], Some("other-port"), Some(&id)),
-        RecoveryDecision::Choose(_)
-    ));
-    assert!(matches!(
+        RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate)
+    );
+    assert_eq!(
         resolve(&[&port], Some("other-port"), None),
-        RecoveryDecision::Choose(_)
-    ));
+        RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate)
+    );
     assert_eq!(
         resolve(&[&port], Some("fixture-port"), None),
         RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate)
