@@ -38,7 +38,7 @@ export function RecoveryDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{t.title}</AlertDialogTitle>
           <AlertDialogDescription>
-            {target ? t.leaveConnected : t.description}
+            {target ? t.leaveConnected : t.description} {strings.firmwareUpdate.otherDevices}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {target ? (

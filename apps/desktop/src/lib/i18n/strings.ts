@@ -1284,6 +1284,7 @@ export const strings = {
     checking: 'Checking firmware availability…',
     connect: 'Connect your device to enable flashing.',
     caution: 'This replaces the device firmware. Keep USB connected until the update finishes.',
+    otherDevices: 'Do not connect another Kivori until the install finishes.',
     failed: 'Unable to start the firmware update.',
     bundled: 'Firmware in this app',
     unknownVersion: 'Unknown',

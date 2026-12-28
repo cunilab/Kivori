@@ -742,9 +742,9 @@ pub(crate) fn flash_image(
         Some(RecoveryTarget::Drive { path, .. }) => (path.clone(), None),
         _ if port.is_empty() => return Err(FlashFailure::NoDownloadMode),
         _ => {
-            let drive = enter_bootloader(port, cancel, recovery.as_ref())?;
+            let (drive, known) = enter_bootloader(port, cancel, recovery.as_ref())?;
             let attachment = Attachment::drive(&drive).ok_or(FlashFailure::NoDownloadMode)?;
-            (drive, Some(attachment))
+            (drive, Some((attachment, known, port.to_owned())))
         }
     };
     writer.write_image(
@@ -754,17 +754,19 @@ pub(crate) fn flash_image(
         started,
         FLASH_TIMEOUT,
         move || {
-            if let Some(expected) = expected_mount {
-                if uf2::is_bootloader_drive(&drive)
-                    && Attachment::drive(&drive).is_some_and(|current| expected.matches(&current))
-                {
-                    Ok(())
-                } else {
-                    Err(FlashFailure::NoDownloadMode)
+            if let Some((expected, known, port)) = expected_mount {
+                let current = single_new_drive(uf2::bootloader_drives(), &known)?;
+                match touched_port(&port) {
+                    TouchedPort::Conflicting => return Err(FlashFailure::Unknown),
+                    TouchedPort::Gone if current.as_ref() == Some(&drive) => {}
+                    _ => return Err(FlashFailure::NoDownloadMode),
                 }
-            } else {
-                recovery.ok_or(FlashFailure::NoDownloadMode)?.verify()
+                return Attachment::drive(&drive)
+                    .filter(|current| expected.matches(current))
+                    .map(|_| ())
+                    .ok_or(FlashFailure::NoDownloadMode);
             }
+            recovery.ok_or(FlashFailure::NoDownloadMode)?.verify()
         },
     )
 }
@@ -782,13 +784,42 @@ fn single_new_drive(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TouchedPort {
+    Present,
+    Gone,
+    Conflicting,
+    Unchecked,
+}
+
+fn touched_port(port: &str) -> TouchedPort {
+    use crate::device::{discovery, serial};
+
+    let Ok(ports) = serial::enumerate_checked() else {
+        return TouchedPort::Unchecked;
+    };
+    if ports.iter().any(|candidate| {
+        candidate.port_name == port
+            || (cfg!(windows) && candidate.port_name.eq_ignore_ascii_case(port))
+    }) {
+        TouchedPort::Present
+    } else if ports
+        .iter()
+        .any(|candidate| discovery::is_candidate(candidate, discovery::default_allowlist()))
+    {
+        TouchedPort::Conflicting
+    } else {
+        TouchedPort::Gone
+    }
+}
+
 /// Returns the bootloader drive of the board being flashed. With a `port` it is reached with the
 /// Arduino-style 1200-baud touch, the target must be a newly appeared drive.
 fn enter_bootloader(
     port: &str,
     cancel: &AtomicBool,
     recovery: Option<&RecoveryTarget>,
-) -> Result<PathBuf, FlashFailure> {
+) -> Result<(PathBuf, Vec<PathBuf>), FlashFailure> {
     let known = uf2::bootloader_drives();
     if let Some(expected) = recovery {
         expected.verify()?;
@@ -796,8 +827,10 @@ fn enter_bootloader(
     if cancel.load(Ordering::SeqCst) {
         return Err(FlashFailure::Cancelled);
     }
-    // Windows can trigger the reboot during open. A subsequent DTR error only affects the outcome
-    // if the drive does not appear.
+    if touched_port(port) != TouchedPort::Present {
+        return Err(FlashFailure::NoDownloadMode);
+    }
+    // On Windows the board may reboot during open, before the OS can return a handle.
     let touch_failed = match serialport::new(port, 1200).open() {
         Ok(mut serial) => {
             let _ = serial.write_data_terminal_ready(false);
@@ -806,36 +839,57 @@ fn enter_bootloader(
         Err(_) => true,
     };
     await_new_drive(
-        uf2::bootloader_drives,
+        || (uf2::bootloader_drives(), touched_port(port)),
         &known,
         touch_failed,
         cancel,
         BOOTLOADER_TIMEOUT,
     )
+    .map(|drive| (drive, known))
 }
 
-/// Polls `drives` until exactly one drive not in `known` shows up. Gives up after `timeout` with
-/// `PortBusy` if the touch could not even open the port, else `NoDownloadMode`.
+/// Allows one timeout for the port to vanish and a separate timeout for the drive to mount.
 fn await_new_drive(
-    mut drives: impl FnMut() -> Vec<PathBuf>,
+    mut scan: impl FnMut() -> (Vec<PathBuf>, TouchedPort),
     known: &[PathBuf],
     touch_failed: bool,
     cancel: &AtomicBool,
     timeout: Duration,
 ) -> Result<PathBuf, FlashFailure> {
-    let started = Instant::now();
+    let mut deadline = Instant::now() + timeout;
+    let mut port_disappeared = false;
+    let restart_failed = if touch_failed {
+        FlashFailure::PortBusy
+    } else {
+        FlashFailure::NoDownloadMode
+    };
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(FlashFailure::Cancelled);
         }
-        if let Some(drive) = single_new_drive(drives(), known)? {
-            return Ok(drive);
+        let (drives, port) = scan();
+        let drive = single_new_drive(drives, known)?;
+        match port {
+            TouchedPort::Gone => {
+                if !port_disappeared {
+                    port_disappeared = true;
+                    deadline = Instant::now() + timeout;
+                }
+                if let Some(drive) = drive {
+                    return Ok(drive);
+                }
+            }
+            TouchedPort::Present if drive.is_some() || port_disappeared => {
+                return Err(restart_failed);
+            }
+            TouchedPort::Conflicting if drive.is_some() => return Err(FlashFailure::Unknown),
+            _ => {}
         }
-        if started.elapsed() >= timeout {
-            return Err(if touch_failed {
-                FlashFailure::PortBusy
-            } else {
+        if Instant::now() >= deadline {
+            return Err(if port_disappeared {
                 FlashFailure::NoDownloadMode
+            } else {
+                restart_failed
             });
         }
         std::thread::sleep(POLL);
@@ -1057,17 +1111,37 @@ mod tests {
     const TIMEOUT: Duration = Duration::from_millis(250);
 
     /// A drive lister that answers each poll from `script` and then repeats the last answer.
-    fn scripted(script: Vec<Vec<PathBuf>>) -> impl FnMut() -> Vec<PathBuf> {
+    fn scripted(script: Vec<Vec<PathBuf>>) -> impl FnMut() -> (Vec<PathBuf>, TouchedPort) {
         let mut polls = 0;
         move || {
             let answer = script[polls.min(script.len() - 1)].clone();
             polls += 1;
-            answer
+            (answer, TouchedPort::Gone)
         }
     }
 
     fn drives(names: &[&str]) -> Vec<PathBuf> {
         names.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn another_boards_drive_is_refused_while_the_touched_port_stays_present() {
+        for touch_failed in [false, true] {
+            assert_eq!(
+                await_new_drive(
+                    || (drives(&["/other"]), TouchedPort::Present),
+                    &[],
+                    touch_failed,
+                    &AtomicBool::new(false),
+                    Duration::ZERO,
+                ),
+                Err(if touch_failed {
+                    FlashFailure::PortBusy
+                } else {
+                    FlashFailure::NoDownloadMode
+                })
+            );
+        }
     }
 
     #[test]
@@ -1091,7 +1165,13 @@ mod tests {
             Err(FlashFailure::NoDownloadMode)
         );
         assert_eq!(
-            await_new_drive(scripted(vec![vec![]]), &[], true, &cancel, TIMEOUT),
+            await_new_drive(
+                || (vec![], TouchedPort::Present),
+                &[],
+                true,
+                &cancel,
+                TIMEOUT
+            ),
             Err(FlashFailure::PortBusy)
         );
     }
@@ -1099,11 +1179,42 @@ mod tests {
     #[test]
     fn a_drive_that_appears_without_an_opened_port_still_succeeds_on_windows_style_touches() {
         let cancel = AtomicBool::new(false);
-        // The open "failed" but the line coding already rebooted the board: the drive wins.
-        let late = scripted(vec![vec![], vec![], drives(&["/new"])]);
+        let mut polls = 0;
+        let late = || {
+            polls += 1;
+            match polls {
+                1..=4 => (vec![], TouchedPort::Present),
+                5..=8 => (vec![], TouchedPort::Gone),
+                _ => (drives(&["/new"]), TouchedPort::Gone),
+            }
+        };
         assert_eq!(
-            await_new_drive(late, &[], true, &cancel, Duration::from_secs(5)),
+            await_new_drive(late, &[], true, &cancel, Duration::from_millis(1400)),
             Ok(PathBuf::from("/new"))
+        );
+    }
+
+    #[test]
+    fn a_new_drive_with_another_kivori_port_is_ambiguous() {
+        assert_eq!(
+            await_new_drive(
+                || (drives(&["/new"]), TouchedPort::Conflicting),
+                &[],
+                false,
+                &AtomicBool::new(false),
+                TIMEOUT,
+            ),
+            Err(FlashFailure::Unknown)
+        );
+        assert_eq!(
+            await_new_drive(
+                || (drives(&["/new"]), TouchedPort::Unchecked),
+                &[],
+                false,
+                &AtomicBool::new(false),
+                Duration::ZERO,
+            ),
+            Err(FlashFailure::NoDownloadMode)
         );
     }
 
@@ -1180,7 +1291,7 @@ mod tests {
             await_new_drive(
                 || {
                     listed.set(true);
-                    vec![]
+                    (vec![], TouchedPort::Gone)
                 },
                 &[],
                 false,
