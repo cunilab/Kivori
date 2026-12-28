@@ -265,6 +265,8 @@ describe('firmware update', () => {
     }
     // The tokens the UF2 flow raises (no drive, busy port, failed copy) point at the BOOT button or the port.
     expect(failureMessage('noDownloadMode')).toMatch(/BOOT/);
+    expect(failureMessage('usbSocketUnavailable')).toMatch(/Hold BOOT.*Restore/);
+    expect(failureMessage('bootDriveUnconfirmed')).toMatch(/may be in BOOT mode.*Restore/);
     expect(failureMessage('writeFailed')).toMatch(/BOOT/);
     expect(failureMessage('portBusy')).toMatch(/serial/i);
   });
@@ -300,6 +302,8 @@ describe('firmware update', () => {
         failure === 'noDownloadMode' ||
           failure === 'unknown' ||
           failure === 'recoveryChanged' ||
+          failure === 'usbSocketUnavailable' ||
+          failure === 'bootDriveUnconfirmed' ||
           failure === 'writeInterrupted',
       );
       expect(screen.queryByRole('button', { name: restoreName }) !== null).toBe(expected);

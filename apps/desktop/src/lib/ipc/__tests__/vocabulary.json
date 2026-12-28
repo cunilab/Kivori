@@ -96,6 +96,8 @@
     "wrongProduct",
     "chooseProduct",
     "recoveryChanged",
+    "usbSocketUnavailable",
+    "bootDriveUnconfirmed",
     "unknown"
   ],
   "hostAvailability": ["available", "unsupported", "unavailable"],

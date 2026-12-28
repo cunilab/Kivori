@@ -1313,6 +1313,10 @@ export const strings = {
       chooseProduct:
         'Kivori could not identify this device. Choose its product and board, then confirm the restore.',
       recoveryChanged: 'The recovery device changed. Start the restore again.',
+      usbSocketUnavailable:
+        'Kivori could not identify the USB socket. Hold BOOT while plugging in your device, then choose Restore.',
+      bootDriveUnconfirmed:
+        'Your device may be in BOOT mode. Choose Restore. If the device is missing, hold BOOT while plugging it in and try Restore again.',
       unknown:
         'The update did not finish. If your Kivori no longer works, restore it with the BOOT button.',
     },

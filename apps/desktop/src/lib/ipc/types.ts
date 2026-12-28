@@ -105,6 +105,8 @@ export const FLASH_FAILURES = [
   'wrongProduct',
   'chooseProduct',
   'recoveryChanged',
+  'usbSocketUnavailable',
+  'bootDriveUnconfirmed',
   'unknown',
 ] as const;
 export type FlashFailure = (typeof FLASH_FAILURES)[number];

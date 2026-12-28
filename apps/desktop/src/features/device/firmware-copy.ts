@@ -7,6 +7,8 @@ const NEEDS_RESTORE: readonly FlashFailure[] = [
   'unknown',
   'writeInterrupted',
   'recoveryChanged',
+  'usbSocketUnavailable',
+  'bootDriveUnconfirmed',
 ];
 
 /**

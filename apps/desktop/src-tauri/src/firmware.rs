@@ -4,7 +4,7 @@
 //! and filesystem paths remain inside the native process.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -19,8 +19,10 @@ use crate::uf2;
 use serde::Serialize;
 
 mod recovery_target;
+mod usb_socket;
 use recovery_target::Attachment;
 pub(crate) use recovery_target::RecoveryTarget;
+use usb_socket::UsbSocket;
 
 /// Maximum time allowed for one flash (entering the bootloader and writing the image).
 pub const FLASH_TIMEOUT: Duration = Duration::from_secs(90);
@@ -79,13 +81,17 @@ pub enum FlashFailure {
     ChooseProduct,
     /// A recovery confirmation expired when the original target or its surroundings changed.
     RecoveryChanged,
+    /// No USB socket could be identified for the selected serial device before the restart.
+    UsbSocketUnavailable,
+    /// The BOOT drive could not be confirmed in the selected USB socket after the restart.
+    BootDriveUnconfirmed,
     /// Anything not recognized.
     Unknown,
 }
 
 impl FlashFailure {
     /// Every class, in declaration order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::PortBusy,
         Self::NoDownloadMode,
         Self::WriteFailed,
@@ -97,6 +103,8 @@ impl FlashFailure {
         Self::WrongProduct,
         Self::ChooseProduct,
         Self::RecoveryChanged,
+        Self::UsbSocketUnavailable,
+        Self::BootDriveUnconfirmed,
         Self::Unknown,
     ];
 
@@ -115,6 +123,8 @@ impl FlashFailure {
             Self::WrongProduct => "wrongProduct",
             Self::ChooseProduct => "chooseProduct",
             Self::RecoveryChanged => "recoveryChanged",
+            Self::UsbSocketUnavailable => "usbSocketUnavailable",
+            Self::BootDriveUnconfirmed => "bootDriveUnconfirmed",
             Self::Unknown => "unknown",
         }
     }
@@ -136,6 +146,8 @@ impl FlashFailure {
             Self::WrongProduct => "This firmware is for a different Kivori product.",
             Self::ChooseProduct => "Choose the Kivori product and board.",
             Self::RecoveryChanged => "The recovery device changed. Start the restore again.",
+            Self::UsbSocketUnavailable => "The USB socket could not be identified. Hold BOOT while plugging in your Kivori, then choose Restore.",
+            Self::BootDriveUnconfirmed => "Your Kivori may be in BOOT mode. Choose Restore, or hold BOOT while plugging it in again and then choose Restore.",
             Self::Unknown => "Firmware flashing failed.",
         }
     }
@@ -784,141 +796,125 @@ fn serial_flash_drive(
     cancel: &AtomicBool,
     recovery: Option<&RecoveryTarget>,
 ) -> Result<PathBuf, FlashFailure> {
-    let (drive, known) = enter_bootloader(port, cancel, recovery)?;
-    let expected = Attachment::drive(&drive).ok_or(FlashFailure::NoDownloadMode)?;
-    let current = single_new_drive(uf2::bootloader_drives(), &known)?;
-    match touched_port(port) {
-        TouchedPort::Conflicting => Err(FlashFailure::Unknown),
-        TouchedPort::Gone if current.as_ref() == Some(&drive) => Attachment::drive(&drive)
-            .filter(|current| expected.matches(current))
-            .map(|_| drive)
-            .ok_or(FlashFailure::NoDownloadMode),
-        _ => Err(FlashFailure::NoDownloadMode),
-    }
-}
-
-/// The one drive in `drives` that is not in `known`. `None` while there is none yet; `Unknown` when
-/// several appeared at once, since which one is the board being flashed cannot be told.
-fn single_new_drive(
-    drives: Vec<PathBuf>,
-    known: &[PathBuf],
-) -> Result<Option<PathBuf>, FlashFailure> {
-    let mut fresh = drives.into_iter().filter(|drive| !known.contains(drive));
-    match (fresh.next(), fresh.next()) {
-        (only, None) => Ok(only),
-        _ => Err(FlashFailure::Unknown),
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TouchedPort {
-    Present,
-    Gone,
-    Conflicting,
-    Unchecked,
-}
-
-fn touched_port(port: &str) -> TouchedPort {
-    use crate::device::{discovery, serial};
-
-    let Ok(ports) = serial::enumerate_checked() else {
-        return TouchedPort::Unchecked;
-    };
-    if ports.iter().any(|candidate| {
-        candidate.port_name == port
-            || (cfg!(windows) && candidate.port_name.eq_ignore_ascii_case(port))
-    }) {
-        TouchedPort::Present
-    } else if ports
-        .iter()
-        .any(|candidate| discovery::is_candidate(candidate, discovery::default_allowlist()))
-    {
-        TouchedPort::Conflicting
-    } else {
-        TouchedPort::Gone
-    }
-}
-
-/// Returns the bootloader drive of the board being flashed. With a `port` it is reached with the
-/// Arduino-style 1200-baud touch, the target must be a newly appeared drive.
-fn enter_bootloader(
-    port: &str,
-    cancel: &AtomicBool,
-    recovery: Option<&RecoveryTarget>,
-) -> Result<(PathBuf, Vec<PathBuf>), FlashFailure> {
-    let known = uf2::bootloader_drives();
     if let Some(expected) = recovery {
         expected.verify()?;
     }
-    if touched_port(port) != TouchedPort::Present {
-        return Err(FlashFailure::NoDownloadMode);
+    let socket = restart_in_socket(
+        || usb_socket::port(port),
+        || {
+            // Windows can report an open error if the board reboots before it returns a handle.
+            if let Ok(mut serial) = serialport::new(port, 1200).open() {
+                let _ = serial.write_data_terminal_ready(false);
+            }
+        },
+        cancel,
+    )?;
+    let (attachment, drive) = await_boot_drive(
+        || {
+            if !port_departed(port) {
+                return (false, None);
+            }
+            let drive = matching_drive(uf2::bootloader_drives(), &socket, usb_socket::drive)
+                .and_then(|drive| Some((Attachment::drive(&drive)?, drive)));
+            (true, drive)
+        },
+        cancel,
+        BOOTLOADER_TIMEOUT,
+    )?;
+    if !port_departed(port) || !uf2::is_bootloader_drive(&drive) {
+        return Err(FlashFailure::BootDriveUnconfirmed);
     }
+    verify_boot_drive(
+        &socket,
+        &attachment,
+        || usb_socket::drive(&drive),
+        || Attachment::drive(&drive),
+    )?;
+    Ok(drive)
+}
+
+fn restart_in_socket(
+    read_socket: impl FnOnce() -> Option<UsbSocket>,
+    restart: impl FnOnce(),
+    cancel: &AtomicBool,
+) -> Result<UsbSocket, FlashFailure> {
+    let socket = read_socket().ok_or(FlashFailure::UsbSocketUnavailable)?;
     if cancel.load(Ordering::SeqCst) {
         return Err(FlashFailure::Cancelled);
     }
-    // On Windows the board may reboot during open, before the OS can return a handle.
-    let touch_failed = match serialport::new(port, 1200).open() {
-        Ok(mut serial) => {
-            let _ = serial.write_data_terminal_ready(false);
-            false
-        }
-        Err(_) => true,
-    };
-    await_new_drive(
-        || (uf2::bootloader_drives(), touched_port(port)),
-        &known,
-        touch_failed,
-        cancel,
-        BOOTLOADER_TIMEOUT,
-    )
-    .map(|drive| (drive, known))
+    restart();
+    Ok(socket)
 }
 
-/// Allows one timeout for the port to vanish and a separate timeout for the drive to mount.
-fn await_new_drive(
-    mut scan: impl FnMut() -> (Vec<PathBuf>, TouchedPort),
-    known: &[PathBuf],
-    touch_failed: bool,
+fn matching_drive(
+    drives: Vec<PathBuf>,
+    socket: &UsbSocket,
+    mut read_socket: impl FnMut(&Path) -> Option<UsbSocket>,
+) -> Option<PathBuf> {
+    let mut matches = drives
+        .into_iter()
+        .filter(|drive| read_socket(drive).as_ref() == Some(socket));
+    let drive = matches.next()?;
+    matches.next().is_none().then_some(drive)
+}
+
+fn verify_boot_drive(
+    socket: &UsbSocket,
+    attachment: &Attachment,
+    read_socket: impl FnOnce() -> Option<UsbSocket>,
+    read_attachment: impl FnOnce() -> Option<Attachment>,
+) -> Result<(), FlashFailure> {
+    if read_socket().as_ref() == Some(socket)
+        && read_attachment().is_some_and(|current| attachment.matches(&current))
+    {
+        Ok(())
+    } else {
+        Err(FlashFailure::BootDriveUnconfirmed)
+    }
+}
+
+fn port_departed(port: &str) -> bool {
+    crate::device::serial::enumerate_checked()
+        .is_ok_and(|ports| !port_listed(port, ports.iter().map(|entry| entry.port_name.as_str())))
+}
+
+fn port_listed<'a>(port: &str, mut ports: impl Iterator<Item = &'a str>) -> bool {
+    ports.any(|name| name == port || (cfg!(windows) && name.eq_ignore_ascii_case(port)))
+}
+
+/// Allows one timeout for the serial port to vanish and a second for the BOOT drive to mount.
+fn await_boot_drive<T>(
+    mut scan: impl FnMut() -> (bool, Option<T>),
     cancel: &AtomicBool,
     timeout: Duration,
-) -> Result<PathBuf, FlashFailure> {
+) -> Result<T, FlashFailure> {
     let mut deadline = Instant::now() + timeout;
     let mut port_disappeared = false;
-    let restart_failed = if touch_failed {
-        FlashFailure::PortBusy
-    } else {
-        FlashFailure::NoDownloadMode
-    };
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(FlashFailure::Cancelled);
         }
-        let (drives, port) = scan();
-        let drive = single_new_drive(drives, known)?;
-        match port {
-            TouchedPort::Gone => {
-                if !port_disappeared {
-                    port_disappeared = true;
-                    deadline = Instant::now() + timeout;
-                }
-                if let Some(drive) = drive {
-                    return Ok(drive);
-                }
-            }
-            TouchedPort::Present if drive.is_some() || port_disappeared => {
-                return Err(restart_failed);
-            }
-            TouchedPort::Conflicting if drive.is_some() => return Err(FlashFailure::Unknown),
-            _ => {}
-        }
         if Instant::now() >= deadline {
-            return Err(if port_disappeared {
-                FlashFailure::NoDownloadMode
-            } else {
-                restart_failed
-            });
+            return Err(FlashFailure::BootDriveUnconfirmed);
         }
-        std::thread::sleep(POLL);
+        let (departed, drive) = scan();
+        let now = Instant::now();
+        if cancel.load(Ordering::SeqCst) {
+            return Err(FlashFailure::Cancelled);
+        }
+        if now >= deadline {
+            return Err(FlashFailure::BootDriveUnconfirmed);
+        }
+        if departed {
+            if let Some(drive) = drive {
+                return Ok(drive);
+            }
+            if !port_disappeared {
+                port_disappeared = true;
+                deadline = now + timeout;
+            }
+        }
+        std::thread::sleep(POLL.min(deadline.saturating_duration_since(now)));
     }
 }
 
@@ -1032,37 +1028,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_drive_that_appeared_after_the_touch_qualifies() {
-        let (a, b, c) = (
-            PathBuf::from("/a"),
-            PathBuf::from("/b"),
-            PathBuf::from("/c"),
-        );
-        // Another board already in BOOTSEL (`a`) is never picked.
-        assert_eq!(
-            single_new_drive(vec![a.clone()], std::slice::from_ref(&a)),
-            Ok(None)
-        );
-        assert_eq!(
-            single_new_drive(vec![a.clone(), b.clone()], std::slice::from_ref(&a)),
-            Ok(Some(b.clone()))
-        );
-        assert_eq!(
-            single_new_drive(vec![a.clone(), b, c], &[a]),
-            Err(FlashFailure::Unknown)
-        );
-        // A drive-only recovery (nothing known) takes its single drive and refuses several.
-        assert_eq!(
-            single_new_drive(vec![PathBuf::from("/x")], &[]),
-            Ok(Some(PathBuf::from("/x")))
-        );
-        assert_eq!(
-            single_new_drive(vec![PathBuf::from("/x"), PathBuf::from("/y")], &[]),
-            Err(FlashFailure::Unknown)
-        );
-    }
-
-    #[test]
     fn writes_the_image_and_treats_a_vanished_drive_as_written() {
         let cancel = Arc::new(AtomicBool::new(false));
         let mut writer = FlashWriter::default();
@@ -1124,197 +1089,178 @@ mod tests {
 
     const TIMEOUT: Duration = Duration::from_millis(250);
 
-    /// A drive lister that answers each poll from `script` and then repeats the last answer.
-    fn scripted(script: Vec<Vec<PathBuf>>) -> impl FnMut() -> (Vec<PathBuf>, TouchedPort) {
-        let mut polls = 0;
-        move || {
-            let answer = script[polls.min(script.len() - 1)].clone();
-            polls += 1;
-            (answer, TouchedPort::Gone)
-        }
-    }
-
     fn drives(names: &[&str]) -> Vec<PathBuf> {
         names.iter().map(PathBuf::from).collect()
     }
 
+    /// A drive lister that answers each poll from `script` and then repeats the last answer.
+    // Each step lists the serial ports and the BOOT drives with the sockets they occupy.
+    type UsbStep<'a> = (&'a [&'a str], &'a [(&'a str, Option<&'a str>)]);
+
+    fn install_in_socket(steps: &[UsbStep<'_>]) -> Result<PathBuf, FlashFailure> {
+        let mut steps = steps.iter();
+        await_boot_drive(
+            || {
+                let (ports, mounted) = steps.next().expect("unexpected extra poll");
+                let drive = matching_drive(
+                    mounted
+                        .iter()
+                        .map(|(path, _)| PathBuf::from(path))
+                        .collect(),
+                    &UsbSocket("target".into()),
+                    |drive| {
+                        let (_, socket) =
+                            mounted.iter().find(|(path, _)| drive == Path::new(path))?;
+                        socket.map(|value| UsbSocket(value.into()))
+                    },
+                );
+                (!port_listed("selected", ports.iter().copied()), drive)
+            },
+            &AtomicBool::new(false),
+            Duration::from_secs(2),
+        )
+    }
+
     #[test]
-    fn another_boards_drive_is_refused_while_the_touched_port_stays_present() {
-        for touch_failed in [false, true] {
-            assert_eq!(
-                await_new_drive(
-                    || (drives(&["/other"]), TouchedPort::Present),
-                    &[],
-                    touch_failed,
-                    &AtomicBool::new(false),
-                    Duration::ZERO,
+    fn socket_install_keeps_working_with_a_second_serial_board() {
+        assert_eq!(
+            install_in_socket(&[
+                (&["selected", "second"], &[("/old", Some("another"))]),
+                (
+                    &["second"],
+                    &[("/old", Some("another")), ("/right", Some("target"))]
                 ),
-                Err(if touch_failed {
-                    FlashFailure::PortBusy
-                } else {
-                    FlashFailure::NoDownloadMode
-                })
+            ]),
+            Ok(PathBuf::from("/right"))
+        );
+    }
+
+    #[test]
+    fn socket_install_skips_the_first_drive_if_it_is_in_another_socket() {
+        assert_eq!(
+            install_in_socket(&[
+                (&[], &[("/other", Some("another"))]),
+                (
+                    &[],
+                    &[("/other", Some("another")), ("/right", Some("target"))]
+                ),
+            ]),
+            Ok(PathBuf::from("/right"))
+        );
+    }
+
+    #[test]
+    fn socket_install_waits_when_the_drive_mounts_before_the_port_leaves() {
+        assert_eq!(
+            install_in_socket(&[
+                (&["selected"], &[("/right", Some("target"))]),
+                (&[], &[("/right", Some("target"))]),
+            ]),
+            Ok(PathBuf::from("/right"))
+        );
+    }
+
+    #[test]
+    fn socket_install_ignores_a_drive_whose_socket_cannot_be_read() {
+        assert_eq!(
+            install_in_socket(&[
+                (&[], &[("/unknown", None)]),
+                (&[], &[("/unknown", None), ("/right", Some("target"))]),
+            ]),
+            Ok(PathBuf::from("/right"))
+        );
+    }
+
+    #[test]
+    fn socket_install_stops_before_restart_if_the_port_socket_cannot_be_read() {
+        let cancel = AtomicBool::new(false);
+        assert_eq!(
+            restart_in_socket(|| None, || panic!("restarted without a socket"), &cancel),
+            Err(FlashFailure::UsbSocketUnavailable)
+        );
+        assert_eq!(
+            restart_in_socket(
+                || Some(UsbSocket("target".into())),
+                || panic!("restarted after cancellation"),
+                &AtomicBool::new(true),
+            ),
+            Err(FlashFailure::Cancelled)
+        );
+    }
+
+    #[test]
+    fn socket_install_times_out_when_no_drive_can_be_confirmed() {
+        for departed in [true, false] {
+            let mut scanned = false;
+            assert_eq!(
+                await_boot_drive::<PathBuf>(
+                    || {
+                        scanned = true;
+                        (departed, None)
+                    },
+                    &AtomicBool::new(false),
+                    Duration::from_millis(200),
+                ),
+                Err(FlashFailure::BootDriveUnconfirmed)
+            );
+            assert!(scanned);
+        }
+    }
+
+    #[test]
+    fn socket_install_checks_the_attachment_and_socket_again_before_writing() {
+        let socket = UsbSocket("target".into());
+        let attachment = Attachment::test_attachment("volume");
+        for (location, key, expected) in [
+            (Some("target"), "volume", Ok(())),
+            (
+                Some("other"),
+                "volume",
+                Err(FlashFailure::BootDriveUnconfirmed),
+            ),
+            (None, "volume", Err(FlashFailure::BootDriveUnconfirmed)),
+            (
+                Some("target"),
+                "new volume",
+                Err(FlashFailure::BootDriveUnconfirmed),
+            ),
+        ] {
+            assert_eq!(
+                verify_boot_drive(
+                    &socket,
+                    &attachment,
+                    || location.map(|value| UsbSocket(value.into())),
+                    || Some(Attachment::test_attachment(key)),
+                ),
+                expected
             );
         }
     }
 
     #[test]
-    fn no_drive_after_the_touch_is_no_download_mode_and_a_failed_touch_is_port_busy() {
-        let cancel = AtomicBool::new(false);
-        let started = Instant::now();
-        assert_eq!(
-            await_new_drive(scripted(vec![vec![]]), &[], false, &cancel, TIMEOUT),
-            Err(FlashFailure::NoDownloadMode)
-        );
-        assert!(started.elapsed() >= TIMEOUT);
-        // A board already in BOOTSEL is not the one touched: still no download mode.
-        assert_eq!(
-            await_new_drive(
-                scripted(vec![drives(&["/a"])]),
-                &drives(&["/a"]),
-                false,
-                &cancel,
-                TIMEOUT
-            ),
-            Err(FlashFailure::NoDownloadMode)
-        );
-        assert_eq!(
-            await_new_drive(
-                || (vec![], TouchedPort::Present),
-                &[],
-                true,
-                &cancel,
-                TIMEOUT
-            ),
-            Err(FlashFailure::PortBusy)
-        );
-    }
-
-    #[test]
-    fn a_drive_that_appears_without_an_opened_port_still_succeeds_on_windows_style_touches() {
-        let cancel = AtomicBool::new(false);
-        let mut polls = 0;
-        let late = || {
-            polls += 1;
-            match polls {
-                1..=4 => (vec![], TouchedPort::Present),
-                5..=8 => (vec![], TouchedPort::Gone),
-                _ => (drives(&["/new"]), TouchedPort::Gone),
-            }
-        };
-        assert_eq!(
-            await_new_drive(late, &[], true, &cancel, Duration::from_millis(1400)),
-            Ok(PathBuf::from("/new"))
-        );
-    }
-
-    #[test]
-    fn a_new_drive_with_another_kivori_port_is_ambiguous() {
-        assert_eq!(
-            await_new_drive(
-                || (drives(&["/new"]), TouchedPort::Conflicting),
-                &[],
-                false,
-                &AtomicBool::new(false),
-                TIMEOUT,
-            ),
-            Err(FlashFailure::Unknown)
-        );
-        assert_eq!(
-            await_new_drive(
-                || (drives(&["/new"]), TouchedPort::Unchecked),
-                &[],
-                false,
-                &AtomicBool::new(false),
-                Duration::ZERO,
-            ),
-            Err(FlashFailure::NoDownloadMode)
-        );
-    }
-
-    #[test]
-    fn the_new_drive_is_picked_over_a_foreign_one_and_two_new_drives_are_refused() {
-        let cancel = AtomicBool::new(false);
-        assert_eq!(
-            await_new_drive(
-                scripted(vec![drives(&["/foreign", "/new"])]),
-                &drives(&["/foreign"]),
-                false,
-                &cancel,
-                TIMEOUT
-            ),
-            Ok(PathBuf::from("/new"))
-        );
-        assert_eq!(
-            await_new_drive(
-                scripted(vec![drives(&["/foreign", "/n1", "/n2"])]),
-                &drives(&["/foreign"]),
-                false,
-                &cancel,
-                TIMEOUT
-            ),
-            Err(FlashFailure::Unknown)
-        );
-        // A drive-only recovery (nothing known): one drive is used, two are refused.
-        assert_eq!(
-            await_new_drive(
-                scripted(vec![drives(&["/only"])]),
-                &[],
-                false,
-                &cancel,
-                TIMEOUT
-            ),
-            Ok(PathBuf::from("/only"))
-        );
-        assert_eq!(
-            await_new_drive(
-                scripted(vec![drives(&["/a", "/b"])]),
-                &[],
-                false,
-                &cancel,
-                TIMEOUT
-            ),
-            Err(FlashFailure::Unknown)
-        );
-    }
-
-    #[test]
     fn cancelling_while_waiting_for_the_drive_returns_within_a_poll() {
-        let cancel = std::sync::Arc::new(AtomicBool::new(false));
-        let flag = cancel.clone();
-        let trigger = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            flag.store(true, Ordering::SeqCst);
-        });
+        let cancel = AtomicBool::new(false);
         let started = Instant::now();
         assert_eq!(
-            await_new_drive(
-                scripted(vec![vec![]]),
-                &[],
-                false,
+            await_boot_drive(
+                || {
+                    cancel.store(true, Ordering::SeqCst);
+                    (true, Some(PathBuf::from("/right")))
+                },
                 &cancel,
-                Duration::from_secs(30)
+                Duration::from_secs(30),
             ),
             Err(FlashFailure::Cancelled)
         );
         assert!(started.elapsed() < Duration::from_secs(2));
-        trigger.join().unwrap();
-        // Cancelled before the first poll never lists a drive at all.
-        let listed = std::cell::Cell::new(false);
         assert_eq!(
-            await_new_drive(
-                || {
-                    listed.set(true);
-                    (vec![], TouchedPort::Gone)
-                },
-                &[],
-                false,
+            await_boot_drive::<PathBuf>(
+                || panic!("scanned after cancellation"),
                 &cancel,
-                TIMEOUT
+                Duration::from_secs(30),
             ),
             Err(FlashFailure::Cancelled)
         );
-        assert!(!listed.get());
     }
 
     #[test]

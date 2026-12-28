@@ -2230,9 +2230,11 @@ dependencies = [
 name = "kivori-desktop"
 version = "0.3.1"
 dependencies = [
+ "core-foundation 0.10.1",
  "enigo",
  "getrandom 0.4.3",
  "heapless 0.9.3",
+ "io-kit-sys",
  "kivori-asset-compiler",
  "kivori-assets",
  "kivori-buoy",
