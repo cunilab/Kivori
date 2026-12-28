@@ -12,6 +12,8 @@ pub const DONE: &[Note] = &[(1397, 90), (1760, 90), (2093, 90), (2794, 220)];
 pub const NEED: &[Note] = &[(3136, 160), (2489, 260), (0, 180), (3136, 160), (2489, 260)];
 /// A short laugh for a tickle.
 pub const TICKLE: &[Note] = &[(1568, 70), (0, 35), (1976, 70), (0, 35), (2349, 100)];
+/// One short note at the newly selected volume.
+pub const VOLUME: &[Note] = &[(2794, 90)];
 /// Fourteen semitones up.
 pub const LOW: &[Note] = &[(3520, 170), (2960, 170), (2349, 320)];
 /// Two semitones up.

@@ -1,5 +1,6 @@
 use kivori_buoy::app::{App, Layer, LinkState, Screen, Sign};
 use kivori_buoy::link::Event;
+use kivori_buoy::melody::Buzz;
 use kivori_protocol::buoy::displays::{Display, DisplaySettings, Hold, Preferences, Welcome};
 use kivori_protocol::buoy::{
     Account, ActionKind, Agent, AgentState, Agents, Alert, AlertKind, Limit, Name, Usage,
@@ -21,6 +22,31 @@ fn preferences(app: &mut App, session: u32, settings: DisplaySettings, now: u64)
         })),
         now,
     );
+}
+
+#[test]
+fn changing_volume_sounds_once_and_initial_settings_are_silent() {
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    let mut settings = DisplaySettings {
+        volume: 30,
+        ..DisplaySettings::default()
+    };
+    preferences(&mut app, 1, settings, 1);
+    assert_eq!(app.sample(false, 1), None);
+
+    settings.volume = 60;
+    preferences(&mut app, 1, settings, 10);
+    assert!(matches!(app.sample(false, 10), Some(Buzz::Tone(_))));
+    assert_eq!(app.buzzer_volume(), 60);
+    assert_eq!(app.sample(false, 200), Some(Buzz::Low));
+    assert_eq!(app.sample(false, 202), Some(Buzz::Silent));
+    preferences(&mut app, 1, settings, 205);
+    assert_eq!(app.sample(false, 205), None);
+
+    settings.volume = 0;
+    preferences(&mut app, 1, settings, 210);
+    assert_eq!(app.sample(false, 210), None);
 }
 
 #[test]

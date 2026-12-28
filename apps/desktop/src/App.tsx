@@ -38,6 +38,8 @@ import { DisplayPage } from './features/display/DisplayPage';
 import { migrateLegacyBuddy } from './features/display/legacy-buddy';
 import { HomePage } from './features/home/HomePage';
 import { SettingsPage } from './features/settings/SettingsPage';
+import { DisplaysPage } from './features/usage-display/DisplaysPage';
+import { useUsageDisplaySettings } from './features/usage-display/settings';
 import { Onboarding } from './features/onboarding/Onboarding';
 import { AccessibilityAskDialog } from './features/permissions/AccessibilityAskDialog';
 import { FirmwareOfferDialog } from './features/updates/FirmwareOfferDialog';
@@ -222,6 +224,7 @@ export function App(): ReactElement {
   }, [liveProduct]);
   const product = liveProduct ?? seenProduct ?? catalog?.remembered;
   const features = product?.desktopFeatures ?? [];
+  const displayPreferences = useUsageDisplaySettings(features.includes('usage-displays'));
   const primary = product
     ? [HOME, ...features.map((feature) => FEATURE_PAGES[feature]), DEVICE]
     : ui === 'connected' || ui === 'incompatible'
@@ -392,7 +395,9 @@ export function App(): ReactElement {
               <DevicePage connection={connection} appInfo={appInfo} />
             ) : page === 'ai' ? (
               <AiPage connected={canReadAiAccounts(connection)} />
-            ) : page === 'displays' || page === 'touch' ? (
+            ) : page === 'displays' ? (
+              <DisplaysPage preferences={displayPreferences} connected={!!liveProduct} />
+            ) : page === 'touch' ? (
               <Page title={title} description={strings.deviceMenu.settingsSoon}>
                 {null}
               </Page>

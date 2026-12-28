@@ -1,5 +1,53 @@
 [
   {
+    "path": "apps/desktop/src/features/usage-display/settings.ts",
+    "text": "import { getBuoySettings as readSettings, setBuoySettings as saveSettings } from '@/lib/ipc';",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/settings.ts",
+    "text": "import type { BuoySettingsDto as DisplaySettings } from '@/lib/ipc/types';",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
+    "text": "BUOY_CLOCK_FACES as CLOCK_FACES,",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
+    "text": "BUOY_CLOCK_FORMATS as CLOCK_FORMATS,",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
+    "text": "BUOY_DISPLAYS as DISPLAYS,",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
+    "text": "BUOY_USAGE_FACES as USAGE_FACES,",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
+    "text": "type BuoyDisplay as Display,",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
+    "text": "type BuoySettingsDto as DisplaySettings,",
+    "count": 1,
+    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
+  },
+  {
     "path": "apps/desktop/src-tauri/src/runtime/device_task.rs",
     "text": "&& session.supports_buoy()",
     "count": 1,

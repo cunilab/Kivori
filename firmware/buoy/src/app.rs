@@ -607,6 +607,7 @@ impl App {
             return;
         }
         let current = self.screen.display();
+        let volume_changed = !first && self.displays.settings.volume != settings.volume;
         self.displays.settings = settings;
         self.screen =
             if !settings.shows(current) || (first && !self.displays.timer.view(now).started) {
@@ -635,6 +636,8 @@ impl App {
         }
         if settings.volume == 0 {
             self.player.stop();
+        } else if volume_changed && !self.quiet {
+            self.play(melody::VOLUME, now);
         }
     }
 
