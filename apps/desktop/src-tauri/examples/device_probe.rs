@@ -147,6 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             Message::BuoyWelcome(_) => "BuoyWelcome",
                             Message::BuoyControl(_) => "BuoyControl",
                             Message::BuoyControlResult(_) => "BuoyControlResult",
+                            Message::UsageScreen(_) => "UsageScreen",
                         }
                     ),
                     Err(_) if !packet.is_empty() => invalid += 1,
