@@ -10,6 +10,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: tauri.listen }));
 import {
   flashFirmware,
   restoreFirmware,
+  dismissFirmwareRestoreChoice,
   getFirmwareStatus,
   appReady,
   getAppInfo,
@@ -956,6 +957,15 @@ describe('recovery pair payloads', () => {
       product: null,
       board: null,
       questionId: null,
+    });
+  });
+
+  it('dismisses only the requested recovery question', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
+    tauri.invoke.mockResolvedValue(undefined);
+    await dismissFirmwareRestoreChoice(12);
+    expect(tauri.invoke).toHaveBeenLastCalledWith('dismiss_firmware_restore_choice', {
+      questionId: 12,
     });
   });
 

@@ -873,6 +873,15 @@ pub fn restore_firmware(
     }
 }
 
+/// Ends the specified recovery question if it is still open.
+#[tauri::command]
+pub fn dismiss_firmware_restore_choice(
+    app: State<'_, AppState>,
+    question_id: u32,
+) -> Result<(), String> {
+    app.send_command(DeviceCommand::DismissRestoreChoice(question_id))
+}
+
 /// Recent session activity, oldest first, capped at `limit` (all builds).
 #[tauri::command]
 pub fn get_activity_log(app: State<'_, AppState>, limit: u16) -> Vec<ActivityEventDto> {

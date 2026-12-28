@@ -10,6 +10,7 @@ const bridge = vi.hoisted(() => ({
   get: vi.fn(),
   flash: vi.fn(),
   restore: vi.fn(),
+  dismissChoice: vi.fn(),
   updates: vi.fn(),
   offer: vi.fn(),
   art: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock('../../../lib/ipc', () => ({
   getFirmwareStatus: bridge.get,
   flashFirmware: bridge.flash,
   restoreFirmware: bridge.restore,
+  dismissFirmwareRestoreChoice: bridge.dismissChoice,
   getProductArt: bridge.art,
   getUpdateStatus: bridge.updates,
   onUpdateStatus: () => Promise.resolve(() => {}),
@@ -44,6 +46,7 @@ beforeEach(() => {
   bridge.get.mockReset().mockResolvedValue(ready);
   bridge.flash.mockReset().mockResolvedValue(undefined);
   bridge.restore.mockReset().mockResolvedValue(undefined);
+  bridge.dismissChoice.mockReset().mockResolvedValue(undefined);
   bridge.art.mockReset().mockResolvedValue('data:image/png;base64,cGljdHVyZQ==');
   bridge.offer.mockReset().mockResolvedValue({
     kind: 'none',
@@ -116,6 +119,7 @@ describe('firmware update', () => {
     expect(screen.getByText('Round screen with a touch sensor')).toBeVisible();
     expect(await screen.findByRole('img', { name: 'Picture of Fixture' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'I’m not sure' }));
+    expect(bridge.dismissChoice).toHaveBeenCalledWith(1);
     expect(
       screen.queryByRole('button', { name: 'Choose Fixture on Board A' }),
     ).not.toBeInTheDocument();

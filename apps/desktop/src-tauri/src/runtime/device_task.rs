@@ -55,6 +55,7 @@ use crate::platform::{self, ActionAvailability, VolumeBackend};
 use crate::presentation::{PresentationResolver, ProductSnapshot};
 use crate::runtime::buoy::BuoyRuntime;
 use crate::runtime::lifecycle;
+use crate::runtime::recovery_scan::{RecoveryScans, ScanResult};
 use crate::runtime::state::{AppState, DeviceCommand};
 use kivori_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
 use kivori_model::internals::DeviceInternals;
@@ -63,7 +64,6 @@ use kivori_protocol::ByeReason;
 use kivori_protocol::{ErrorCategory, InputEvent, PlayMascotAction, Presentation};
 
 const TICK: Duration = Duration::from_millis(50);
-const RECOVERY_POLL: Duration = Duration::from_millis(200);
 
 /// The longest a newly opened serial port may remain in `Connecting` without a valid `HelloAck`.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -246,7 +246,7 @@ fn device_loop(
     let mut buddy_sent: Option<(u32, u32, MascotPersonality, bool, u8)> = None;
     let mut flash = FlashWorkflow::new(!firmware::bundled_images().images().is_empty(), 0);
     let mut writer = firmware::FlashWriter::default();
-    let mut recovery_poll_at = Instant::now();
+    let mut recovery_scans = RecoveryScans::default();
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
@@ -289,15 +289,30 @@ fn device_loop(
             drain_firmware_activity(&app, &activity_log, &mut flash);
             publish_firmware_status(&firmware_status, &flash);
         }
-        if flash.awaiting_restore_choice() && Instant::now() >= recovery_poll_at {
-            recovery_poll_at = Instant::now() + RECOVERY_POLL;
-            if flash.expire_restore_choice(RecoveryTarget::scan().ok().as_ref()) {
+        let now = Instant::now();
+        if let Some(id) = flash.restore_question() {
+            if flash.timeout_restore_choice(now) {
                 drain_firmware_activity(&app, &activity_log, &mut flash);
-                publish_firmware_status(&firmware_status, &flash);
+                publish_recovery_question_end(&firmware_status, &flash, id);
             }
         }
+        let mut scanned_command =
+            match recovery_scans.poll(now, flash.restore_question(), RecoveryTarget::scan) {
+                Some(ScanResult::Watch(id, target)) => {
+                    if flash.expire_restore_choice(target.ok().as_ref()) {
+                        drain_firmware_activity(&app, &activity_log, &mut flash);
+                        publish_recovery_question_end(&firmware_status, &flash, id);
+                    }
+                    None
+                }
+                Some(ScanResult::Request(command, target)) => Some((command, Some(target))),
+                None => None,
+            };
         // 1. Apply queued UI commands.
-        while let Ok(command) = commands.try_recv() {
+        while let Some((command, scanned)) = scanned_command
+            .take()
+            .or_else(|| commands.try_recv().ok().map(|command| (command, None)))
+        {
             record_observations(
                 &app,
                 &activity_log,
@@ -455,6 +470,11 @@ fn device_loop(
                         reply,
                     );
                 }
+                DeviceCommand::DismissRestoreChoice(id) => {
+                    if flash.dismiss_restore_choice(id) {
+                        publish_recovery_question_end(&firmware_status, &flash, id);
+                    }
+                }
                 flash_command @ (DeviceCommand::FlashFirmware
                 | DeviceCommand::RestoreFirmware
                 | DeviceCommand::RestoreFirmwareFor { .. }) => {
@@ -463,13 +483,24 @@ fn device_loop(
                         publish_firmware_status(&firmware_status, &flash);
                         continue;
                     }
-                    flash.select_image(None);
                     // A device that cannot be verified (wrong-major firmware, a unit in ROM download
                     // mode) is recovered by identity-free port rules instead of a verified handshake.
-                    let recovery = !matches!(flash_command, DeviceCommand::FlashFirmware)
+                    let recovery = scanned.is_some()
+                        || !matches!(flash_command, DeviceCommand::FlashFirmware)
                         || manager.state() == ConnectionState::Incompatible;
+                    if recovery && scanned.is_none() {
+                        recovery_scans.request(flash_command, Instant::now());
+                        continue;
+                    }
+                    flash.select_image(None);
                     let bundled = if recovery {
-                        let current = RecoveryTarget::scan();
+                        let current = scanned.expect("recovery request was scanned");
+                        if matches!(current, Err(FlashFailure::Timeout)) {
+                            flash.fail_preparation_with(FlashFailure::Timeout);
+                            drain_firmware_activity(&app, &activity_log, &mut flash);
+                            publish_firmware_status(&firmware_status, &flash);
+                            continue;
+                        }
                         let (target, chosen, chosen_board) = match &flash_command {
                             DeviceCommand::RestoreFirmwareFor {
                                 product,
@@ -482,7 +513,7 @@ fn device_loop(
                                     board,
                                     current.as_ref().ok(),
                                 ) else {
-                                    if !flash.awaiting_restore_choice()
+                                    if flash.restore_question().is_none()
                                         && flash.status().failure
                                             != Some(FlashFailure::RecoveryChanged)
                                     {
@@ -526,7 +557,6 @@ fn device_loop(
                             RecoveryDecision::Proceed { product, board } => (product, board),
                             RecoveryDecision::Choose(options) => {
                                 flash.ask_restore_choice(options, target);
-                                recovery_poll_at = Instant::now() + RECOVERY_POLL;
                                 drain_firmware_activity(&app, &activity_log, &mut flash);
                                 publish_firmware_status(&firmware_status, &flash);
                                 continue;
@@ -1744,6 +1774,7 @@ pub fn plan_device_request(
         DeviceCommand::FlashFirmware
         | DeviceCommand::RestoreFirmware
         | DeviceCommand::RestoreFirmwareFor { .. }
+        | DeviceCommand::DismissRestoreChoice(_)
         | DeviceCommand::Refresh
         | DeviceCommand::Rediscover
         | DeviceCommand::RequestInternals
@@ -2000,6 +2031,22 @@ fn offer_device(manager: &ConnectionManager, session: &Session) -> OfferDevice {
 
 fn publish_firmware_status(status: &Mutex<FirmwareStatus>, workflow: &FlashWorkflow) {
     *status.lock().expect("firmware status lock") = workflow.status().clone();
+}
+
+fn publish_recovery_question_end(
+    status: &Mutex<FirmwareStatus>,
+    workflow: &FlashWorkflow,
+    id: u32,
+) {
+    let mut status = status.lock().expect("firmware status lock");
+    // A queued answer or retry has already reserved Preparing and cleared the shared choices.
+    if status
+        .restore_choices
+        .first()
+        .is_some_and(|choice| choice.question_id == id)
+    {
+        *status = workflow.status().clone();
+    }
 }
 
 /// Records the manager's lifecycle transition as typed activity and emits it to the webview.

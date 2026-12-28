@@ -3,6 +3,7 @@
 
 pub mod device_task;
 pub mod lifecycle;
+mod recovery_scan;
 pub mod splash;
 pub mod state;
 

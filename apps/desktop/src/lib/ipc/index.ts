@@ -417,6 +417,11 @@ export async function restoreFirmware(
   return unavailable();
 }
 
+export async function dismissFirmwareRestoreChoice(questionId: number): Promise<void> {
+  if (isTauri()) return invoke<void>('dismiss_firmware_restore_choice', { questionId });
+  return unavailable();
+}
+
 export async function listStates(): Promise<CompanionState[]> {
   if (isTauri()) return invoke<CompanionState[]>('list_states');
   if (import.meta.env.DEV) return (await devMock()).mockListStates();

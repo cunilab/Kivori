@@ -22,7 +22,13 @@ import {
   CardTitle,
 } from '@kivori/ui/components/card';
 import { useFirmwareOffer, useUpdateStatus } from '@/hooks/use-kivori';
-import { flashFirmware, getFirmwareStatus, getProductArt, restoreFirmware } from '@/lib/ipc';
+import {
+  dismissFirmwareRestoreChoice,
+  flashFirmware,
+  getFirmwareStatus,
+  getProductArt,
+  restoreFirmware,
+} from '@/lib/ipc';
 import type { FirmwareStatusDto } from '@/lib/ipc/types';
 import { failureMessage, needsRestore } from './firmware-copy';
 import { RecoveryDialog } from './RecoveryDialog';
@@ -71,7 +77,7 @@ export function FirmwareUpdate({
   const [requesting, setRequesting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [recovering, setRecovering] = useState(false);
-  const [dismissedChoices, setDismissedChoices] = useState(false);
+  const [dismissedQuestion, setDismissedQuestion] = useState<number | null>(null);
   const [recoveryChoice, setRecoveryChoice] = useState<
     FirmwareStatusDto['restoreChoices'][number] | null
   >(null);
@@ -135,6 +141,8 @@ export function FirmwareUpdate({
     !busy &&
     !pollError;
   const canRestore = status?.available && !busy && !pollError;
+  const questionId =
+    status?.failure === 'chooseProduct' ? status.restoreChoices[0]?.questionId : undefined;
   const choiceValid =
     recoveryChoice === null ||
     (status?.phase === 'failed' &&
@@ -159,6 +167,17 @@ export function FirmwareUpdate({
     }
   }, [choiceValid]);
   const error = requestError ?? pollError;
+
+  const dismissChoice = (id: number): void => {
+    setDismissedQuestion(id);
+    setRequestError(null);
+    void dismissFirmwareRestoreChoice(id).catch((failure: unknown) => {
+      if (mounted.current) {
+        setDismissedQuestion((dismissed) => (dismissed === id ? null : dismissed));
+        setRequestError(failure instanceof Error ? failure.message : String(failure));
+      }
+    });
+  };
 
   const start = async (): Promise<void> => {
     if (!canFlash || pending.current) return;
@@ -352,7 +371,10 @@ export function FirmwareUpdate({
             {t.caution}
           </p>
         )}
-        {phase === 'failed' && status?.failure === 'chooseProduct' && !dismissedChoices ? (
+        {phase === 'failed' &&
+        status?.failure === 'chooseProduct' &&
+        questionId !== undefined &&
+        dismissedQuestion !== questionId ? (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">{strings.recovery.identify}</p>
             <ul className="grid gap-2" aria-label={t.failures.chooseProduct}>
@@ -393,7 +415,7 @@ export function FirmwareUpdate({
             <Button
               variant="ghost"
               onClick={() => {
-                setDismissedChoices(true);
+                dismissChoice(questionId);
                 setRecoveryChoice(null);
                 setRecovering(false);
                 restoreButton.current?.focus();
@@ -410,7 +432,6 @@ export function FirmwareUpdate({
               variant="outline"
               disabled={!canRestore}
               onClick={() => {
-                setDismissedChoices(false);
                 setRecoveryChoice(null);
                 setRecovering(true);
               }}

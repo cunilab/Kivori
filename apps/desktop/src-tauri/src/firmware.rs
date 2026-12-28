@@ -4,7 +4,7 @@
 //! and filesystem paths remain inside the native process.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -29,6 +29,7 @@ pub const RECONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long the bootloader drive may take to appear after the 1200-baud touch.
 const BOOTLOADER_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(200);
+const RESTORE_CHOICE_TIMEOUT: Duration = Duration::from_secs(180);
 
 include!(concat!(env!("OUT_DIR"), "/firmware_sources.rs"));
 
@@ -296,7 +297,7 @@ pub enum ResumeTarget {
 pub struct FlashWorkflow {
     status: FirmwareStatus,
     target: Option<FlashTarget>,
-    restore_target: Option<RecoveryTarget>,
+    restore_target: Option<(RecoveryTarget, Instant)>,
     question_id: u32,
     recovered_hash: Option<String>,
     activity: Vec<SessionActivity>,
@@ -558,7 +559,7 @@ impl FlashWorkflow {
         target: RecoveryTarget,
     ) {
         self.fail_preparation_with(FlashFailure::ChooseProduct);
-        self.restore_target = Some(target);
+        self.restore_target = Some((target, Instant::now() + RESTORE_CHOICE_TIMEOUT));
         self.question_id = self.question_id.wrapping_add(1).max(1);
         self.status.restore_choices = options
             .into_iter()
@@ -578,15 +579,39 @@ impl FlashWorkflow {
             .collect();
     }
 
-    pub(crate) fn awaiting_restore_choice(&self) -> bool {
-        self.restore_target.is_some()
+    pub(crate) fn restore_question(&self) -> Option<u32> {
+        self.restore_target.as_ref().map(|_| self.question_id)
+    }
+
+    pub(crate) fn dismiss_restore_choice(&mut self, question_id: u32) -> bool {
+        if self.restore_question() != Some(question_id) {
+            return false;
+        }
+        self.restore_target = None;
+        self.status.restore_choices.clear();
+        self.status.phase = FirmwarePhase::Idle;
+        self.status.failure = None;
+        self.status.message = "Firmware ready to flash.".into();
+        true
+    }
+
+    pub(crate) fn timeout_restore_choice(&mut self, now: Instant) -> bool {
+        if self
+            .restore_target
+            .as_ref()
+            .is_some_and(|(_, deadline)| now >= *deadline)
+        {
+            self.fail_preparation_with(FlashFailure::RecoveryChanged);
+            return true;
+        }
+        false
     }
 
     pub(crate) fn expire_restore_choice(&mut self, current: Option<&RecoveryTarget>) -> bool {
         if self
             .restore_target
             .as_ref()
-            .is_some_and(|target| current.is_none_or(|current| !target.matches(current)))
+            .is_some_and(|(target, _)| current.is_none_or(|current| !target.matches(current)))
         {
             self.fail_preparation_with(FlashFailure::RecoveryChanged);
             return true;
@@ -601,12 +626,13 @@ impl FlashWorkflow {
         board: &str,
         current: Option<&RecoveryTarget>,
     ) -> Option<RecoveryTarget> {
+        self.timeout_restore_choice(Instant::now());
         self.expire_restore_choice(current);
         if self.status.restore_choices.iter().any(|choice| {
             choice.question_id == question_id && choice.id == product && choice.board == board
         }) {
             self.status.restore_choices.clear();
-            self.restore_target.take()
+            self.restore_target.take().map(|(target, _)| target)
         } else {
             None
         }
@@ -738,37 +764,37 @@ pub(crate) fn flash_image(
         return Err(FlashFailure::WriteInterrupted);
     }
     let uf2 = uf2::elf_to_uf2(image.bytes()).ok_or(FlashFailure::ImageUnavailable)?;
-    let (drive, expected_mount) = match &recovery {
-        Some(RecoveryTarget::Drive { path, .. }) => (path.clone(), None),
-        _ if port.is_empty() => return Err(FlashFailure::NoDownloadMode),
-        _ => {
-            let (drive, known) = enter_bootloader(port, cancel, recovery.as_ref())?;
-            let attachment = Attachment::drive(&drive).ok_or(FlashFailure::NoDownloadMode)?;
-            (drive, Some((attachment, known, port.to_owned())))
-        }
-    };
-    writer.write_image(
-        &drive.join("kivori-firmware.uf2"),
-        uf2,
-        cancel,
-        started,
-        FLASH_TIMEOUT,
-        move || {
-            if let Some((expected, known, port)) = expected_mount {
-                let current = single_new_drive(uf2::bootloader_drives(), &known)?;
-                match touched_port(&port) {
-                    TouchedPort::Conflicting => return Err(FlashFailure::Unknown),
-                    TouchedPort::Gone if current.as_ref() == Some(&drive) => {}
-                    _ => return Err(FlashFailure::NoDownloadMode),
-                }
-                return Attachment::drive(&drive)
-                    .filter(|current| expected.matches(current))
-                    .map(|_| ())
-                    .ok_or(FlashFailure::NoDownloadMode);
+    let port = port.to_owned();
+    let flag = Arc::clone(cancel);
+    writer.write_image(uf2, cancel, started, FLASH_TIMEOUT, move || {
+        let drive = match &recovery {
+            Some(target @ RecoveryTarget::Drive { path, .. }) => {
+                target.verify()?;
+                path.clone()
             }
-            recovery.ok_or(FlashFailure::NoDownloadMode)?.verify()
-        },
-    )
+            _ if port.is_empty() => return Err(FlashFailure::NoDownloadMode),
+            _ => serial_flash_drive(&port, &flag, recovery.as_ref())?,
+        };
+        Ok(drive.join("kivori-firmware.uf2"))
+    })
+}
+
+fn serial_flash_drive(
+    port: &str,
+    cancel: &AtomicBool,
+    recovery: Option<&RecoveryTarget>,
+) -> Result<PathBuf, FlashFailure> {
+    let (drive, known) = enter_bootloader(port, cancel, recovery)?;
+    let expected = Attachment::drive(&drive).ok_or(FlashFailure::NoDownloadMode)?;
+    let current = single_new_drive(uf2::bootloader_drives(), &known)?;
+    match touched_port(port) {
+        TouchedPort::Conflicting => Err(FlashFailure::Unknown),
+        TouchedPort::Gone if current.as_ref() == Some(&drive) => Attachment::drive(&drive)
+            .filter(|current| expected.matches(current))
+            .map(|_| drive)
+            .ok_or(FlashFailure::NoDownloadMode),
+        _ => Err(FlashFailure::NoDownloadMode),
+    }
 }
 
 /// The one drive in `drives` that is not in `known`. `None` while there is none yet; `Unknown` when
@@ -824,11 +850,11 @@ fn enter_bootloader(
     if let Some(expected) = recovery {
         expected.verify()?;
     }
-    if cancel.load(Ordering::SeqCst) {
-        return Err(FlashFailure::Cancelled);
-    }
     if touched_port(port) != TouchedPort::Present {
         return Err(FlashFailure::NoDownloadMode);
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return Err(FlashFailure::Cancelled);
     }
     // On Windows the board may reboot during open, before the OS can return a handle.
     let touch_failed = match serialport::new(port, 1200).open() {
@@ -955,17 +981,15 @@ impl FlashWriter {
 
     fn write_image(
         &mut self,
-        path: &Path,
         uf2: Vec<u8>,
         cancel: &Arc<AtomicBool>,
         started: Instant,
         timeout: Duration,
-        verify: impl FnOnce() -> Result<(), FlashFailure> + Send + 'static,
+        checked_path: impl FnOnce() -> Result<PathBuf, FlashFailure> + Send + 'static,
     ) -> Result<(), FlashFailure> {
-        let target = path.to_path_buf();
         let flag = Arc::clone(cancel);
         self.run(cancel, started, timeout, move || {
-            verify()?;
+            let target = checked_path()?;
             check_write_budget(&flag, started, timeout)?;
             let written = (|| {
                 let mut file = std::fs::File::create(&target)?;
@@ -1044,14 +1068,14 @@ mod tests {
         let mut writer = FlashWriter::default();
         let drive = drive();
         let file = drive.path().join("kivori-firmware.uf2");
+        let target = file.clone();
         assert_eq!(
             writer.write_image(
-                &file,
                 vec![7; 512],
                 &cancel,
                 Instant::now(),
                 FLASH_TIMEOUT,
-                || Ok(())
+                move || Ok(target)
             ),
             Ok(())
         );
@@ -1060,14 +1084,9 @@ mod tests {
         let blocked = drive.path().join("not-a-file");
         std::fs::create_dir(&blocked).unwrap();
         assert_eq!(
-            writer.write_image(
-                &blocked,
-                vec![1],
-                &cancel,
-                Instant::now(),
-                FLASH_TIMEOUT,
-                || Ok(())
-            ),
+            writer.write_image(vec![1], &cancel, Instant::now(), FLASH_TIMEOUT, move || Ok(
+                blocked
+            )),
             Err(FlashFailure::WriteFailed)
         );
         let gone = tempfile::tempdir()
@@ -1076,14 +1095,9 @@ mod tests {
             .join("RPI-RP2")
             .join("x.uf2");
         assert_eq!(
-            writer.write_image(
-                &gone,
-                vec![1],
-                &cancel,
-                Instant::now(),
-                FLASH_TIMEOUT,
-                || Ok(())
-            ),
+            writer.write_image(vec![1], &cancel, Instant::now(), FLASH_TIMEOUT, move || Ok(
+                gone
+            )),
             Ok(())
         );
     }
@@ -1092,14 +1106,14 @@ mod tests {
     fn a_cancel_before_the_copy_never_creates_a_file() {
         let drive = drive();
         let file = drive.path().join("kivori-firmware.uf2");
+        let target = file.clone();
         assert_eq!(
             FlashWriter::default().write_image(
-                &file,
                 vec![7; 512],
                 &Arc::new(AtomicBool::new(true)),
                 Instant::now(),
                 FLASH_TIMEOUT,
-                || Ok(())
+                move || Ok(target)
             ),
             Err(FlashFailure::Cancelled)
         );
@@ -1364,14 +1378,14 @@ mod tests {
         // The directory the image should land in is read-only in effect: the target is a directory.
         let blocked = mounted.path().join("kivori-firmware.uf2");
         std::fs::create_dir(&blocked).unwrap();
+        let target = blocked.clone();
         assert_eq!(
             writer.write_image(
-                &blocked,
                 vec![1; 512],
                 &cancel,
                 Instant::now(),
                 FLASH_TIMEOUT,
-                || Ok(())
+                move || Ok(target)
             ),
             Err(FlashFailure::WriteFailed)
         );
@@ -1379,12 +1393,11 @@ mod tests {
         std::fs::remove_file(mounted.path().join("INFO_UF2.TXT")).unwrap();
         assert_eq!(
             writer.write_image(
-                &blocked,
                 vec![1; 512],
                 &cancel,
                 Instant::now(),
                 FLASH_TIMEOUT,
-                || Ok(())
+                move || Ok(blocked)
             ),
             Ok(())
         );
@@ -1511,11 +1524,35 @@ mod tests {
     }
 
     #[test]
+    fn a_dismissed_or_timed_out_question_cannot_authorize_recovery() {
+        let target = mounted("E:\\", "mount-1");
+        let mut flash = FlashWorkflow::new(true, 512);
+        flash.ask_restore_choice(options(), target.clone());
+        let first = flash.restore_question().unwrap();
+        assert!(flash.dismiss_restore_choice(first));
+        assert_eq!(flash.status().phase, FirmwarePhase::Idle);
+        assert!(flash.status().restore_choices.is_empty());
+        assert!(flash
+            .confirm_restore_choice(first, "first", "board-a", Some(&target))
+            .is_none());
+
+        flash.ask_restore_choice(options(), target.clone());
+        let next = flash.restore_question().unwrap();
+        assert!(!flash.dismiss_restore_choice(first));
+        assert!(!flash.timeout_restore_choice(Instant::now()));
+        assert!(flash.timeout_restore_choice(Instant::now() + RESTORE_CHOICE_TIMEOUT));
+        assert_eq!(flash.status().failure, Some(FlashFailure::RecoveryChanged));
+        assert!(flash.status().restore_choices.is_empty());
+        assert!(flash
+            .confirm_restore_choice(next, "first", "board-a", Some(&target))
+            .is_none());
+    }
+
+    #[test]
     fn a_target_that_fails_the_final_check_is_never_opened() {
         let drive = drive();
         let path = drive.path().join("kivori-firmware.uf2");
         let result = FlashWriter::default().write_image(
-            &path,
             vec![1; 512],
             &Arc::new(AtomicBool::new(false)),
             Instant::now(),

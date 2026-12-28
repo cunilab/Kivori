@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::FlashFailure;
 use crate::device::discovery::{default_allowlist, filter_candidates, PortCandidate};
-use crate::{device::serial::enumerate, uf2::bootloader_drives};
+use crate::{device::serial::enumerate_checked, uf2::bootloader_drives};
 
 /// A recovery question is only safe while the same attachment is the only candidate.
 #[derive(Debug, Clone)]
@@ -43,7 +43,9 @@ impl RecoveryTarget {
     }
 
     pub(crate) fn scan() -> Result<Self, FlashFailure> {
-        Self::detect(&enumerate(), &bootloader_drives())
+        let drives = bootloader_drives();
+        let ports = enumerate_checked().map_err(|_| FlashFailure::Unknown)?;
+        Self::detect(&ports, &drives)
     }
 
     pub(super) fn matches(&self, current: &Self) -> bool {

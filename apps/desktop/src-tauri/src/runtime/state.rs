@@ -49,6 +49,7 @@ pub enum DeviceCommand {
         board: String,
         question_id: u32,
     },
+    DismissRestoreChoice(u32),
     /// Re-publish the current status (used by an explicit UI resync).
     Refresh,
     /// Forget any reconnect backoff and look for the device on the next tick (after USB access was
