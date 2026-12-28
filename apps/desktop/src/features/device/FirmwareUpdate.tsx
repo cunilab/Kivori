@@ -347,9 +347,7 @@ export function FirmwareUpdate({
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>{t.confirmTitle}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t.caution} {t.otherDevices}
-                </AlertDialogDescription>
+                <AlertDialogDescription>{t.caution}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>{t.cancel}</AlertDialogCancel>

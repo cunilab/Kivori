@@ -189,9 +189,6 @@ export function FirmwareOfferDialog(): ReactElement | null {
               <span className="block">{t.required[subject.reason]}</span>
             ) : null}
             <span className="block">{t.duration}</span>
-            {stage === 'ask' && (
-              <span className="block">{strings.firmwareUpdate.otherDevices}</span>
-            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
