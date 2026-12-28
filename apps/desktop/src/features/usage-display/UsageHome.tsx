@@ -5,7 +5,9 @@ import { Page } from '@/components/kivori/page';
 import { blitRgba } from '@/lib/canvas/blit';
 import { hasCapability } from '@/lib/device-support';
 import { format, strings } from '@/lib/i18n/strings';
+import { simulateUsageTap } from '@/lib/ipc';
 import { PREVIEW_DIM, type ConnectionStatusDto } from '@/lib/ipc/types';
+import { usageSimulationEnabled } from '@/lib/usage-simulation';
 import { useUsageScreen } from './use-usage-screen';
 
 const t = strings.usageHome;
@@ -78,6 +80,11 @@ export function UsageHome({
         </div>
         {screenName && (
           <figcaption className="text-sm text-muted-foreground">{screenName}</figcaption>
+        )}
+        {usageSimulationEnabled() && (
+          <Button size="sm" variant="outline" onClick={() => void simulateUsageTap()}>
+            {strings.developer.simulatedTap}
+          </Button>
         )}
       </figure>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

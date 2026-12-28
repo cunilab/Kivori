@@ -5,8 +5,9 @@ import { useAiSnapshot } from '@/hooks/use-kivori';
 import { brandIconUrl } from '@/lib/brand';
 import { canReadAiAccounts, hasCapability } from '@/lib/device-support';
 import { format, strings } from '@/lib/i18n/strings';
-import { searchAiAccounts } from '@/lib/ipc';
+import { searchAiAccounts, simulateUsageTap } from '@/lib/ipc';
 import type { AiAccountDto, ConnectionStatusDto } from '@/lib/ipc/types';
+import { usageSimulationEnabled } from '@/lib/usage-simulation';
 import { AlertsQuestion } from '../ai/AlertsQuestion';
 import { FirmwareUpdate } from '../device/FirmwareUpdate';
 import { FirstDisplayChoice } from './DisplaysPage';
@@ -128,6 +129,9 @@ export function UsageSetup({
       <header className="flex items-center gap-3 border-b px-4 py-3 sm:px-6">
         <img src={brandIconUrl} alt="" className="-m-1 size-10 select-none" />
         <span className="font-semibold">{strings.appTitle}</span>
+        {usageSimulationEnabled() && (
+          <span className="text-xs text-muted-foreground">{strings.developer.simulated}</span>
+        )}
         <Button variant="ghost" size="sm" className="ml-auto" onClick={finish}>
           {t.skip}
         </Button>
@@ -146,7 +150,21 @@ export function UsageSetup({
           {step === 'accounts' &&
             (canReadAiAccounts(connection) ? <AccountsStep /> : <p>{t.reconnect}</p>)}
           {step === 'displays' && <FirstDisplayChoice preferences={preferences} />}
-          {step === 'tap' && <p role="status">{tapStatus}</p>}
+          {step === 'tap' && (
+            <div className="grid justify-items-start gap-3">
+              <p role="status">{tapStatus}</p>
+              {usageSimulationEnabled() && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!frame}
+                  onClick={() => void simulateUsageTap()}
+                >
+                  {strings.developer.simulatedTap}
+                </Button>
+              )}
+            </div>
+          )}
           {finishError && <p role="alert">{t.failed}</p>}
           <div className="flex flex-wrap items-center gap-2">
             {index > 0 && (

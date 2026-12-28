@@ -65,6 +65,7 @@ import { canReadAiAccounts } from './lib/device-support';
 import { Page } from './components/kivori/page';
 import { openPageTab } from './components/kivori/page-tabs';
 import { useDevMode } from './lib/dev-mode';
+import { usageSimulationEnabled } from './lib/usage-simulation';
 import { format, strings } from './lib/i18n/strings';
 import { useTheme } from './lib/theme';
 import { cn } from '@kivori/ui/lib/utils';
@@ -160,7 +161,7 @@ function ConnectionPill({ ui }: { ui: UiConnection }): ReactElement | null {
   return (
     <Badge variant="outline" className="h-7 gap-2 rounded-full px-3" data-state={ui}>
       <span aria-hidden="true" className={cn('size-2 rounded-full', DOT[ui])} />
-      {strings.connection.status[ui]}
+      {usageSimulationEnabled() ? strings.developer.simulated : strings.connection.status[ui]}
     </Badge>
   );
 }
@@ -230,7 +231,11 @@ export function App(): ReactElement {
   const features = product?.desktopFeatures ?? [];
   const usageDevice = features.includes('usage-displays');
   const displayPreferences = useUsageDisplaySettings(usageDevice);
-  const usageSetup = useUsageSetup(usageDevice ? (product?.model ?? null) : null, !!liveProduct);
+  const model = usageDevice ? product?.model : undefined;
+  const usageSetup = useUsageSetup(
+    model && usageSimulationEnabled() ? `example-${model}` : (model ?? null),
+    !!liveProduct,
+  );
   const primary = product
     ? [HOME, ...features.map((feature) => FEATURE_PAGES[feature]), DEVICE]
     : ui === 'connected' || ui === 'incompatible'

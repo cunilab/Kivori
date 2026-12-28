@@ -425,6 +425,10 @@ export const strings = {
     toggleHint:
       'Off by default. Enable technical details, activity, internals and reaction tools on this computer.',
     tools: 'Developer tools',
+    usageSimulation: 'Simulate a round display device',
+    usageSimulationHint: 'Try setup and display controls with example data.',
+    simulated: 'Simulated device',
+    simulatedTap: 'Simulate a tap',
     offTitle: 'What developer mode shows',
     offBody:
       'Turn it on to reveal an activity log, device internals, protocol details and reaction tools. It changes nothing about how your Kivori works.',

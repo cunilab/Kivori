@@ -1,5 +1,83 @@
 [
   {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "import productArt from '../../../../../products/buoy/recognition.png';",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "BUOY_CLOCK_FACES as CLOCK_FACES,",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "BUOY_DISPLAYS as DISPLAYS,",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "BUOY_USAGE_FACES as USAGE_FACES,",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "type BuoyDisplay as Display,",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "type BuoySettingsDto as Settings,",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "const product = 'buoy';",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "displayName: 'Kivori Buoy',",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "model: 'KV-B1',",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "capabilities: ['productIdentityV1', 'buoyLinkV1', 'buoyDisplaysV1', 'usageScreenV1'],",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
+    "text": "board: 'RP2040-Zero',",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock.ts",
+    "text": "import rotaryArt from '../../../../../products/pip/recognition.png';",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock.ts",
+    "text": "return key === 'pip' ? rotaryArt : simulatedArt(key);",
+    "count": 1,
+    "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
+  },
+  {
     "path": "apps/desktop/src-tauri/Cargo.toml",
     "text": "usage-screen-renderer = { package = \"kivori-buoy\", path = \"../../../firmware/buoy\", default-features = false }",
     "count": 1,

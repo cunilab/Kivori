@@ -14,6 +14,7 @@ import type {
   AiUsageDto,
 } from './types';
 import { AI_NAME_MAX } from './types';
+import { usageSimulationEnabled } from '../usage-simulation';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -160,6 +161,7 @@ let nextId = 1;
 const listeners = new Set<(snapshot: AiSnapshotDto) => void>();
 
 function requested(): string | null {
+  if (usageSimulationEnabled()) return 'found';
   return typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ai');
 }
 

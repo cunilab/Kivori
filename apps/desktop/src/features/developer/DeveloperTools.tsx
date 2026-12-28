@@ -5,6 +5,7 @@ import { Label } from '@kivori/ui/components/label';
 import { Switch } from '@kivori/ui/components/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kivori/ui/components/tabs';
 import { setDevMode, useDevMode } from '@/lib/dev-mode';
+import { setUsageSimulation, usageSimulationEnabled } from '@/lib/usage-simulation';
 import type { AppInfoDto, ConnectionStatusDto } from '@/lib/ipc/types';
 import { strings } from '@/lib/i18n/strings';
 import { ActivityPage } from '../activity/ActivityPage';
@@ -23,6 +24,7 @@ export function DeveloperTools({
   appInfo: AppInfoDto | null;
 }): ReactElement {
   const devMode = useDevMode();
+  const simulating = usageSimulationEnabled();
   // Keep the static build gate here: a runtime prop alone would retain Studio in production bundles.
   const showStudio = import.meta.env.DEV && appInfo?.deviceStudioEnabled === true;
   const [tool, setTool] = useState<Tool>('activity');
@@ -55,6 +57,24 @@ export function DeveloperTools({
           />
         </CardContent>
       </Card>
+      {import.meta.env.DEV && (devMode || simulating) && (
+        <Card>
+          <CardContent className="flex items-center justify-between gap-4">
+            <div className="space-y-1">
+              <Label htmlFor="usage-simulation">{t.usageSimulation}</Label>
+              <p id="usage-simulation-hint" className="text-sm text-muted-foreground">
+                {t.usageSimulationHint}
+              </p>
+            </div>
+            <Switch
+              id="usage-simulation"
+              aria-describedby="usage-simulation-hint"
+              checked={simulating}
+              onCheckedChange={setUsageSimulation}
+            />
+          </CardContent>
+        </Card>
+      )}
       {devMode ? (
         <Tabs value={current} onValueChange={(value) => setTool(value as Tool)}>
           <TabsList aria-label={t.tools} className="h-auto flex-wrap">

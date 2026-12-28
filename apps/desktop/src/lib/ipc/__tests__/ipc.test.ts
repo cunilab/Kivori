@@ -93,6 +93,20 @@ it('applies and validates the same Buoy settings through native and mock IPC', a
   tauri.invoke.mockResolvedValue({ ...settings, volume: -1 });
   await expect(getBuoySettings()).rejects.toThrow();
 });
+
+it('keeps the usage-device preview in the mock even inside a development webview', async () => {
+  history.replaceState({}, '', '/?preview=usage-display');
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  tauri.invoke.mockClear();
+  try {
+    const connection = await getConnectionStatus();
+    expect(connection.device?.presentation?.desktopFeatures).toContain('usage-displays');
+    expect(await getBuoySettings()).toEqual(mockGetBuoySettings());
+    expect(tauri.invoke).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState({}, '', '/');
+  }
+});
 import {
   ACTION_SPEC_KINDS,
   AI_HOOK_STATES,

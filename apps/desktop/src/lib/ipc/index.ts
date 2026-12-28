@@ -7,6 +7,7 @@
 //   • Production, not Tauri → throw. Production NEVER silently falls back to mock behaviour.
 
 import { PREVIEW_DIM } from './types';
+import { usageSimulationEnabled } from '../usage-simulation';
 import type {
   AiAccountChange,
   AiHookPreviewDto,
@@ -78,7 +79,9 @@ export interface PreviewStream {
 
 /// True when running inside the Tauri webview (the core injects this global in v2).
 export function isTauri(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  return (
+    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && !usageSimulationEnabled()
+  );
 }
 
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -613,6 +616,7 @@ export function getProductArt(product: string): Promise<string | null> {
         ? url
         : null;
     }
+    if (import.meta.env.DEV) return (await devMock()).mockProductArt(product);
     return null;
   })().catch(() => {
     // A later lookup can recover from a transient IPC failure.
@@ -818,8 +822,18 @@ export async function getUsageScreen(
       pixels: includePixels ? new Uint8ClampedArray(buffer, 6) : null,
     };
   }
-  if (import.meta.env.DEV) return null;
+  if (import.meta.env.DEV) {
+    return usageSimulationEnabled()
+      ? (await devMock()).mockGetUsageScreen(generation, includePixels)
+      : null;
+  }
   return unavailable();
+}
+
+export async function simulateUsageTap(): Promise<void> {
+  if (import.meta.env.DEV && usageSimulationEnabled()) {
+    (await devMock()).mockTapUsageDisplay();
+  }
 }
 
 /** Every bindable action: how each is verified and whether it is available here. */

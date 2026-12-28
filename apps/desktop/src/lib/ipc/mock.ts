@@ -50,6 +50,15 @@ import {
   PROFILE_LIMITS,
 } from './types';
 import { parseBuoySettings } from './validate';
+import { usageSimulationEnabled } from '../usage-simulation';
+import {
+  mockTapUsageDisplay as tapDisplay,
+  mockUsageScreen,
+  simulatedArt,
+  simulatedConnection,
+  simulationPresentation,
+} from './mock-usage-screen';
+import rotaryArt from '../../../../../products/pip/recognition.png';
 
 /// A unique marker string; `scripts/check-mock-excluded.mjs` fails if it appears in a prod bundle.
 export const MOCK_BUILD_SENTINEL = 'kivori-ipc-browser-mock-must-not-ship';
@@ -78,6 +87,17 @@ export function mockSetBuoySettings(settings: BuoySettingsDto): BuoySettingsDto 
   return mockGetBuoySettings();
 }
 
+export function mockTapUsageDisplay(): void {
+  tapDisplay(buoySettings);
+}
+
+export function mockGetUsageScreen(
+  generation: number,
+  includePixels: boolean,
+): ReturnType<typeof mockUsageScreen> {
+  return mockUsageScreen(buoySettings, generation, includePixels);
+}
+
 export function mockAppInfo(): AppInfoDto {
   return {
     appVersion: '0.0.0-dev',
@@ -92,6 +112,7 @@ export function mockAppInfo(): AppInfoDto {
 // `?mock=connecting`, `?mock=update` (connected, older firmware) and `?mock=flashfail` (connected,
 // last flash failed). Without the parameter the mock is the plain disconnected default.
 function scenario(): string {
+  if (usageSimulationEnabled()) return 'simulated';
   return typeof location === 'undefined'
     ? ''
     : (new URLSearchParams(location.search).get('mock') ?? '');
@@ -374,9 +395,18 @@ const legacyPresentation: ProductPresentationDto = {
 
 export function mockDeviceCatalog(): DeviceCatalogDto {
   return {
-    remembered: scenario() === 'none' ? null : legacyPresentation,
+    remembered:
+      scenario() === 'none'
+        ? null
+        : usageSimulationEnabled()
+          ? simulationPresentation
+          : legacyPresentation,
     announced: [legacyPresentation],
   };
+}
+
+export function mockProductArt(key: string): string | null {
+  return key === 'pip' ? rotaryArt : simulatedArt(key);
 }
 
 export function mockFirmwareStatus(): FirmwareStatusDto {
@@ -392,6 +422,8 @@ export function mockFirmwareStatus(): FirmwareStatusDto {
     restoreChoices: [],
   };
   switch (scenario()) {
+    case 'simulated':
+      return { ...base, bundledVersion: '0.1.1', advice: 'upToDate' };
     case 'incompatible':
       return base;
     case 'update':
@@ -432,6 +464,8 @@ export function mockConnectionStatus(): ConnectionStatusDto {
     host: 'active',
   };
   switch (scenario()) {
+    case 'simulated':
+      return simulatedConnection(base);
     case 'connected':
     case 'update':
     case 'flashfail':
