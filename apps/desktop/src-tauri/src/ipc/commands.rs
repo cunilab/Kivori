@@ -853,18 +853,23 @@ pub fn dismiss_firmware_offer(
 }
 
 /// Queues recovery on the one allowlisted port present, including a device that cannot handshake.
-/// Optional product/board ids are catalog choices confirmed by the user. The device thread
+/// A product/board answer includes the live question it was confirmed for. The device thread
 /// re-enumerates and validates the complete target before image lookup or port reservation.
 #[tauri::command]
 pub fn restore_firmware(
     app: State<'_, AppState>,
     product: Option<String>,
     board: Option<String>,
+    question_id: Option<u32>,
 ) -> Result<(), String> {
-    match (product, board) {
-        (Some(product), board) => app.queue_firmware_restore_for(product, board),
-        (None, None) => app.queue_firmware_restore(),
-        (None, Some(_)) => Err("Choose a product with the board before restoring firmware.".into()),
+    match (product, board, question_id) {
+        (Some(product), Some(board), Some(question_id)) => {
+            app.queue_firmware_restore_for(product, board, question_id)
+        }
+        (None, None, None) => app.queue_firmware_restore(),
+        _ => Err(crate::firmware::FlashFailure::RecoveryChanged
+            .message()
+            .into()),
     }
 }
 

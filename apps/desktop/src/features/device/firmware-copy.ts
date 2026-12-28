@@ -2,7 +2,12 @@ import type { FirmwareStatusDto, FlashFailure } from '@/lib/ipc/types';
 import { format, strings } from '@/lib/i18n/strings';
 
 /** Failures where the device itself likely needs the BOOT-button restore. */
-const NEEDS_RESTORE: readonly FlashFailure[] = ['noDownloadMode', 'unknown', 'writeInterrupted'];
+const NEEDS_RESTORE: readonly FlashFailure[] = [
+  'noDownloadMode',
+  'unknown',
+  'writeInterrupted',
+  'recoveryChanged',
+];
 
 /**
  * The plain-language message for a failed attempt; an unrecognized or missing token reads as

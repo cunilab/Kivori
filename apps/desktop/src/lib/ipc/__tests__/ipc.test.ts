@@ -945,19 +945,27 @@ describe('recovery pair payloads', () => {
   it('sends the confirmed pair and preserves generic recovery', async () => {
     Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
     tauri.invoke.mockResolvedValue(undefined);
-    await restoreFirmware('fixture', 'board-a');
+    await restoreFirmware('fixture', 'board-a', 1);
     expect(tauri.invoke).toHaveBeenLastCalledWith('restore_firmware', {
       product: 'fixture',
       board: 'board-a',
+      questionId: 1,
     });
     await restoreFirmware();
     expect(tauri.invoke).toHaveBeenLastCalledWith('restore_firmware', {
       product: null,
       board: null,
+      questionId: null,
     });
   });
 
-  const choice = { id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A' };
+  const choice = {
+    id: 'fixture',
+    name: 'Fixture',
+    board: 'board-a',
+    boardName: 'Board A',
+    questionId: 1,
+  };
   const status = {
     available: true,
     phase: 'failed',
@@ -975,6 +983,8 @@ describe('recovery pair payloads', () => {
       { ...choice, board: '' },
       { ...choice, board: 'Board A' },
       { ...choice, boardName: 'x'.repeat(97) },
+      { ...choice, questionId: undefined },
+      { ...choice, questionId: 0 },
     ])
       expect(() => parseFirmwareStatus({ ...status, restoreChoices: [bad] })).toThrow();
     expect(() => parseFirmwareStatus({ ...status, restoreChoices: [choice, choice] })).toThrow();

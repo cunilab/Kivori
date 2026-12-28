@@ -593,10 +593,7 @@ fn app_updates_and_exclusion() -> Result<(), String> {
             excluded = state.queue_firmware_flash().is_err()
                 && state.queue_firmware_restore().is_err()
                 && state
-                    .queue_firmware_restore_for(
-                        "fixture-product".into(),
-                        Some("fixture-board".into()),
-                    )
+                    .queue_firmware_restore_for("fixture-product".into(), "fixture-board".into(), 1)
                     .is_err()
                 && rx.try_recv().is_err();
             Err(())

@@ -140,7 +140,10 @@ export function FirmwareUpdate({
     (status?.phase === 'failed' &&
       status.failure === 'chooseProduct' &&
       status.restoreChoices.some(
-        (choice) => choice.id === recoveryChoice.id && choice.board === recoveryChoice.board,
+        (choice) =>
+          choice.questionId === recoveryChoice.questionId &&
+          choice.id === recoveryChoice.id &&
+          choice.board === recoveryChoice.board,
       ));
   useEffect(() => {
     if (connected) {
@@ -176,13 +179,13 @@ export function FirmwareUpdate({
     }
   };
 
-  const restore = async (product?: string, board?: string): Promise<void> => {
+  const restore = async (product?: string, board?: string, questionId?: number): Promise<void> => {
     if (!canRestore || pending.current) return;
     pending.current = true;
     setRequesting(true);
     setRequestError(null);
     try {
-      await restoreFirmware(product, board);
+      await restoreFirmware(product, board, questionId);
       const snapshot = await getFirmwareStatus();
       if (mounted.current) setStatus(snapshot);
     } catch (failure) {
@@ -433,7 +436,7 @@ export function FirmwareUpdate({
           onRestore={() => {
             if (!choiceValid) return;
             setRecovering(false);
-            void restore(recoveryChoice?.id, recoveryChoice?.board);
+            void restore(recoveryChoice?.id, recoveryChoice?.board, recoveryChoice?.questionId);
           }}
         />
         {error ? (

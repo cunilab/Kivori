@@ -551,53 +551,52 @@ fn a_wrong_product_refusal_writes_nothing_and_carries_both_names() {
 }
 
 #[test]
-fn a_restore_that_needs_a_pick_lists_the_products_and_clears_on_the_next_attempt() {
-    use kivori_desktop::identity::RestoreOption;
-    let mut flash = FlashWorkflow::new(true, 512);
-    flash.ask_restore_choice(vec![
-        RestoreOption {
-            id: "pip".into(),
-            name: "Kivori Pip".into(),
-            board: "board-a".into(),
-            board_name: "board-a".into(),
-        },
-        RestoreOption {
-            id: "lamp".into(),
-            name: "Lamp".into(),
-            board: "board-a".into(),
-            board_name: "board-a".into(),
-        },
-    ]);
-    assert_eq!(flash.status().failure, Some(FlashFailure::ChooseProduct));
-    assert_eq!(flash.status().restore_choices.len(), 2);
-    assert_eq!(flash.status().restore_choices[1].id, "lamp");
-    assert!(!flash.is_busy());
-    let candidates = [PortCandidate::new("COM7", Some(0x303A), Some(0x1001))];
-    flash.request_recovery(&candidates).unwrap();
-    assert!(flash.status().restore_choices.is_empty());
+fn a_restore_answer_without_its_own_question_never_queues() {
+    let (state, rx) = app_state_with_connection("disconnected");
+    assert!(state
+        .queue_firmware_restore_for("fixture".into(), "board-b".into(), 7)
+        .is_err());
+    offer_restore_choice(&state);
+    assert!(state
+        .queue_firmware_restore_for("fixture".into(), "board-b".into(), 6)
+        .is_err());
+    assert_eq!(
+        state.firmware_status_snapshot().phase,
+        FirmwarePhase::Failed
+    );
+    assert!(rx.try_recv().is_err());
+    state.shutdown();
 }
 
-#[test]
-fn a_restore_for_a_picked_product_is_queued_with_its_id() {
-    let (state, rx) = app_state_with_connection("disconnected");
-    assert!(state.queue_firmware_restore_for("pip".into(), None).is_ok());
-    assert!(
-        matches!(rx.recv().unwrap(), DeviceCommand::RestoreFirmwareFor(product, None) if product == "pip")
-    );
-    state.shutdown();
+fn offer_restore_choice(state: &AppState) {
+    let mut status = state.firmware_status.lock().unwrap();
+    status.phase = FirmwarePhase::Failed;
+    status.failure = Some(FlashFailure::ChooseProduct);
+    status.restore_choices = vec![kivori_desktop::firmware::RestoreChoice {
+        question_id: 7,
+        id: "fixture".into(),
+        name: "Fixture".into(),
+        board: "board-b".into(),
+        board_name: "Board B".into(),
+        model: None,
+        recognition_hint: None,
+        art: None,
+    }];
 }
 
 #[test]
 fn a_restore_pair_is_queued_and_cannot_replace_an_existing_reservation() {
     let (state, rx) = app_state_with_connection("disconnected");
+    offer_restore_choice(&state);
     state
-        .queue_firmware_restore_for("fixture".into(), Some("board-b".into()))
+        .queue_firmware_restore_for("fixture".into(), "board-b".into(), 7)
         .unwrap();
     assert!(
-        matches!(rx.recv().unwrap(), DeviceCommand::RestoreFirmwareFor(product, Some(board)) if product == "fixture" && board == "board-b")
+        matches!(rx.recv().unwrap(), DeviceCommand::RestoreFirmwareFor { product, board, question_id: 7 }
+            if product == "fixture" && board == "board-b")
     );
     assert!(state
-        .queue_firmware_restore_for("other".into(), Some("board-a".into()))
+        .queue_firmware_restore_for("fixture".into(), "board-b".into(), 7)
         .is_err());
     assert!(rx.try_recv().is_err());
     state.shutdown();
@@ -605,15 +604,12 @@ fn a_restore_pair_is_queued_and_cannot_replace_an_existing_reservation() {
 
 #[test]
 fn malformed_restore_selections_do_not_reserve_or_clear_status() {
-    for (product, board) in [
-        ("", None),
-        ("fixture", Some("")),
-        ("fixture", Some("../board")),
-    ] {
+    for (product, board) in [("", ""), ("fixture", ""), ("fixture", "../board")] {
         let (state, rx) = app_state_with_connection("disconnected");
+        offer_restore_choice(&state);
         let before = state.firmware_status_snapshot();
         assert!(state
-            .queue_firmware_restore_for(product.into(), board.map(str::to_owned))
+            .queue_firmware_restore_for(product.into(), board.into(), 7)
             .is_err());
         assert_eq!(state.firmware_status_snapshot(), before);
         assert!(rx.try_recv().is_err());

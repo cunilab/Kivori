@@ -104,6 +104,7 @@ export const FLASH_FAILURES = [
   'reconnectTimedOut',
   'wrongProduct',
   'chooseProduct',
+  'recoveryChanged',
   'unknown',
 ] as const;
 export type FlashFailure = (typeof FLASH_FAILURES)[number];
@@ -226,6 +227,7 @@ export interface FirmwareStatusDto {
   wrongProduct: { device: string; image: string } | null;
   /** The product/board pairs to pick from; set only with the `chooseProduct` failure. */
   restoreChoices: {
+    questionId: number;
     id: string;
     name: string;
     board: string;

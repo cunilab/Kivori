@@ -103,6 +103,7 @@ describe('firmware update', () => {
           name: 'Fixture',
           board: 'board-a',
           boardName: 'Board A',
+          questionId: 1,
           model: 'KV-X1',
           art: 'fixture',
           recognitionHint: 'Round screen with a touch sensor',
@@ -292,7 +293,10 @@ describe('firmware update', () => {
       await screen.findByText(failureMessage(failure));
       const expected = needsRestore({ phase: 'failed', failure });
       expect(needsRestore({ phase: 'failed', failure })).toBe(
-        failure === 'noDownloadMode' || failure === 'unknown',
+        failure === 'noDownloadMode' ||
+          failure === 'unknown' ||
+          failure === 'recoveryChanged' ||
+          failure === 'writeInterrupted',
       );
       expect(screen.queryByRole('button', { name: restoreName }) !== null).toBe(expected);
       unmount();
@@ -318,8 +322,8 @@ describe('firmware update', () => {
       phase: 'failed',
       failure: 'chooseProduct',
       restoreChoices: [
-        { id: 'pip', name: 'Kivori Pip', board: 'board-a', boardName: 'Board A' },
-        { id: 'lamp', name: 'Kivori Lamp', board: 'board-b', boardName: 'Board B' },
+        { id: 'pip', name: 'Kivori Pip', board: 'board-a', boardName: 'Board A', questionId: 1 },
+        { id: 'lamp', name: 'Kivori Lamp', board: 'board-b', boardName: 'Board B', questionId: 1 },
       ],
     });
     const user = userEvent.setup();
@@ -330,7 +334,7 @@ describe('firmware update', () => {
       await screen.findByText('Restore firmware for Kivori Lamp / Board B.'),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Restore now' }));
-    expect(bridge.restore).toHaveBeenCalledWith('lamp', 'board-b');
+    expect(bridge.restore).toHaveBeenCalledWith('lamp', 'board-b', 1);
     expect(
       screen.getByRole('button', { name: 'Choose Kivori Pip on Board A' }),
     ).toBeInTheDocument();
@@ -342,8 +346,8 @@ describe('firmware update', () => {
       phase: 'failed',
       failure: 'chooseProduct',
       restoreChoices: [
-        { id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A' },
-        { id: 'fixture', name: 'Fixture', board: 'board-b', boardName: 'Board B' },
+        { id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A', questionId: 1 },
+        { id: 'fixture', name: 'Fixture', board: 'board-b', boardName: 'Board B', questionId: 1 },
       ],
     });
     const user = userEvent.setup();
@@ -357,7 +361,7 @@ describe('firmware update', () => {
     await user.click(screen.getByRole('button', { name: 'Choose Fixture on Board B' }));
     expect(await screen.findByText('Restore firmware for Fixture / Board B.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Restore now' }));
-    expect(bridge.restore).toHaveBeenCalledWith('fixture', 'board-b');
+    expect(bridge.restore).toHaveBeenCalledWith('fixture', 'board-b', 1);
   });
 
   it('closes a choice confirmation when its pair disappears from the latest status', async () => {
@@ -365,7 +369,9 @@ describe('firmware update', () => {
       ...ready,
       phase: 'failed',
       failure: 'chooseProduct',
-      restoreChoices: [{ id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A' }],
+      restoreChoices: [
+        { id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A', questionId: 1 },
+      ],
     });
     const user = userEvent.setup();
     render(<FirmwareUpdate connected={false} />);
@@ -378,21 +384,46 @@ describe('firmware update', () => {
     expect(bridge.restore).not.toHaveBeenCalled();
   });
 
-  it('keeps the pair confirmation open while unplugging for the BOOT instructions', async () => {
+  it('closes the old confirmation when another recovery question offers the same pair', async () => {
+    const choice = {
+      id: 'fixture',
+      name: 'Fixture',
+      board: 'board-a',
+      boardName: 'Board A',
+      questionId: 1,
+    };
+    const status = { ...ready, phase: 'failed', failure: 'chooseProduct' } as const;
+    bridge.get.mockResolvedValue({ ...status, restoreChoices: [choice] });
+    const user = userEvent.setup();
+    render(<FirmwareUpdate connected={false} />);
+    await user.click(await screen.findByRole('button', { name: 'Choose Fixture on Board A' }));
+    bridge.get.mockResolvedValue({ ...status, restoreChoices: [{ ...choice, questionId: 2 }] });
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Restore now' })).not.toBeInTheDocument(),
+      { timeout: 2500 },
+    );
+    expect(bridge.restore).not.toHaveBeenCalled();
+  });
+
+  it('asks the owner to leave the chosen device connected', async () => {
     bridge.get.mockResolvedValue({
       ...ready,
       phase: 'failed',
       failure: 'chooseProduct',
-      restoreChoices: [{ id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A' }],
+      restoreChoices: [
+        { id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A', questionId: 1 },
+      ],
     });
     const user = userEvent.setup();
     const view = render(<FirmwareUpdate connected={false} incompatible />);
     await user.click(await screen.findByRole('button', { name: 'Choose Fixture on Board A' }));
     view.rerender(<FirmwareUpdate connected={false} />);
+    expect(screen.getByText(/leave this device connected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/unplug your Kivori/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restore now' })).toBeEnabled();
     expect(bridge.restore).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Restore now' }));
-    expect(bridge.restore).toHaveBeenCalledWith('fixture', 'board-a');
+    expect(bridge.restore).toHaveBeenCalledWith('fixture', 'board-a', 1);
   });
 
   it('closes a choice confirmation when a live device connects', async () => {
@@ -400,7 +431,9 @@ describe('firmware update', () => {
       ...ready,
       phase: 'failed',
       failure: 'chooseProduct',
-      restoreChoices: [{ id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A' }],
+      restoreChoices: [
+        { id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A', questionId: 1 },
+      ],
     });
     const user = userEvent.setup();
     const view = render(<FirmwareUpdate connected={false} />);

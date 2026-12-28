@@ -95,6 +95,7 @@
     "reconnectTimedOut",
     "wrongProduct",
     "chooseProduct",
+    "recoveryChanged",
     "unknown"
   ],
   "hostAvailability": ["available", "unsupported", "unavailable"],

@@ -1311,6 +1311,7 @@ export const strings = {
         'This firmware is not for your device, so nothing was changed. Your device is {device}; the firmware in this app is for {image}.',
       chooseProduct:
         'Kivori could not identify this device. Choose its product and board, then confirm the restore.',
+      recoveryChanged: 'The recovery device changed. Start the restore again.',
       unknown:
         'The update did not finish. If your Kivori no longer works, restore it with the BOOT button.',
     },
@@ -1510,6 +1511,7 @@ export const strings = {
     unsure: 'I’m not sure',
     target: 'Restore firmware for {target}.',
     matchTarget: 'Only continue if your board is a {target}.',
+    leaveConnected: 'Leave this device connected while you confirm the restore.',
     title: 'Restore your Kivori',
     description:
       'This puts the firmware bundled with this app back on your Kivori. Connect only one Kivori.',

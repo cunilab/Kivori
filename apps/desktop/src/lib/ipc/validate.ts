@@ -441,14 +441,18 @@ export function parseFirmwareStatus(raw: unknown): FirmwareStatusDto {
           const choice = record('restore choice', raw);
           const id = text('product id', choice.id, 64);
           const board = text('board id', choice.board, 64);
+          const questionId = count('recovery question id', choice.questionId);
           if (
             !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) ||
             !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(board) ||
+            questionId === 0 ||
+            questionId > 0xffffffff ||
             seen.has(`${id}/${board}`)
           )
             throw new Error('Invalid or duplicate recovery target');
           seen.add(`${id}/${board}`);
           return {
+            questionId,
             id,
             name: text('product name', choice.name, 96),
             board,

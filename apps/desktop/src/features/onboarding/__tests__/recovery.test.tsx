@@ -112,8 +112,8 @@ describe('onboarding firmware recovery', () => {
         phase: 'failed',
         failure: 'chooseProduct',
         restoreChoices: [
-          { id: 'fixture', name: 'Fixture', board: 'a', boardName: 'Board A' },
-          { id: 'fixture', name: 'Fixture', board: 'b', boardName: 'Board B' },
+          { id: 'fixture', name: 'Fixture', board: 'a', boardName: 'Board A', questionId: 1 },
+          { id: 'fixture', name: 'Fixture', board: 'b', boardName: 'Board B', questionId: 1 },
         ],
       });
     });
@@ -128,7 +128,7 @@ describe('onboarding firmware recovery', () => {
     view.rerender(step(offline));
     expect(screen.getByRole('alertdialog')).toHaveTextContent('Fixture / Board B');
     await user.click(screen.getByRole('button', { name: 'Restore now' }));
-    expect(bridge.restore).toHaveBeenLastCalledWith('fixture', 'b');
+    expect(bridge.restore).toHaveBeenLastCalledWith('fixture', 'b', 1);
     expect(bridge.restore).toHaveBeenCalledTimes(2);
   });
 
@@ -137,7 +137,9 @@ describe('onboarding firmware recovery', () => {
       ...idle,
       phase: 'failed',
       failure: 'chooseProduct',
-      restoreChoices: [{ id: 'fixture', name: 'Fixture', board: 'a', boardName: 'Board A' }],
+      restoreChoices: [
+        { id: 'fixture', name: 'Fixture', board: 'a', boardName: 'Board A', questionId: 1 },
+      ],
     });
     const user = userEvent.setup();
     render(step(offline));

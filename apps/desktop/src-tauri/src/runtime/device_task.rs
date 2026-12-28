@@ -28,15 +28,15 @@ use crate::companion::CompanionDirector;
 use crate::config::ResolvedConfig;
 use crate::desk::catalog::{Os, Services, ServicesCell};
 use crate::desk::DeskRuntime;
-use crate::device::discovery::{
-    default_allowlist, filter_candidates, is_candidate, CandidateRotator,
-};
+use crate::device::discovery::{default_allowlist, is_candidate, CandidateRotator};
 use crate::device::fsm::{ConnectionManager, ManagerEvent};
 use crate::device::reconnect::{base_delay_ms, Backoff};
 use crate::device::serial::{enumerate, is_permission_denied, SerialPortLink};
 use crate::device::session::{Session, SessionConfig, SessionError};
 use crate::device::transport::SerialLink;
-use crate::firmware::{self, FirmwareStatus, FlashFailure, FlashWorkflow, ResumeTarget};
+use crate::firmware::{
+    self, FirmwareStatus, FlashFailure, FlashWorkflow, RecoveryTarget, ResumeTarget,
+};
 use crate::firmware_bundle::{FirmwareBundle, FirmwareImage};
 use crate::firmware_offer::{OfferDevice, OfferInputs, OfferTracker};
 use crate::identity::{
@@ -63,6 +63,7 @@ use kivori_protocol::ByeReason;
 use kivori_protocol::{ErrorCategory, InputEvent, PlayMascotAction, Presentation};
 
 const TICK: Duration = Duration::from_millis(50);
+const RECOVERY_POLL: Duration = Duration::from_millis(200);
 
 /// The longest a newly opened serial port may remain in `Connecting` without a valid `HelloAck`.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -245,6 +246,7 @@ fn device_loop(
     let mut buddy_sent: Option<(u32, u32, MascotPersonality, bool, u8)> = None;
     let mut flash = FlashWorkflow::new(!firmware::bundled_images().images().is_empty(), 0);
     let mut writer = firmware::FlashWriter::default();
+    let mut recovery_poll_at = Instant::now();
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
@@ -286,6 +288,13 @@ fn device_loop(
         if flash.poll_interrupted_write(&mut writer) {
             drain_firmware_activity(&app, &activity_log, &mut flash);
             publish_firmware_status(&firmware_status, &flash);
+        }
+        if flash.awaiting_restore_choice() && Instant::now() >= recovery_poll_at {
+            recovery_poll_at = Instant::now() + RECOVERY_POLL;
+            if flash.expire_restore_choice(RecoveryTarget::scan().ok().as_ref()) {
+                drain_firmware_activity(&app, &activity_log, &mut flash);
+                publish_firmware_status(&firmware_status, &flash);
+            }
         }
         // 1. Apply queued UI commands.
         while let Ok(command) = commands.try_recv() {
@@ -448,7 +457,7 @@ fn device_loop(
                 }
                 flash_command @ (DeviceCommand::FlashFirmware
                 | DeviceCommand::RestoreFirmware
-                | DeviceCommand::RestoreFirmwareFor(_, _)) => {
+                | DeviceCommand::RestoreFirmwareFor { .. }) => {
                     // A queued retry must not replace the active flash/reconnect target.
                     if flash.is_busy() {
                         publish_firmware_status(&firmware_status, &flash);
@@ -457,58 +466,67 @@ fn device_loop(
                     flash.select_image(None);
                     // A device that cannot be verified (wrong-major firmware, a unit in ROM download
                     // mode) is recovered by identity-free port rules instead of a verified handshake.
-                    let (chosen, chosen_board) = match &flash_command {
-                        DeviceCommand::RestoreFirmwareFor(product, board) => {
-                            (Some(product.clone()), board.clone())
-                        }
-                        _ => (None, None),
-                    };
                     let recovery = !matches!(flash_command, DeviceCommand::FlashFirmware)
                         || manager.state() == ConnectionState::Incompatible;
-                    let mut refusal = firmware::FlashFailure::Unknown;
-                    let mut expected_drive = None;
                     let bundled = if recovery {
-                        let candidates = enumerate();
-                        let found = filter_candidates(&candidates, default_allowlist());
-                        // A board held in BOOTSEL has no serial port, only its bootloader drive.
-                        // With several drives and no port there is no telling which board to restore.
-                        let drives = crate::uf2::bootloader_drives();
-                        let drive_only = found.is_empty() && drives.len() == 1;
-                        if !drive_only && (found.len() != 1 || !drives.is_empty()) {
-                            refusal = if found.is_empty() && drives.is_empty() {
-                                firmware::FlashFailure::NoDownloadMode
-                            } else {
-                                firmware::FlashFailure::Unknown
-                            };
-                            flash.fail_preparation_with(refusal);
-                            drain_firmware_activity(&app, &activity_log, &mut flash);
-                            publish_firmware_status(&firmware_status, &flash);
-                            continue;
-                        }
-                        let target = if drive_only {
-                            expected_drive = drives.into_iter().next();
-                            decide_recovery(
+                        let current = RecoveryTarget::scan();
+                        let (target, chosen, chosen_board) = match &flash_command {
+                            DeviceCommand::RestoreFirmwareFor {
+                                product,
+                                board,
+                                question_id,
+                            } => {
+                                let Some(target) = flash.confirm_restore_choice(
+                                    *question_id,
+                                    product,
+                                    board,
+                                    current.as_ref().ok(),
+                                ) else {
+                                    if !flash.awaiting_restore_choice()
+                                        && flash.status().failure
+                                            != Some(FlashFailure::RecoveryChanged)
+                                    {
+                                        flash.fail_preparation_with(FlashFailure::RecoveryChanged);
+                                    }
+                                    drain_firmware_activity(&app, &activity_log, &mut flash);
+                                    publish_firmware_status(&firmware_status, &flash);
+                                    continue;
+                                };
+                                (target, Some(product.as_str()), Some(board.as_str()))
+                            }
+                            _ => match current {
+                                Ok(target) => (target, None, None),
+                                Err(failure) => {
+                                    flash.fail_preparation_with(failure);
+                                    drain_firmware_activity(&app, &activity_log, &mut flash);
+                                    publish_firmware_status(&firmware_status, &flash);
+                                    continue;
+                                }
+                            },
+                        };
+                        let decision = match &target {
+                            RecoveryTarget::Drive { .. } => decide_recovery(
                                 Catalog::embedded(),
                                 None,
-                                chosen.as_deref(),
-                                chosen_board.as_deref(),
+                                chosen,
+                                chosen_board,
                                 None,
-                            )
-                        } else {
-                            decide_recovery_for_port(
+                            ),
+                            RecoveryTarget::Port { port, .. } => decide_recovery_for_port(
                                 Catalog::embedded(),
-                                &found,
-                                chosen.as_deref(),
-                                chosen_board.as_deref(),
+                                &[port],
+                                chosen,
+                                chosen_board,
                                 connected_port.as_deref(),
                                 session.identity().as_ref(),
                                 manager.state(),
-                            )
+                            ),
                         };
-                        let (product, board) = match target {
+                        let (product, board) = match decision {
                             RecoveryDecision::Proceed { product, board } => (product, board),
                             RecoveryDecision::Choose(options) => {
-                                flash.ask_restore_choice(options);
+                                flash.ask_restore_choice(options, target);
+                                recovery_poll_at = Instant::now() + RECOVERY_POLL;
                                 drain_firmware_activity(&app, &activity_log, &mut flash);
                                 publish_firmware_status(&firmware_status, &flash);
                                 continue;
@@ -520,7 +538,7 @@ fn device_loop(
                                 continue;
                             }
                         };
-                        firmware::image_for(product, board).map(|image| (image, Some(candidates)))
+                        firmware::image_for(product, board).map(|image| (image, Some(target)))
                     } else {
                         match select_ordinary_flash_image(
                             manager.state(),
@@ -536,7 +554,7 @@ fn device_loop(
                             }
                         }
                     };
-                    let Some((bundled, candidates)) = bundled else {
+                    let Some((bundled, recovery_target)) = bundled else {
                         flash.select_image(None);
                         flash.fail_preparation_with(firmware::FlashFailure::ImageUnavailable);
                         drain_firmware_activity(&app, &activity_log, &mut flash);
@@ -544,8 +562,8 @@ fn device_loop(
                         continue;
                     };
                     flash.select_image(Some(bundled));
-                    let requested = if let Some(candidates) = candidates {
-                        flash.request_recovery(&candidates)
+                    let requested = if let Some(target) = &recovery_target {
+                        flash.request_recovery_target(target)
                     } else {
                         flash.request(
                             manager.state().can_drive_device(),
@@ -557,7 +575,7 @@ fn device_loop(
                     };
                     let Ok(port) = requested else {
                         if !flash.is_busy() {
-                            flash.fail_preparation_with(refusal);
+                            flash.fail_preparation_with(FlashFailure::Unknown);
                         }
                         drain_firmware_activity(&app, &activity_log, &mut flash);
                         publish_firmware_status(&firmware_status, &flash);
@@ -587,7 +605,7 @@ fn device_loop(
                             firmware::flash_image(
                                 bundled,
                                 &port,
-                                expected_drive.as_deref(),
+                                recovery_target,
                                 &cancel,
                                 &mut writer,
                             )
@@ -1725,7 +1743,7 @@ pub fn plan_device_request(
         }
         DeviceCommand::FlashFirmware
         | DeviceCommand::RestoreFirmware
-        | DeviceCommand::RestoreFirmwareFor(_, _)
+        | DeviceCommand::RestoreFirmwareFor { .. }
         | DeviceCommand::Refresh
         | DeviceCommand::Rediscover
         | DeviceCommand::RequestInternals

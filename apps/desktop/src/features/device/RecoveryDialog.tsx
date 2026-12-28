@@ -37,7 +37,9 @@ export function RecoveryDialog({
       <AlertDialogContent initialFocus={cancel}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t.title}</AlertDialogTitle>
-          <AlertDialogDescription>{t.description}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {target ? t.leaveConnected : t.description}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         {target ? (
           <div className="space-y-1 text-sm">
@@ -46,19 +48,21 @@ export function RecoveryDialog({
             {model && <p>{format(t.confirmModel, { model })}</p>}
           </div>
         ) : null}
-        <ol className="space-y-2 text-sm">
-          {t.steps.map((step, index) => (
-            <li key={step} className="flex items-start gap-3">
-              <span
-                aria-hidden="true"
-                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
-              >
-                {index + 1}
-              </span>
-              <span className="pt-0.5">{step}</span>
-            </li>
-          ))}
-        </ol>
+        {!target && (
+          <ol className="space-y-2 text-sm">
+            {t.steps.map((step, index) => (
+              <li key={step} className="flex items-start gap-3">
+                <span
+                  aria-hidden="true"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+                >
+                  {index + 1}
+                </span>
+                <span className="pt-0.5">{step}</span>
+              </li>
+            ))}
+          </ol>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel}>{t.cancel}</AlertDialogCancel>
           <AlertDialogAction disabled={disabled} onClick={onRestore}>

@@ -400,12 +400,20 @@ export async function flashFirmware(): Promise<void> {
 
 /**
  * Restores the bundled firmware on the one Kivori device present, even one that cannot connect
- * (wrong firmware, or held in download mode with the BOOT button). Takes no port. `product` is a
- * restore choice's id; optional `board` selects its exact board after visible confirmation.
+ * (wrong firmware, or held in download mode with the BOOT button). A confirmed choice includes
+ * the product, board and question ID from the current firmware status.
  */
-export async function restoreFirmware(product?: string, board?: string): Promise<void> {
+export async function restoreFirmware(
+  product?: string,
+  board?: string,
+  questionId?: number,
+): Promise<void> {
   if (isTauri())
-    return invoke<void>('restore_firmware', { product: product ?? null, board: board ?? null });
+    return invoke<void>('restore_firmware', {
+      product: product ?? null,
+      board: board ?? null,
+      questionId: questionId ?? null,
+    });
   return unavailable();
 }
 
