@@ -228,7 +228,10 @@ export function App(): ReactElement {
     if (liveProduct) setSeenProduct(liveProduct);
   }, [liveProduct]);
   const rememberedProduct = seenProduct ?? catalog?.remembered;
-  const product = ui === 'connected' || ui === 'incompatible' ? liveProduct : rememberedProduct;
+  const suppressRememberedMenu =
+    (ui === 'connected' || ui === 'incompatible') &&
+    rememberedProduct?.desktopFeatures?.includes('usage-displays');
+  const product = liveProduct ?? (suppressRememberedMenu ? null : rememberedProduct);
   const features = product?.desktopFeatures ?? [];
   const usageDevice = features.includes('usage-displays');
   const displayPreferences = useUsageDisplaySettings(usageDevice);
@@ -408,19 +411,6 @@ export function App(): ReactElement {
                   .filter((id) => id === 'displays' || id === 'ai' || id === 'touch')}
                 onNavigate={go}
               />
-            ) : page === 'home' && connection?.device?.identity?.known === false ? (
-              <Page title={strings.home.hero.unknown} description={strings.home.hero.unknownBody}>
-                <Button
-                  variant="outline"
-                  className="self-start"
-                  onClick={() => {
-                    openPageTab('settings', 'updates');
-                    go('settings');
-                  }}
-                >
-                  {strings.home.hero.appUpdates}
-                </Button>
-              </Page>
             ) : page === 'home' ? (
               <HomePage
                 connection={connection}
