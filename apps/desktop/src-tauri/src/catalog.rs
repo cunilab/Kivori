@@ -125,7 +125,7 @@ pub struct Product {
     pub short_name: String,
     /// Model code printed on the unit and its box ("AB-C1").
     pub model: String,
-    /// Product picture, relative to the product directory (none yet when empty).
+    /// Desktop product picture, relative to the product directory.
     pub image: Option<String>,
     /// Optional catalog-declared physical control arrangement.
     pub control_layout: Option<ControlLayout>,
@@ -178,6 +178,8 @@ struct RawProduct {
     model: String,
     #[serde(default)]
     image: String,
+    #[serde(default)]
+    desktop_image: String,
     #[serde(default)]
     control_layout: Option<ControlLayout>,
     // The website generator owns this setting. Desktop uses the complete catalog.
@@ -312,11 +314,18 @@ impl Catalog {
                     raw.model
                 ));
             }
-            if !raw.image.is_empty() && !raw.image.strip_suffix(".png").is_some_and(valid_id) {
-                return err(format!(
-                    "product `{id}` image must be a lowercase kebab-case .png filename"
-                ));
+            for (field, image) in [("image", &raw.image), ("desktop_image", &raw.desktop_image)] {
+                if !image.is_empty() && !image.strip_suffix(".png").is_some_and(valid_id) {
+                    return err(format!(
+                        "product `{id}` {field} must be a lowercase kebab-case .png filename"
+                    ));
+                }
             }
+            let desktop_image = if raw.desktop_image.is_empty() {
+                raw.image
+            } else {
+                raw.desktop_image
+            };
             let mut boards = Vec::new();
             for (board_id, board) in raw.boards {
                 let Some(&board_number) = registry.boards.get(&board_id) else {
@@ -375,7 +384,7 @@ impl Catalog {
                 display_name: raw.display_name,
                 short_name: raw.short_name,
                 model: raw.model,
-                image: (!raw.image.is_empty()).then_some(raw.image),
+                image: (!desktop_image.is_empty()).then_some(desktop_image),
                 control_layout: raw.control_layout,
                 announced: raw.announced,
                 recognition_hint: raw.recognition_hint,

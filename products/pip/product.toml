@@ -16,7 +16,8 @@ desktop_features = ["controls", "display"]
 
 # Product picture: a lowercase kebab-case .png filename in this directory (static, <=512 KiB,
 # <=1024 pixels per side). Empty until artwork exists.
-image = "recognition.png"
+image = ""
+desktop_image = "recognition.png"
 
 # Recognized control geometry for the interactive desktop illustration.
 control_layout = "rotary-three-button"
