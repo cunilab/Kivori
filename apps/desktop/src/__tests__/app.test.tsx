@@ -1,7 +1,7 @@
 import * as hooks from '../hooks/use-kivori';
 import * as ipc from '../lib/ipc';
 import { mockResetAi } from '../lib/ipc/mock-ai';
-import type { ConnectionStatusDto } from '../lib/ipc/types';
+import type { AiSnapshotDto, ConnectionStatusDto } from '../lib/ipc/types';
 import { connectionFixture } from '../test/connection';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -117,6 +117,71 @@ describe('App shell', () => {
     expect(search).not.toHaveBeenCalled();
     await user.click(await navigation().findByRole('button', { name: 'AI accounts' }));
     await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith(false));
+  });
+
+  it.each(['setup', 'AI accounts'] as const)(
+    'requests a search for a quick reconnect in %s',
+    async (page) => {
+      if (page === 'AI accounts') localStorage.setItem('kivori.device-setup.KV-B1', 'true');
+      const device = usageDisplayConnection();
+      let publish: ((value: ConnectionStatusDto) => void) | undefined;
+      vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(device);
+      vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
+        publish = handler;
+        return () => {};
+      });
+      const never: AiSnapshotDto = {
+        accounts: [],
+        sessions: [],
+        search: { state: 'never', unchecked: [], costly: [], full: false },
+      };
+      vi.spyOn(ipc, 'getAiSnapshot').mockResolvedValue(never);
+      const search = vi.spyOn(ipc, 'searchAiAccounts').mockResolvedValue(never);
+      const user = userEvent.setup();
+      render(<App />);
+      if (page === 'setup') {
+        await user.click(await screen.findByRole('button', { name: 'Skip step' }));
+      } else {
+        await user.click(await navigation().findByRole('button', { name: 'AI accounts' }));
+      }
+      await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith(false));
+      act(() => publish?.({ ...device, connectionGeneration: 2 }));
+      await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+      expect(screen.getByText('No account search has finished yet.')).toBeVisible();
+      expect(screen.queryByText(/Looking for Claude Code and Codex/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('opens the saved Buoy settings after resetting Pip controls and saves the next edit', async () => {
+    localStorage.setItem('kivori.device-setup.KV-B1', 'true');
+    const previous = await ipc.getBuoySettings();
+    const saved = await ipc.setBuoySettings({ ...previous, volume: 35, clockFace: 'hands' });
+    const reset = vi.spyOn(ipc, 'resetConfig');
+    let publish: ((value: ConnectionStatusDto) => void) | undefined;
+    vi.spyOn(ipc, 'getConnectionStatus').mockResolvedValue(connectionFixture());
+    vi.spyOn(ipc, 'onConnectionStatus').mockImplementation(async (handler) => {
+      publish = handler;
+      return () => {};
+    });
+    const user = userEvent.setup();
+    try {
+      render(<App />);
+      await user.click(await navigation().findByRole('button', { name: 'Controls' }));
+      await user.click(screen.getByRole('tab', { name: 'Reset & help' }));
+      await user.click(await screen.findByRole('button', { name: 'Reset everything' }));
+      await user.click(screen.getByRole('button', { name: 'Reset' }));
+      await waitFor(() => expect(reset).toHaveBeenCalledOnce());
+      act(() => publish?.({ ...usageDisplayConnection(), connectionGeneration: 2 }));
+      await user.click(await navigation().findByRole('button', { name: 'Displays' }));
+      expect(await screen.findByRole('radio', { name: 'Hands' })).toBeChecked();
+      expect(screen.getByText('35%')).toBeVisible();
+      await user.click(screen.getByRole('radio', { name: 'Digital' }));
+      await waitFor(async () =>
+        expect(await ipc.getBuoySettings()).toEqual({ ...saved, clockFace: 'digital' }),
+      );
+    } finally {
+      await ipc.setBuoySettings(previous);
+    }
   });
 
   it('starts device setup by itself and waits for a tap from the current connection', async () => {

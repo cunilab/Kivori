@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Bot, CircleDot } from 'lucide-react';
 import { toast } from 'sonner';
@@ -188,10 +188,17 @@ export function AiPage({
 }: { connected?: boolean; generation?: number | undefined } = {}): ReactElement {
   const snapshot = useAiSnapshot();
   const now = useNow();
+  const asked = useRef<number | null | undefined>(null);
+  const searchState = snapshot?.search.state;
   // Opening this page is what starts the first search. Nothing is looked at before.
   useEffect(() => {
-    if (connected) search(false);
-  }, [connected, generation]);
+    if (!connected) {
+      asked.current = null;
+    } else if (searchState && asked.current !== generation) {
+      asked.current = generation;
+      if (searchState !== 'done') search(false);
+    }
+  }, [connected, generation, searchState]);
   return (
     <Page title={t.title} description={t.description}>
       {!connected ? (
