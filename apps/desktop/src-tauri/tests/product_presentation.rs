@@ -34,7 +34,10 @@ fn fake_product_presentation_comes_from_its_own_catalog_metadata() {
     let dto = product_presentation_dto(product);
     assert_eq!(
         serde_json::to_value(dto).unwrap(),
-        serde_json::json!({"displayName": "Test dial", "model": "KV-T2", "art": "fixture", "controlLayout": null})
+        serde_json::json!({
+            "displayName": "Test dial", "model": "KV-T2", "art": "fixture", "controlLayout": null,
+            "desktopFeatures": [], "recognitionHint": null
+        })
     );
 }
 

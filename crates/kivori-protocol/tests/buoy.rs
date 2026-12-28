@@ -51,14 +51,14 @@ fn buoy_lists_fit_a_complete_frame_at_their_maximum_sizes() {
 }
 
 #[test]
-fn pip_keeps_the_same_negotiated_features_at_both_minors() {
+fn pip_keeps_the_same_negotiated_features_at_every_minor() {
     let pip = Capabilities::MASCOT_INTERACTION
         .union(Capabilities::PRODUCT_IDENTITY_V1)
         .union(Capabilities::HOST_TAKEOVERS_V1);
-    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 7);
+    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 8);
     for minor in [5, 6, 7] {
         assert_eq!(
-            negotiate(7, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
+            negotiate(8, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
             (minor, pip)
         );
     }
