@@ -799,29 +799,33 @@ fn serial_flash_drive(
     if let Some(expected) = recovery {
         expected.verify()?;
     }
-    let socket = restart_in_socket(
+    let (socket, open_failed) = restart_in_socket(
         || usb_socket::port(port),
-        || {
-            // Windows can report an open error if the board reboots before it returns a handle.
-            if let Ok(mut serial) = serialport::new(port, 1200).open() {
+        // Windows can report an open error if the board reboots before it returns a handle.
+        || match serialport::new(port, 1200).open() {
+            Ok(mut serial) => {
                 let _ = serial.write_data_terminal_ready(false);
+                false
             }
+            Err(_) => true,
         },
         cancel,
     )?;
     let (attachment, drive) = await_boot_drive(
         || {
-            if !port_departed(port) {
-                return (false, None);
+            let status = serial_port_status(port);
+            if status != PortStatus::Gone {
+                return (status, None);
             }
             let drive = matching_drive(uf2::bootloader_drives(), &socket, usb_socket::drive)
                 .and_then(|drive| Some((Attachment::drive(&drive)?, drive)));
-            (true, drive)
+            (status, drive)
         },
+        open_failed,
         cancel,
         BOOTLOADER_TIMEOUT,
     )?;
-    if !port_departed(port) || !uf2::is_bootloader_drive(&drive) {
+    if serial_port_status(port) != PortStatus::Gone || !uf2::is_bootloader_drive(&drive) {
         return Err(FlashFailure::BootDriveUnconfirmed);
     }
     verify_boot_drive(
@@ -835,15 +839,14 @@ fn serial_flash_drive(
 
 fn restart_in_socket(
     read_socket: impl FnOnce() -> Option<UsbSocket>,
-    restart: impl FnOnce(),
+    restart: impl FnOnce() -> bool,
     cancel: &AtomicBool,
-) -> Result<UsbSocket, FlashFailure> {
+) -> Result<(UsbSocket, bool), FlashFailure> {
     let socket = read_socket().ok_or(FlashFailure::UsbSocketUnavailable)?;
     if cancel.load(Ordering::SeqCst) {
         return Err(FlashFailure::Cancelled);
     }
-    restart();
-    Ok(socket)
+    Ok((socket, restart()))
 }
 
 fn matching_drive(
@@ -873,9 +876,22 @@ fn verify_boot_drive(
     }
 }
 
-fn port_departed(port: &str) -> bool {
-    crate::device::serial::enumerate_checked()
-        .is_ok_and(|ports| !port_listed(port, ports.iter().map(|entry| entry.port_name.as_str())))
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PortStatus {
+    Present,
+    Gone,
+    Unchecked,
+}
+
+fn serial_port_status(port: &str) -> PortStatus {
+    let Ok(ports) = crate::device::serial::enumerate_checked() else {
+        return PortStatus::Unchecked;
+    };
+    if port_listed(port, ports.iter().map(|entry| entry.port_name.as_str())) {
+        PortStatus::Present
+    } else {
+        PortStatus::Gone
+    }
 }
 
 fn port_listed<'a>(port: &str, mut ports: impl Iterator<Item = &'a str>) -> bool {
@@ -884,28 +900,31 @@ fn port_listed<'a>(port: &str, mut ports: impl Iterator<Item = &'a str>) -> bool
 
 /// Allows one timeout for the serial port to vanish and a second for the BOOT drive to mount.
 fn await_boot_drive<T>(
-    mut scan: impl FnMut() -> (bool, Option<T>),
+    mut scan: impl FnMut() -> (PortStatus, Option<T>),
+    open_failed: bool,
     cancel: &AtomicBool,
     timeout: Duration,
 ) -> Result<T, FlashFailure> {
     let mut deadline = Instant::now() + timeout;
     let mut port_disappeared = false;
+    let mut last_status = PortStatus::Unchecked;
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(FlashFailure::Cancelled);
         }
         if Instant::now() >= deadline {
-            return Err(FlashFailure::BootDriveUnconfirmed);
+            break;
         }
-        let (departed, drive) = scan();
+        let (status, drive) = scan();
+        last_status = status;
         let now = Instant::now();
         if cancel.load(Ordering::SeqCst) {
             return Err(FlashFailure::Cancelled);
         }
         if now >= deadline {
-            return Err(FlashFailure::BootDriveUnconfirmed);
+            break;
         }
-        if departed {
+        if status == PortStatus::Gone {
             if let Some(drive) = drive {
                 return Ok(drive);
             }
@@ -916,6 +935,11 @@ fn await_boot_drive<T>(
         }
         std::thread::sleep(POLL.min(deadline.saturating_duration_since(now)));
     }
+    Err(match (port_disappeared, last_status, open_failed) {
+        (false, PortStatus::Present, true) => FlashFailure::PortBusy,
+        (false, PortStatus::Present, false) => FlashFailure::NoDownloadMode,
+        _ => FlashFailure::BootDriveUnconfirmed,
+    })
 }
 
 fn check_write_budget(
@@ -1114,8 +1138,14 @@ mod tests {
                         socket.map(|value| UsbSocket(value.into()))
                     },
                 );
-                (!port_listed("selected", ports.iter().copied()), drive)
+                let status = if port_listed("selected", ports.iter().copied()) {
+                    PortStatus::Present
+                } else {
+                    PortStatus::Gone
+                };
+                (status, drive)
             },
+            false,
             &AtomicBool::new(false),
             Duration::from_secs(2),
         )
@@ -1189,22 +1219,71 @@ mod tests {
     }
 
     #[test]
-    fn socket_install_times_out_when_no_drive_can_be_confirmed() {
-        for departed in [true, false] {
-            let mut scanned = false;
-            assert_eq!(
-                await_boot_drive::<PathBuf>(
-                    || {
-                        scanned = true;
-                        (departed, None)
-                    },
-                    &AtomicBool::new(false),
-                    Duration::from_millis(200),
-                ),
-                Err(FlashFailure::BootDriveUnconfirmed)
-            );
-            assert!(scanned);
-        }
+    fn socket_install_reports_busy_when_open_fails_and_port_stays_present() {
+        assert_eq!(
+            await_boot_drive::<PathBuf>(
+                || (PortStatus::Present, None),
+                true,
+                &AtomicBool::new(false),
+                TIMEOUT,
+            ),
+            Err(FlashFailure::PortBusy)
+        );
+    }
+
+    #[test]
+    fn socket_install_reports_no_download_mode_when_open_succeeds_and_port_stays_present() {
+        assert_eq!(
+            await_boot_drive::<PathBuf>(
+                || (PortStatus::Present, None),
+                false,
+                &AtomicBool::new(false),
+                TIMEOUT,
+            ),
+            Err(FlashFailure::NoDownloadMode)
+        );
+    }
+
+    #[test]
+    fn socket_install_reports_unconfirmed_when_port_leaves_without_a_drive() {
+        let mut statuses =
+            std::iter::once(PortStatus::Gone).chain(std::iter::repeat(PortStatus::Present));
+        assert_eq!(
+            await_boot_drive::<PathBuf>(
+                || (statuses.next().unwrap(), None),
+                true,
+                &AtomicBool::new(false),
+                TIMEOUT,
+            ),
+            Err(FlashFailure::BootDriveUnconfirmed)
+        );
+    }
+
+    #[test]
+    fn socket_install_reports_unconfirmed_when_open_and_port_enumeration_fail() {
+        assert_eq!(
+            await_boot_drive::<PathBuf>(
+                || (PortStatus::Unchecked, None),
+                true,
+                &AtomicBool::new(false),
+                TIMEOUT,
+            ),
+            Err(FlashFailure::BootDriveUnconfirmed)
+        );
+    }
+
+    #[test]
+    fn socket_install_accepts_the_confirmed_drive_after_an_open_error() {
+        let drive = PathBuf::from("/right");
+        assert_eq!(
+            await_boot_drive(
+                || (PortStatus::Gone, Some(drive.clone())),
+                true,
+                &AtomicBool::new(false),
+                TIMEOUT,
+            ),
+            Ok(drive)
+        );
     }
 
     #[test]
@@ -1245,8 +1324,9 @@ mod tests {
             await_boot_drive(
                 || {
                     cancel.store(true, Ordering::SeqCst);
-                    (true, Some(PathBuf::from("/right")))
+                    (PortStatus::Gone, Some(PathBuf::from("/right")))
                 },
+                false,
                 &cancel,
                 Duration::from_secs(30),
             ),
@@ -1256,6 +1336,7 @@ mod tests {
         assert_eq!(
             await_boot_drive::<PathBuf>(
                 || panic!("scanned after cancellation"),
+                false,
                 &cancel,
                 Duration::from_secs(30),
             ),

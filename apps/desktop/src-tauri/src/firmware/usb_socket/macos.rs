@@ -6,6 +6,7 @@ use std::ptr::null;
 use core_foundation::base::{CFType, TCFType};
 use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
+use io_kit_sys::types::io_object_t;
 use io_kit_sys::*;
 
 use super::UsbSocket;
