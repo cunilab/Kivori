@@ -1,6 +1,30 @@
 //! CPU and RAM monitoring: OS probes supply raw counters, the math here turns them into the
 //! percentages and the high-load cue the device shows.
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComputerLockSupport {
+    #[cfg(any(windows, target_os = "linux"))]
+    Available,
+    #[cfg(target_os = "linux")]
+    Unavailable,
+    #[cfg(not(any(windows, target_os = "linux")))]
+    Unsupported,
+}
+
+pub fn computer_lock_support() -> ComputerLockSupport {
+    #[cfg(windows)]
+    return ComputerLockSupport::Available;
+    #[cfg(target_os = "linux")]
+    return if super::linux::host_events::lock_available() {
+        ComputerLockSupport::Available
+    } else {
+        ComputerLockSupport::Unavailable
+    };
+    #[cfg(not(any(windows, target_os = "linux")))]
+    ComputerLockSupport::Unsupported
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn unix_local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
     unix_local_at(crate::ai::now_ms())

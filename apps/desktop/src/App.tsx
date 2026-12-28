@@ -39,6 +39,7 @@ import { migrateLegacyBuddy } from './features/display/legacy-buddy';
 import { HomePage } from './features/home/HomePage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { DisplaysPage } from './features/usage-display/DisplaysPage';
+import { TouchPage } from './features/usage-display/TouchPage';
 import { useUsageDisplaySettings } from './features/usage-display/settings';
 import { Onboarding } from './features/onboarding/Onboarding';
 import { AccessibilityAskDialog } from './features/permissions/AccessibilityAskDialog';
@@ -398,9 +399,7 @@ export function App(): ReactElement {
             ) : page === 'displays' ? (
               <DisplaysPage preferences={displayPreferences} connected={!!liveProduct} />
             ) : page === 'touch' ? (
-              <Page title={title} description={strings.deviceMenu.settingsSoon}>
-                {null}
-              </Page>
+              <TouchPage preferences={displayPreferences} />
             ) : page === 'settings' ? (
               <SettingsPage
                 connection={connection}

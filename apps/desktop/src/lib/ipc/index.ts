@@ -778,6 +778,19 @@ export async function setDisplayMode(mode: DisplayMode): Promise<void> {
   return unavailable();
 }
 
+/** Asks the platform whether it supports a screen lock request. */
+export async function getComputerLockSupport(): Promise<
+  'available' | 'unavailable' | 'unsupported'
+> {
+  if (isTauri()) {
+    const value = await invoke<unknown>('get_computer_lock_support');
+    if (value === 'available' || value === 'unavailable' || value === 'unsupported') return value;
+    throw new Error('Kivori: invalid computer lock support.');
+  }
+  if (import.meta.env.DEV) return 'available';
+  return unavailable();
+}
+
 /** Every bindable action: how each is verified and whether it is available here. */
 export async function listActionCatalog(): Promise<ActionCatalogEntryDto[]> {
   if (isTauri()) return parseCatalog(await invoke<unknown>('list_action_catalog'));

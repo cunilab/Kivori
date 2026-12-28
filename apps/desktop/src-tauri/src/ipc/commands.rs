@@ -399,6 +399,18 @@ pub fn set_buoy_settings(
     Ok(settings)
 }
 
+/// Checks the current desktop's support for a lock request without locking it.
+///
+/// # Errors
+/// Returns a fixed message if the check could not run.
+#[tauri::command]
+pub async fn get_computer_lock_support(
+) -> Result<crate::platform::system::ComputerLockSupport, String> {
+    tauri::async_runtime::spawn_blocking(crate::platform::system::computer_lock_support)
+        .await
+        .map_err(|_| "Could not check computer lock support.".to_string())
+}
+
 /// Sets the home view and what a double press shows (`cycle` = every view in turn).
 ///
 /// # Errors
