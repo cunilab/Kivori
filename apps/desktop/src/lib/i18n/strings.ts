@@ -82,7 +82,6 @@ export const strings = {
     brightness: 'Brightness',
     sound: 'Sound volume',
     sample: 'Face examples',
-    faceExample: '{face} example',
     usageFaceLabel: 'AI usage face',
     clockFaceLabel: 'Clock face',
     behavior: 'Display settings',

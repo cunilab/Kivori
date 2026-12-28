@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
 import { Button } from '@kivori/ui/components/button';
 import { Slider } from '@kivori/ui/components/slider';
@@ -177,15 +177,79 @@ function DisplayOrder({
   );
 }
 
-function FaceExample({ face, label }: { face: keyof typeof faces; label: string }): ReactElement {
+function FaceGroup<T extends keyof typeof faces>({
+  label,
+  options,
+  labels,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly T[];
+  labels: Record<T, string>;
+  value: T;
+  onChange: (value: T) => void;
+}): ReactElement {
+  const name = useId();
+  const heading = `${name}-heading`;
   return (
-    <img
-      src={faces[face]}
-      alt={format(t.faceExample, { face: label })}
-      width={48}
-      height={48}
-      className="size-12 shrink-0 rounded-full"
-    />
+    <fieldset role="radiogroup" aria-labelledby={heading} className="min-w-0">
+      <legend id={heading} className="mb-2 text-sm font-medium">
+        {label}
+      </legend>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(5rem,1fr))]">
+        {options.map((option) => (
+          <label
+            key={option}
+            className="relative grid min-w-0 cursor-pointer content-start justify-items-center gap-2 rounded-md border p-2 text-center text-xs leading-tight hover:bg-muted has-checked:border-primary has-checked:bg-muted has-checked:font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option}
+              checked={value === option}
+              onChange={() => onChange(option)}
+              className="absolute start-1.5 top-1.5 size-3.5 accent-primary"
+            />
+            <img
+              src={faces[option]}
+              alt=""
+              width={64}
+              height={64}
+              className="aspect-square h-auto w-full max-w-16 rounded-full"
+            />
+            <span className="wrap-break-word">{labels[option]}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function FaceChoices({
+  settings,
+  change,
+}: {
+  settings: DisplaySettings;
+  change: UsageDisplaySettings['change'];
+}): ReactElement {
+  return (
+    <div className="grid gap-4">
+      <FaceGroup
+        label={t.usageFaceLabel}
+        options={USAGE_FACES}
+        labels={t.usageFace}
+        value={settings.usageFace}
+        onChange={(usageFace) => change((base) => ({ ...base, usageFace }))}
+      />
+      <FaceGroup
+        label={t.clockFaceLabel}
+        options={CLOCK_FACES}
+        labels={t.clockFace}
+        value={settings.clockFace}
+        onChange={(clockFace) => change((base) => ({ ...base, clockFace }))}
+      />
+    </div>
   );
 }
 
@@ -215,30 +279,7 @@ export function FirstDisplayChoice({
           });
         }}
       />
-      {first === 'usage' && (
-        <div className="flex items-end gap-2">
-          <FaceExample face={settings.usageFace} label={t.usageFace[settings.usageFace]} />
-          <Choice
-            label={t.usageFaceLabel}
-            options={USAGE_FACES}
-            labels={t.usageFace}
-            value={settings.usageFace}
-            onChange={(usageFace) => change((base) => ({ ...base, usageFace }))}
-          />
-        </div>
-      )}
-      {first === 'clock' && (
-        <div className="flex items-end gap-2">
-          <FaceExample face={settings.clockFace} label={t.clockFace[settings.clockFace]} />
-          <Choice
-            label={t.clockFaceLabel}
-            options={CLOCK_FACES}
-            labels={t.clockFace}
-            value={settings.clockFace}
-            onChange={(clockFace) => change((base) => ({ ...base, clockFace }))}
-          />
-        </div>
-      )}
+      <FaceChoices settings={settings} change={change} />
       <SettingsError preferences={preferences} />
     </div>
   );
@@ -258,27 +299,8 @@ function DisplayPreferences({
   const volume = volumeDraft ?? settings.volume;
   return (
     <>
-      <section aria-label={t.sample} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
-        <div className="flex items-end gap-2">
-          <FaceExample face={settings.usageFace} label={t.usageFace[settings.usageFace]} />
-          <Choice
-            label={t.usageFaceLabel}
-            options={USAGE_FACES}
-            labels={t.usageFace}
-            value={settings.usageFace}
-            onChange={(value) => set('usageFace', value)}
-          />
-        </div>
-        <div className="flex items-end gap-2">
-          <FaceExample face={settings.clockFace} label={t.clockFace[settings.clockFace]} />
-          <Choice
-            label={t.clockFaceLabel}
-            options={CLOCK_FACES}
-            labels={t.clockFace}
-            value={settings.clockFace}
-            onChange={(value) => set('clockFace', value)}
-          />
-        </div>
+      <section aria-label={t.sample} className="rounded-lg border p-3">
+        <FaceChoices settings={settings} change={change} />
       </section>
       <section aria-label={t.behavior} className="grid gap-4 rounded-lg border p-3">
         <div className="flex items-center justify-between gap-4">

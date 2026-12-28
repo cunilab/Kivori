@@ -1,10 +1,66 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import * as ipc from '@/lib/ipc';
-import { BUOY_DISPLAYS, type BuoySettingsDto } from '@/lib/ipc/types';
-import { DisplaysPage } from './DisplaysPage';
+import { mockGetBuoySettings } from '@/lib/ipc/mock';
+import {
+  BUOY_CLOCK_FACES,
+  BUOY_DISPLAYS,
+  BUOY_USAGE_FACES,
+  type BuoySettingsDto,
+} from '@/lib/ipc/types';
+import { DisplaysPage, FirstDisplayChoice } from './DisplaysPage';
 import { useUsageDisplaySettings } from './settings';
+
+it.each(['Displays', 'setup'] as const)(
+  'chooses a face by picture or keyboard in %s',
+  async (page) => {
+    const initial = {
+      ...mockGetBuoySettings(),
+      usageFace: 'livingSeaB',
+      clockFace: 'digital',
+    } satisfies BuoySettingsDto;
+    const read = vi.spyOn(ipc, 'getBuoySettings').mockResolvedValue(initial);
+    const write = vi.spyOn(ipc, 'setBuoySettings').mockImplementation(async (settings) => settings);
+    function Panel() {
+      const preferences = useUsageDisplaySettings(true);
+      return page === 'Displays' ? (
+        <DisplaysPage preferences={preferences} connected />
+      ) : (
+        <FirstDisplayChoice preferences={preferences} />
+      );
+    }
+    try {
+      const user = userEvent.setup();
+      render(<Panel />);
+      const usage = within(await screen.findByRole('radiogroup', { name: 'AI usage face' }));
+      const clock = within(screen.getByRole('radiogroup', { name: 'Clock face' }));
+      expect(usage.getAllByRole('radio')).toHaveLength(BUOY_USAGE_FACES.length);
+      expect(clock.getAllByRole('radio')).toHaveLength(BUOY_CLOCK_FACES.length);
+      const rings = usage.getByRole('radio', { name: 'Rings' });
+      const picture = rings.closest('label')?.querySelector('img');
+      expect(picture).toBeVisible();
+      await user.click(picture!);
+      expect(rings).toBeChecked();
+      const digital = clock.getByRole('radio', { name: 'Digital' });
+      digital.focus();
+      await user.keyboard('{ArrowRight}');
+      const hands = clock.getByRole('radio', { name: 'Hands' });
+      expect(hands).toHaveFocus();
+      expect(hands).toBeChecked();
+      await waitFor(() =>
+        expect(write).toHaveBeenLastCalledWith({
+          ...initial,
+          usageFace: 'rings',
+          clockFace: 'hands',
+        }),
+      );
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  },
+);
 
 it('keeps the last display on and keeps keyboard focus on a moved row', async () => {
   const initial: BuoySettingsDto = {
