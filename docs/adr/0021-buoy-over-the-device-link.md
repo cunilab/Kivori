@@ -59,6 +59,14 @@ The app validates the creation time and ownership of a candidate window before r
 This evidence identifies a window. Tab selection remains with the host program. The process and
 window identities stay in native memory on the same PC.
 
+Wire revision 0.8 appends tag 42 behind the optional `USAGE_SCREEN_V1` bit and the
+`usage-display` Cargo feature. A report carries the selected face, the visible layer and its
+renderer inputs, and a counter of settled physical taps. The counter starts at zero on each
+connection. The device sends at most two reports a second after the panel accepts a frame and
+leaves the link queue available for controls. The desktop uses the same renderer as the device
+and clears the preview when its session changes or its last report is two seconds old.
+Revision 0.7 peers keep their displays and settings. Pip builds continue to advertise revision 0.7.
+
 ## Consequences
 
 The catalog and shared crates are Pip build inputs, so Pip's next image and build ID change. Old

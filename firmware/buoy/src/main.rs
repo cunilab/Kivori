@@ -426,6 +426,7 @@ fn main() -> ! {
     };
     let mut tiles = Tiles::new();
     let mut drawn: Option<Picture> = None;
+    let mut drawn_at = 0;
     let mut next_frame = 0;
     let mut lit = false;
     let mut current_brightness = 0;
@@ -457,9 +458,14 @@ fn main() -> ! {
             link.send_control(control);
         }
         link.consume(usb::write(link.outgoing()));
-        let (picture, brightness) =
-            with_tick(|tick| (tick.app.picture(now), tick.app.brightness()))
-                .expect("touch tick is installed");
+        let (picture, brightness, taps) = with_tick(|tick| {
+            (
+                tick.app.picture(now),
+                tick.app.brightness(),
+                tick.app.settled_taps(),
+            )
+        })
+        .expect("touch tick is installed");
         if lit && current_brightness != brightness {
             let duty = config::BACKLIGHT_STEPS[usize::from(brightness - 1)];
             let _ = backlight
@@ -470,6 +476,9 @@ fn main() -> ! {
         let redraw =
             drawn != Some(picture) || (screens::is_animated(&picture) && now >= next_frame);
         if !(redraw || (retry_transfer && now >= next_frame)) {
+            if !retry_transfer {
+                link.report_screen(&picture, drawn_at, taps, now);
+            }
             // The next tick wakes the core.
             cortex_m::asm::wfi();
             continue;
@@ -486,6 +495,7 @@ fn main() -> ! {
             let mut canvas = Canvas::new(framebuffer).with_checkpoint(&mut checkpoint);
             screens::draw(&mut canvas, &picture, now);
             drawn = Some(picture);
+            drawn_at = now as u32;
         }
         if core::mem::take(&mut nudge_cue.wrote_tile) {
             tiles.invalidate_at(NUDGE_X, NUDGE_Y);
@@ -521,6 +531,9 @@ fn main() -> ! {
         if core::mem::take(&mut nudge_cue.wrote_tile) {
             tiles.invalidate_at(NUDGE_X, NUDGE_Y);
             retry_transfer = true;
+        }
+        if !retry_transfer {
+            link.report_screen(&picture, drawn_at, taps, now);
         }
         if !lit && !retry_transfer {
             let duty = config::BACKLIGHT_STEPS[usize::from(brightness - 1)];

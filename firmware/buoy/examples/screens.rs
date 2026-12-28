@@ -39,6 +39,17 @@ fn render(picture: Picture, time_ms: u64) -> Vec<u8> {
     rgb
 }
 
+#[test]
+fn screen_reports_render_the_same_pixels_as_the_firmware() {
+    for (name, picture) in pictures() {
+        if matches!(picture.link, LinkState::Connected(_)) {
+            let report = kivori_buoy::report::capture(&picture, 420, 1).unwrap();
+            let mirror = kivori_buoy::report::picture(&report).unwrap();
+            assert!(render(picture, 420) == render(mirror, 420), "{name}");
+        }
+    }
+}
+
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0_u32;
     for &byte in data {

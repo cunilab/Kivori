@@ -1,5 +1,29 @@
 [
   {
+    "path": "apps/desktop/src-tauri/Cargo.toml",
+    "text": "usage-screen-renderer = { package = \"kivori-buoy\", path = \"../../../firmware/buoy\", default-features = false }",
+    "count": 1,
+    "reason": "Uses the same hardware-free renderer as the device for live screen frames."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "use kivori_protocol::buoy::displays::{ClockFace, UsageFace};",
+    "count": 1,
+    "reason": "Names choices from the existing usage display wire contract in the renderer response."
+  },
+  {
+    "path": "crates/kivori-protocol/src/usage_screen.rs",
+    "text": "use crate::buoy::displays::{",
+    "count": 1,
+    "reason": "Reuses the existing wire types to report the visible frame."
+  },
+  {
+    "path": "crates/kivori-protocol/src/usage_screen.rs",
+    "text": "use crate::buoy::{Account, Agents, Alert, LocalTime, ResultKind, Usage};",
+    "count": 1,
+    "reason": "Reuses bounded wire payloads already understood by the device renderer."
+  },
+  {
     "path": "apps/desktop/src/features/usage-display/settings.ts",
     "text": "import { getBuoySettings as readSettings, setBuoySettings as saveSettings } from '@/lib/ipc';",
     "count": 1,

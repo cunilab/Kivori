@@ -89,6 +89,7 @@ pub struct AppState {
     pub device_studio_enabled: bool,
     /// Latest projected connection snapshot — written by the device thread, read by commands/events.
     pub status: Arc<Mutex<ConnectionStatusDto>>,
+    pub usage_screen: crate::ipc::usage_screen::ScreenReports,
     /// Latest desk projection (mode, monitoring, last action), written by the device thread.
     pub desk_status: Arc<Mutex<DeskStatusDto>>,
     /// Session-only typed activity ring.
@@ -163,6 +164,7 @@ impl AppState {
         Self {
             device_studio_enabled,
             status,
+            usage_screen: crate::ipc::usage_screen::ScreenReports::default(),
             desk_status: Arc::new(Mutex::new(crate::ipc::dto::initial_desk_status(
                 &ResolvedConfig::default(),
             ))),

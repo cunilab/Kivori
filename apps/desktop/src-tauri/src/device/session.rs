@@ -86,7 +86,8 @@ impl Default for SessionConfig {
                 .union(Capabilities::HELD_TURN_MODE_V1)
                 .union(Capabilities::BUOY_LINK_V1)
                 .union(Capabilities::BUOY_ATTENTION_V1)
-                .union(Capabilities::BUOY_DISPLAYS_V1),
+                .union(Capabilities::BUOY_DISPLAYS_V1)
+                .union(Capabilities::USAGE_SCREEN_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -156,6 +157,7 @@ pub struct Session {
     pending_picks: Vec<ProfilePick>,
     pending_buoy_actions: heapless::Vec<kivori_protocol::buoy::Action, 8>,
     pending_buoy_controls: heapless::Vec<QueuedControl, 8>,
+    usage_screen: Option<kivori_protocol::usage_screen::Report>,
     last_mascot_action_applied: Option<MascotActionApplied>,
     connection_generation: u32,
     activity: Vec<SessionActivity>,
@@ -212,6 +214,7 @@ impl Session {
             pending_picks: Vec::new(),
             pending_buoy_actions: heapless::Vec::new(),
             pending_buoy_controls: heapless::Vec::new(),
+            usage_screen: None,
             last_mascot_action_applied: None,
             connection_generation: 0,
             activity: Vec::new(),
@@ -400,6 +403,10 @@ impl Session {
     /// arrived, so what limits its lifetime counts from the time that comes with it.
     pub fn take_buoy_controls(&mut self) -> heapless::Vec<QueuedControl, 8> {
         std::mem::take(&mut self.pending_buoy_controls)
+    }
+
+    pub fn take_usage_screen(&mut self) -> Option<kivori_protocol::usage_screen::Report> {
+        self.usage_screen.take()
     }
 
     /// Sequence assigned to the next outbound frame, for matching a usage snapshot to its details.
@@ -1229,6 +1236,13 @@ impl Session {
             {
                 let _ = self.pending_buoy_controls.push((control, self.drained_at));
             }
+            Message::UsageScreen(report)
+                if self.current_session == Some(report.session)
+                    && self.negotiated_caps.contains(Capabilities::USAGE_SCREEN_V1)
+                    && self.supports_buoy_displays() =>
+            {
+                self.usage_screen = Some(report);
+            }
             // The device is ending the session: no connection, no session identity.
             Message::Bye(_) => {
                 self.clear_session_identity();
@@ -1325,6 +1339,7 @@ impl Session {
         self.pending_picks.clear();
         self.pending_buoy_actions.clear();
         self.pending_buoy_controls.clear();
+        self.usage_screen = None;
         self.rx.clear();
         self.discard_rx = false;
         self.reported = None;

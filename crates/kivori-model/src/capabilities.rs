@@ -133,6 +133,9 @@ impl Capabilities {
     /// Bit 24 — Buoy display settings, extra readings and desktop controls.
     pub const BUOY_DISPLAYS_V1: Capabilities = Capabilities(1 << 24);
 
+    /// Bit 25 — a device reports its current usage display and settled physical taps.
+    pub const USAGE_SCREEN_V1: Capabilities = Capabilities(1 << 25);
+
     /// Creates a capability set from a raw bitmask.
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {

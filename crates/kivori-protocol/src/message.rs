@@ -516,4 +516,7 @@ pub enum Message {
     /// Tag 41 — desktop control outcome (`BUOY_DISPLAYS_V1`).
     #[cfg(feature = "usage-display")]
     BuoyControlResult(crate::buoy::displays::ControlResult),
+    /// Tag 42 — device screen and settled taps on this session (`USAGE_SCREEN_V1`).
+    #[cfg(feature = "usage-display")]
+    UsageScreen(crate::usage_screen::Report),
 }

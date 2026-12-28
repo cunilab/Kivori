@@ -2219,7 +2219,7 @@ dependencies = [
 
 [[package]]
 name = "kivori-buoy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "heapless 0.9.3",
  "kivori-model",
@@ -2235,6 +2235,7 @@ dependencies = [
  "heapless 0.9.3",
  "kivori-asset-compiler",
  "kivori-assets",
+ "kivori-buoy",
  "kivori-framebuffer",
  "kivori-model",
  "kivori-protocol",

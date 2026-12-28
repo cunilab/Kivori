@@ -55,7 +55,7 @@ use crate::platform::{self, ActionAvailability, VolumeBackend};
 use crate::presentation::{PresentationResolver, ProductSnapshot};
 use crate::runtime::buoy::BuoyRuntime;
 use crate::runtime::lifecycle;
-use crate::runtime::state::DeviceCommand;
+use crate::runtime::state::{AppState, DeviceCommand};
 use kivori_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
 use kivori_model::internals::DeviceInternals;
 use kivori_model::{Capabilities, CompanionState, ConnectionState, MascotPersonality};
@@ -735,6 +735,15 @@ fn device_loop(
                     .pump(open_link, &mut manager, &mut orchestrator)
                     .and_then(|()| {
                         if manager.state().can_drive_device() && !flash.is_busy() {
+                            if let Some(report) = session.take_usage_screen() {
+                                if let Some(state) = app.try_state::<AppState>() {
+                                    state.usage_screen.update(
+                                        session.connection_generation(),
+                                        Instant::now(),
+                                        report,
+                                    );
+                                }
+                            }
                             usage_display.drive(&app, open_link, &mut session)
                         } else {
                             usage_display.disconnect();

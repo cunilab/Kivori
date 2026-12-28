@@ -7,6 +7,7 @@ use kivori_protocol::buoy::displays::{
     ClockFace, Control, ControlKind, ControlStatus, Display, DisplaySettings, Hold, Load, Media,
     UsageDetail, UsageDetails, UsageFace, Welcome,
 };
+pub use kivori_protocol::buoy::screen::Notice as Sign;
 use kivori_protocol::buoy::{
     Action, ActionKind, AgentState, Agents, Alert, AlertKind, LocalTime, ResultKind, Usage,
 };
@@ -90,18 +91,6 @@ impl Screen {
             Display::Load => Self::Load,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sign {
-    Quiet,
-    Awake,
-    Tickle,
-    Pending,
-    NotConfirmed,
-    Result(ResultKind),
-    FocusDone,
-    Control(ControlStatus),
 }
 
 /// Everything needed to draw, taken as a small copy before starting the display transfer.
@@ -366,6 +355,7 @@ pub struct App {
     nudged: bool,
     slide_at: Option<u64>,
     focus_done_pending: bool,
+    settled_taps: u32,
 }
 
 impl Default for App {
@@ -402,6 +392,7 @@ impl App {
             nudged: false,
             slide_at: None,
             focus_done_pending: false,
+            settled_taps: 0,
         }
     }
 
@@ -575,6 +566,7 @@ impl App {
         self.latest_alert = None;
         self.seen = None;
         self.tap = None;
+        self.settled_taps = 0;
         self.nudged = false;
         self.slide_at = None;
         self.deferred = None;
@@ -812,10 +804,13 @@ impl App {
         }
         match gesture {
             Gesture::Tap => {
-                self.tap = self.contact.map(|contact| Tap {
-                    layer: contact.held.layer,
-                    open_agent: contact.open_agent,
-                });
+                self.tap = self
+                    .contact
+                    .filter(|contact| contact.held.link == self.link)
+                    .map(|contact| Tap {
+                        layer: contact.held.layer,
+                        open_agent: contact.open_agent,
+                    });
                 if matches!(
                     self.tap,
                     Some(Tap {
@@ -832,6 +827,7 @@ impl App {
             Gesture::TapSettled => {
                 self.nudged = false;
                 if let Some(tap) = self.tap.take() {
+                    self.settled_taps = self.settled_taps.wrapping_add(1);
                     self.settle_tap(tap, now);
                 }
             }
@@ -1113,6 +1109,10 @@ impl App {
 
     pub const fn brightness(&self) -> u8 {
         self.displays.settings.brightness
+    }
+
+    pub const fn settled_taps(&self) -> u32 {
+        self.settled_taps
     }
 
     pub const fn nudged(&self) -> bool {

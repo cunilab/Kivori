@@ -25,6 +25,21 @@ fn preferences(app: &mut App, session: u32, settings: DisplaySettings, now: u64)
 }
 
 #[test]
+fn only_a_settled_tap_from_this_connection_is_reported() {
+    let mut app = App::new();
+    app.receive(Event::DisplaysConnected(1), 0);
+    preferences(&mut app, 1, DisplaySettings::default(), 0);
+    sample(&mut app, true, 1, 60);
+    sample(&mut app, false, 60, 81);
+    assert_eq!(app.settled_taps(), 0);
+    sample(&mut app, false, 81, 600);
+    assert_eq!(app.settled_taps(), 1);
+    app.receive(Event::DisplaysConnected(2), 700);
+    preferences(&mut app, 2, DisplaySettings::default(), 700);
+    assert_eq!(app.settled_taps(), 0);
+}
+
+#[test]
 fn changing_volume_sounds_once_and_initial_settings_are_silent() {
     let mut app = App::new();
     app.receive(Event::DisplaysConnected(1), 0);

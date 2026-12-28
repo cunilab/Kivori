@@ -40,6 +40,7 @@ import { HomePage } from './features/home/HomePage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { DisplaysPage } from './features/usage-display/DisplaysPage';
 import { TouchPage } from './features/usage-display/TouchPage';
+import { UsageHome } from './features/usage-display/UsageHome';
 import { useUsageDisplaySettings } from './features/usage-display/settings';
 import { Onboarding } from './features/onboarding/Onboarding';
 import { AccessibilityAskDialog } from './features/permissions/AccessibilityAskDialog';
@@ -369,18 +370,16 @@ export function App(): ReactElement {
               />
             ) : page === 'home' &&
               (liveProduct || ui === 'disconnected') &&
+              product &&
               features.includes('usage-displays') ? (
-              <Page title={nav.home} description={product?.displayName ?? ''}>
-                <div className="flex flex-wrap gap-2">
-                  {features
-                    .map((feature) => FEATURE_PAGES[feature])
-                    .map(({ id, label }) => (
-                      <Button key={id} variant="outline" onClick={() => go(id)}>
-                        {label}
-                      </Button>
-                    ))}
-                </div>
-              </Page>
+              <UsageHome
+                productName={product.displayName}
+                connection={connection}
+                actions={features
+                  .map((feature) => FEATURE_PAGES[feature].id)
+                  .filter((id) => id === 'displays' || id === 'ai' || id === 'touch')}
+                onNavigate={go}
+              />
             ) : page === 'home' ? (
               <HomePage
                 connection={connection}

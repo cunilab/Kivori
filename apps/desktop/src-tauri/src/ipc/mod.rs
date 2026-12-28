@@ -11,3 +11,4 @@ pub mod commands;
 pub mod dto;
 pub mod events;
 pub mod gnome;
+pub mod usage_screen;

@@ -16,6 +16,8 @@ pub mod handshake;
 pub mod identity;
 pub mod message;
 pub mod negotiate;
+#[cfg(feature = "usage-display")]
+pub mod usage_screen;
 
 pub use codec::{decode_message, encode_message, SeqClass, SequenceTracker};
 pub use error::{ByeReason, ErrorCategory, ProtoError};
@@ -34,6 +36,10 @@ pub use negotiate::negotiate;
 /// Current protocol major version.
 pub const PROTOCOL_MAJOR: u16 = 0;
 /// Current protocol minor version.
+#[cfg(feature = "usage-display")]
+pub const PROTOCOL_MINOR: u16 = 8;
+/// Current protocol minor version for builds without the usage display extension.
+#[cfg(not(feature = "usage-display"))]
 pub const PROTOCOL_MINOR: u16 = 7;
 /// Frame magic (`"KV"`, little-endian `0x4B56`).
 pub const MAGIC: u16 = 0x4B56;

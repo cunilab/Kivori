@@ -25,5 +25,11 @@ pub fn negotiate(
     } else {
         common
     };
+    #[cfg(feature = "usage-display")]
+    let common = if minor < 8 {
+        Capabilities::from_bits(common.bits() & !Capabilities::USAGE_SCREEN_V1.bits())
+    } else {
+        common
+    };
     (minor, common)
 }

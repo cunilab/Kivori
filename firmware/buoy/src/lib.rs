@@ -12,5 +12,6 @@ pub mod font;
 pub mod gesture;
 pub mod link;
 pub mod melody;
+pub mod report;
 pub mod screens;
 pub mod tiles;

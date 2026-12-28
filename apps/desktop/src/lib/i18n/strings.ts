@@ -136,6 +136,21 @@ export const strings = {
     checking: 'Checking this computer…',
     checkFailed: 'Could not check this choice on your computer.',
   },
+  usageHome: {
+    connected: '{product} is connected',
+    unplugged: '{product} is unplugged',
+    offline: 'Settings reach your device the next time you plug it in.',
+    oldFirmware: 'This firmware does not report the screen.',
+    missingFrame: 'The device screen is unavailable right now.',
+    frameLabel: 'Device screen: {state}',
+    notice: 'Device message',
+    alert: 'Alert',
+    actions: {
+      displays: 'Choose what the device shows.',
+      ai: 'See account usage and set up alerts.',
+      touch: 'See what each gesture does.',
+    },
+  },
   settings: {
     title: 'Settings',
     description: 'Appearance, startup, updates and tools for this computer.',

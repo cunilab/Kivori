@@ -6,6 +6,7 @@
 //                     drop `./mock` from production bundles).
 //   • Production, not Tauri → throw. Production NEVER silently falls back to mock behaviour.
 
+import { PREVIEW_DIM } from './types';
 import type {
   AiAccountChange,
   AiHookPreviewDto,
@@ -788,6 +789,36 @@ export async function getComputerLockSupport(): Promise<
     throw new Error('Kivori: invalid computer lock support.');
   }
   if (import.meta.env.DEV) return 'available';
+  return unavailable();
+}
+
+export interface UsageScreenFrame {
+  taps: number;
+  face: number;
+  layer: number;
+  pixels: Uint8ClampedArray | null;
+}
+
+/** Fetches the last verified frame for exactly this connection. */
+export async function getUsageScreen(
+  generation: number,
+  includePixels: boolean,
+): Promise<UsageScreenFrame | null> {
+  if (isTauri()) {
+    const buffer = await invoke<ArrayBuffer>('get_usage_screen', { generation, includePixels });
+    if (buffer.byteLength === 0) return null;
+    if (buffer.byteLength !== 6 + (includePixels ? PREVIEW_DIM * PREVIEW_DIM * 4 : 0)) {
+      throw new Error('Kivori: invalid screen frame.');
+    }
+    const view = new DataView(buffer);
+    return {
+      taps: view.getUint32(0, true),
+      face: view.getUint8(4),
+      layer: view.getUint8(5),
+      pixels: includePixels ? new Uint8ClampedArray(buffer, 6) : null,
+    };
+  }
+  if (import.meta.env.DEV) return null;
   return unavailable();
 }
 

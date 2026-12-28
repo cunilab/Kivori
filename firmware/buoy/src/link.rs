@@ -1,6 +1,6 @@
 //! Hardware-neutral device side of the CDC link, used by the board and simulator.
 
-use crate::app::LinkState;
+use crate::app::{LinkState, Picture};
 use heapless::{Deque, Vec};
 use kivori_model::{Capabilities, ProtocolVersion};
 use kivori_protocol::{
@@ -11,12 +11,14 @@ use kivori_protocol::{
 
 const SILENCE_MS: u64 = 4_000;
 const UPDATE_MS: u64 = 120_000;
+const SCREEN_REPORT_MS: u64 = 500;
 const VERSION: ProtocolVersion = ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR);
 const CAPS: Capabilities = Capabilities::PRODUCT_IDENTITY_V1
     .union(Capabilities::HOST_TAKEOVERS_V1)
     .union(Capabilities::BUOY_LINK_V1)
     .union(Capabilities::BUOY_ATTENTION_V1)
-    .union(Capabilities::BUOY_DISPLAYS_V1);
+    .union(Capabilities::BUOY_DISPLAYS_V1)
+    .union(Capabilities::USAGE_SCREEN_V1);
 
 /// The RP2040 CDC bootloader gesture, matching Pip.
 pub const fn requests_bootloader(baud: u32, dtr: bool) -> bool {
@@ -43,6 +45,7 @@ pub struct Link {
     waiting: Option<(u32, Ready)>,
     online: Option<(u32, Capabilities)>,
     last_rx: u64,
+    next_screen_report: u64,
     update_until: Option<u64>,
     device_id: DeviceId,
 }
@@ -58,6 +61,7 @@ impl Link {
             waiting: None,
             online: None,
             last_rx: 0,
+            next_screen_report: 0,
             update_until: None,
             device_id,
         }
@@ -166,6 +170,7 @@ impl Link {
         self.waiting = None;
         self.tx.clear();
         self.update_until = None;
+        self.next_screen_report = 0;
         self.sequence = SequenceTracker::new();
         self.sequence.classify(seq);
         if !hello
@@ -235,6 +240,23 @@ impl Link {
             nonce == control.session && caps.contains(Capabilities::BUOY_DISPLAYS_V1)
         }) {
             self.send(&Message::BuoyControl(control));
+        }
+    }
+
+    pub fn report_screen(&mut self, picture: &Picture, drawn_ms: u32, taps: u32, now: u64) {
+        let Some((nonce, caps)) = self.online else {
+            return;
+        };
+        if !caps.contains(Capabilities::USAGE_SCREEN_V1)
+            || !self.tx.is_empty()
+            || now < self.next_screen_report
+            || picture.link != LinkState::Connected(nonce)
+        {
+            return;
+        }
+        if let Some(report) = crate::report::capture(picture, drawn_ms, taps) {
+            self.send(&Message::UsageScreen(report));
+            self.next_screen_report = now + SCREEN_REPORT_MS;
         }
     }
 

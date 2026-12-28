@@ -253,6 +253,39 @@ impl Rig {
 }
 
 #[test]
+fn screen_reports_cross_only_the_negotiated_link_and_count_settled_taps() {
+    let mut rig = Rig::new(SessionConfig::default());
+    rig.connect();
+    rig.configure(DisplaySettings::default(), false);
+    let picture = rig.picture();
+    rig.link.report_screen(&picture, 0, 0, 0);
+    rig.exchange();
+    let first = rig.session.take_usage_screen().unwrap();
+    assert_eq!(first.session, rig.session.current_session().unwrap());
+    assert_eq!(first.taps, 0);
+    rig.tap();
+    rig.sample(false, 500);
+    let now = rig.now;
+    let picture = rig.picture();
+    rig.link
+        .report_screen(&picture, now as u32, rig.buoy.settled_taps(), now);
+    rig.exchange();
+    assert_eq!(rig.session.take_usage_screen().unwrap().taps, 1);
+
+    let mut older = Rig::new(SessionConfig {
+        protocol_version: ProtocolVersion::new(PROTOCOL_MAJOR, 7),
+        ..SessionConfig::default()
+    });
+    older.connect();
+    older.configure(DisplaySettings::default(), false);
+    assert!(older.session.supports_buoy_displays());
+    let picture = older.picture();
+    older.link.report_screen(&picture, 0, 0, 0);
+    older.exchange();
+    assert!(older.session.take_usage_screen().is_none());
+}
+
+#[test]
 fn refused_focus_shows_the_waiting_result_then_restores_the_popup_silently() {
     let mut rig = Rig::part_one();
     rig.open_result = ResultKind::KivoriWaiting;
