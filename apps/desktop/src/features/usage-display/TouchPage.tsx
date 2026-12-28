@@ -4,15 +4,13 @@ import { strings } from '@/lib/i18n/strings';
 import { getComputerLockSupport, listActionCatalog } from '@/lib/ipc';
 import type { ActionCatalogEntryDto } from '@/lib/ipc/types';
 import type { UsageDisplaySettings } from './settings';
+import { SettingsError } from './SettingsError';
 
 const t = strings.usageTouch;
 type LockSupport = Awaited<ReturnType<typeof getComputerLockSupport>>;
 
-export function TouchPage({
-  preferences: { settings, error, change },
-}: {
-  preferences: UsageDisplaySettings;
-}): ReactElement {
+export function TouchPage({ preferences }: { preferences: UsageDisplaySettings }): ReactElement {
+  const { settings, change } = preferences;
   const [lock, setLock] = useState<LockSupport | 'failed' | null>(null);
   const [mic, setMic] = useState<ActionCatalogEntryDto | 'failed' | null>(null);
   useEffect(() => {
@@ -91,11 +89,7 @@ export function TouchPage({
           <dd className="text-muted-foreground">{t.tripleTapDetail}</dd>
         </div>
       </dl>
-      {error && (
-        <p role="alert" className="rounded-lg border border-destructive p-3 text-sm">
-          {error}
-        </p>
-      )}
+      <SettingsError preferences={preferences} />
       <fieldset className="grid gap-3 rounded-lg border p-3">
         <legend className="px-1 text-sm font-medium">{t.hold}</legend>
         <p className="text-sm text-muted-foreground">{t.holdDetail}</p>

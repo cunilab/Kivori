@@ -15,6 +15,7 @@ import {
   type BuoySettingsDto as DisplaySettings,
 } from '@/lib/ipc/types';
 import { faceExamples as faces } from './face-examples';
+import { SettingsError } from './SettingsError';
 import type { UsageDisplaySettings } from './settings';
 
 const t = strings.usageDisplay;
@@ -189,11 +190,12 @@ function FaceExample({ face, label }: { face: keyof typeof faces; label: string 
 }
 
 export function FirstDisplayChoice({
-  preferences: { settings, change, error },
+  preferences,
 }: {
   preferences: UsageDisplaySettings;
 }): ReactElement | null {
-  if (!settings) return error ? <p role="alert">{error}</p> : null;
+  const { settings, change } = preferences;
+  if (!settings) return <SettingsError preferences={preferences} />;
   const first = settings.order.find((display) => settings.enabled[DISPLAYS.indexOf(display)]);
   if (!first) return null;
   return (
@@ -237,7 +239,7 @@ export function FirstDisplayChoice({
           />
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      <SettingsError preferences={preferences} />
     </div>
   );
 }
@@ -360,7 +362,7 @@ function DisplayPreferences({
 }
 
 export function DisplaysPage({
-  preferences: { settings, error, change },
+  preferences,
   connected,
   supported = connected,
 }: {
@@ -368,17 +370,14 @@ export function DisplaysPage({
   connected: boolean;
   supported?: boolean;
 }): ReactElement {
+  const { settings, change } = preferences;
   return (
     <Page title={strings.navigation.displays} description={t.description}>
       {!connected && settings && <p className="text-sm text-muted-foreground">{t.savedOffline}</p>}
       {connected && !supported && settings && (
         <p className="text-sm text-muted-foreground">{t.savedForUpdate}</p>
       )}
-      {error && (
-        <p role="alert" className="rounded-lg border border-destructive p-3 text-sm">
-          {error}
-        </p>
-      )}
+      <SettingsError preferences={preferences} />
       {settings && (
         <>
           <DisplayOrder settings={settings} change={change} />

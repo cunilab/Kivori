@@ -1,7 +1,10 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as ipc from '@/lib/ipc';
 import { BUOY_DISPLAYS, type BuoySettingsDto } from '@/lib/ipc/types';
+import { DisplaysPage } from './DisplaysPage';
+import { TouchPage } from './TouchPage';
 import { useUsageDisplaySettings } from './settings';
 
 const saved: BuoySettingsDto = {
@@ -18,6 +21,35 @@ const saved: BuoySettingsDto = {
 };
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each(['Displays', 'Touch'] as const)('retries a failed settings read from %s', async (page) => {
+  const read = vi
+    .spyOn(ipc, 'getBuoySettings')
+    .mockRejectedValueOnce(new Error('Settings are temporarily unavailable.'))
+    .mockResolvedValueOnce(saved);
+  function Panel() {
+    const preferences = useUsageDisplaySettings(true);
+    return page === 'Displays' ? (
+      <DisplaysPage preferences={preferences} connected={false} />
+    ) : (
+      <TouchPage preferences={preferences} />
+    );
+  }
+  const user = userEvent.setup();
+  render(<Panel />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Settings are temporarily unavailable.',
+  );
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  const control =
+    page === 'Displays'
+      ? screen.getByRole('switch', { name: 'AI usage' })
+      : screen.getByRole('radio', { name: 'Quiet mode' });
+  expect(control).toBeEnabled();
+  expect(control).toBeChecked();
+  expect(read).toHaveBeenCalledTimes(2);
+});
 
 it('reverts a rejected change and saves the next change against the saved settings', async () => {
   vi.spyOn(ipc, 'getBuoySettings').mockResolvedValue(saved);

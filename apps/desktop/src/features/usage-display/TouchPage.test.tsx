@@ -20,7 +20,15 @@ it('explains unavailable hold choices and leaves Quiet mode available', async ()
   ]);
   try {
     render(
-      <TouchPage preferences={{ settings: mockGetBuoySettings(), error: null, change: vi.fn() }} />,
+      <TouchPage
+        preferences={{
+          settings: mockGetBuoySettings(),
+          error: null,
+          change: vi.fn(),
+          retrying: false,
+          retryLoad: vi.fn(),
+        }}
+      />,
     );
     expect(await screen.findByText('No microphone found.')).toBeVisible();
     expect(screen.getByText('Lock is not available on this computer.')).toBeVisible();

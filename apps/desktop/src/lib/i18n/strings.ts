@@ -69,6 +69,7 @@ export const strings = {
     savedOffline: 'Settings reach your device the next time you plug it in.',
     savedForUpdate: 'Update your device firmware to apply these display settings.',
     loadFailed: 'Could not read display settings.',
+    retryLoad: 'Try again',
     saveFailed: 'Could not save the change. The saved value has been restored.',
     oneStaysOn: 'Keep at least one display on.',
     byItself: 'Change displays by itself',
