@@ -1,0 +1,51 @@
+# Kivori Buoy user guide
+
+Buoy (model KV-B1) is the Kivori with a round screen and one touch sensor.
+
+## Plug in and set up
+
+1. Open Kivori and connect Buoy with a USB data cable. Setup opens when Kivori first sees Buoy.
+2. Check the firmware. If Kivori offers an update, keep Buoy plugged in until it reconnects.
+3. Kivori looks for signed-in Claude Code and Codex accounts. To get alerts, read the prompt and confirm **Turn on alerts**. You can still see usage if you skip alerts.
+4. Choose the first display and its face. Tap Buoy once when asked, then go to **Home**.
+
+You can skip any step. The same choices are in **Device**, **AI accounts**, **Displays** and **Touch**. To reopen the walkthrough, go to **Settings** → **Run setup again**.
+
+Home shows a picture of the screen when Buoy reports it. Your settings stay available after unplugging. They reach Buoy the next time it connects.
+
+## Displays and touch
+
+In **Displays**, switch displays on or off and drag them into order. The arrow buttons move a display up or down with the keyboard. Keep at least one display on. You can also choose faces, clock format, brightness and sound volume. A short tone plays at the new volume. Zero volume and Quiet mode are silent.
+
+**Change displays by itself** lets Buoy return to the first display after a while and show timely updates. **Welcome back** needs this switch. It can show how many agents finished or need you while the computer was locked. Agent alerts can still appear with automatic display changes off.
+
+One tap moves to the next display. Three quick taps tickle Buoy. A double tap acts on the current display.
+
+| Display | Double tap |
+| --- | --- |
+| AI usage | Show the next account. |
+| Clock | Show the date. |
+| Agents | Open the agent that needs you. |
+| Focus timer | Start or pause the 25-minute timer. |
+| Music | Play or pause. |
+| Computer load | Switch between processor and memory. |
+
+In **Touch**, choose what holding your finger does. Quiet mode pauses sounds and pop-ups until you hold again. Microphone mute needs a microphone and working audio service. Lock computer works on Windows and on Linux desktops that support the lock request. The page explains when a choice is unavailable, including Lock computer on macOS.
+
+Music needs a player that shares what is playing with the desktop. Welcome back needs the desktop to report lock and unlock. Buoy gets clock time from the computer.
+
+## Alerts and privacy
+
+Alerts can tell you when an agent needs you or finishes, when usage is low, and when a limit resets. On a **Needs you** alert, tap to open the agent, or hold to be reminded in ten minutes. Kivori opens the agent window when it can find and focus it. Otherwise it opens Kivori or asks for your attention. Buoy never answers or approves anything for an agent.
+
+Kivori asks the official Claude Code and Codex programs for usage. Those programs may connect to their own services as usual. Kivori keeps account names, preferences, and alert events on this computer. The screen and its data travel over USB. Kivori does not read your credential files, prompts or replies, or send them anywhere.
+
+If you turn on alerts, Kivori shows the small settings changes it would make. The tools then send local alerts to Kivori. You can turn alerts off in **AI accounts**. Account searches and usage reads pause when Buoy is unplugged.
+
+## If something goes wrong
+
+- **The device does not connect.** Try a USB cable that carries data and plug it directly into the computer. On Linux, use the USB access help in **Device** if Kivori cannot open it.
+- **The Home picture is unavailable.** Check the USB connection and open **Device** to see if the app offers a firmware update. Older firmware can still show its displays without sending a picture back.
+- **Usage or time is missing.** Open Kivori and check that the computer is awake. In **AI accounts**, use **Look again** or check the account’s last reading. Old numbers are marked as such.
+- **Alerts do not arrive.** Check **AI accounts** for an explanation. Codex may ask you to trust the alert lines in Codex itself.
+- **The update failed.** Open **Device** → **Firmware** → **Restore with the BOOT button** and follow the steps. Connect only the device you want to restore. If asked, match the model or the picture on the chooser. Use **I’m not sure** if you cannot identify the device.
