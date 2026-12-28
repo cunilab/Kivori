@@ -90,6 +90,7 @@
     "writeFailed",
     "timeout",
     "cancelled",
+    "writeInterrupted",
     "imageUnavailable",
     "reconnectTimedOut",
     "wrongProduct",

@@ -244,6 +244,7 @@ fn device_loop(
     let mut brightness = config.display.brightness;
     let mut buddy_sent: Option<(u32, u32, MascotPersonality, bool, u8)> = None;
     let mut flash = FlashWorkflow::new(!firmware::bundled_images().images().is_empty(), 0);
+    let mut writer = firmware::FlashWriter::default();
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
@@ -588,6 +589,7 @@ fn device_loop(
                                 &port,
                                 expected_drive.as_deref(),
                                 &cancel,
+                                &mut writer,
                             )
                         },
                         |observation| {

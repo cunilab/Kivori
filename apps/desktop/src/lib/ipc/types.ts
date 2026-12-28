@@ -99,6 +99,7 @@ export const FLASH_FAILURES = [
   'writeFailed',
   'timeout',
   'cancelled',
+  'writeInterrupted',
   'imageUnavailable',
   'reconnectTimedOut',
   'wrongProduct',

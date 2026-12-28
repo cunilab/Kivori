@@ -6,6 +6,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::activity::{ActivityEventKind, SessionActivity};
@@ -58,6 +60,8 @@ pub enum FlashFailure {
     Timeout,
     /// The user (or an application shutdown) cancelled the flash.
     Cancelled,
+    /// The flash stopped waiting while the OS could still be writing the image.
+    WriteInterrupted,
     /// The bundled firmware image is missing or could not be prepared.
     ImageUnavailable,
     /// Flashing finished but the device did not come back and verify.
@@ -74,12 +78,13 @@ pub enum FlashFailure {
 
 impl FlashFailure {
     /// Every class, in declaration order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::PortBusy,
         Self::NoDownloadMode,
         Self::WriteFailed,
         Self::Timeout,
         Self::Cancelled,
+        Self::WriteInterrupted,
         Self::ImageUnavailable,
         Self::ReconnectTimedOut,
         Self::WrongProduct,
@@ -96,6 +101,7 @@ impl FlashFailure {
             Self::WriteFailed => "writeFailed",
             Self::Timeout => "timeout",
             Self::Cancelled => "cancelled",
+            Self::WriteInterrupted => "writeInterrupted",
             Self::ImageUnavailable => "imageUnavailable",
             Self::ReconnectTimedOut => "reconnectTimedOut",
             Self::WrongProduct => "wrongProduct",
@@ -113,6 +119,7 @@ impl FlashFailure {
             Self::WriteFailed => "The firmware could not be written to the device.",
             Self::Timeout => "Firmware flashing timed out.",
             Self::Cancelled => "Firmware flashing was cancelled.",
+            Self::WriteInterrupted => "The firmware write may be incomplete.",
             Self::ImageUnavailable => "Firmware is unavailable in this application build.",
             Self::ReconnectTimedOut => {
                 "Firmware flashed, but the device could not be verified after reconnecting."
@@ -546,15 +553,36 @@ impl FlashWorkflow {
                 self.observe(ActivityEventKind::FirmwareReconnectWaiting);
                 ResumeTarget::SamePort(self.target_port().unwrap_or_default().to_string())
             }
+            Err(FlashFailure::WriteInterrupted) => {
+                self.status.failure = Some(FlashFailure::WriteInterrupted);
+                self.status.message =
+                    "The firmware write may be incomplete. Wait for the copy to stop.".into();
+                ResumeTarget::Discovery
+            }
             Err(failure) => {
-                self.status.phase = FirmwarePhase::Failed;
-                self.status.message = failure.message().to_string();
-                self.status.failure = Some(failure);
-                self.target = None;
-                self.observe(ActivityEventKind::FirmwareUpdateFailed);
+                self.record_failed_flash(failure);
                 ResumeTarget::Discovery
             }
         }
+    }
+
+    fn record_failed_flash(&mut self, failure: FlashFailure) {
+        self.status.phase = FirmwarePhase::Failed;
+        self.status.message = failure.message().to_string();
+        self.status.failure = Some(failure);
+        self.target = None;
+        self.observe(ActivityEventKind::FirmwareUpdateFailed);
+    }
+
+    pub(crate) fn poll_interrupted_write(&mut self, writer: &mut FlashWriter) -> bool {
+        if self.status.phase == FirmwarePhase::Flashing
+            && self.status.failure == Some(FlashFailure::WriteInterrupted)
+            && !writer.is_copying()
+        {
+            self.record_failed_flash(FlashFailure::WriteInterrupted);
+            return true;
+        }
+        false
     }
 
     /// Accepts the post-flash handshake only if both its port and already-verified device identity
@@ -622,18 +650,23 @@ pub fn initial_status() -> FirmwareStatus {
 /// caller then verifies the reconnect handshake. A board already in BOOTSEL uses an empty
 /// `port` and the exact drive seen when the recovery request was admitted.
 ///
-/// Cancellation and [`FLASH_TIMEOUT`] are polled; the copy itself cannot be interrupted, so a
-/// cancelled or timed-out write is abandoned on its own thread.
+/// Cancellation and [`FLASH_TIMEOUT`] are polled. A stalled copy continues to own the writer
+/// until it returns, and dropping the writer on shutdown does not block.
 ///
 /// # Errors
 /// The [`FlashFailure`] class describing why the image was not flashed.
-pub fn flash_image(
+pub(crate) fn flash_image(
     image: &FirmwareImage<'_>,
     port: &str,
     expected_drive: Option<&Path>,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
+    writer: &mut FlashWriter,
 ) -> Result<(), FlashFailure> {
     let started = Instant::now();
+    check_write_budget(cancel, started, FLASH_TIMEOUT)?;
+    if writer.is_copying() {
+        return Err(FlashFailure::WriteInterrupted);
+    }
     let uf2 = uf2::elf_to_uf2(image.bytes()).ok_or(FlashFailure::ImageUnavailable)?;
     let drive = if port.is_empty() {
         let expected = expected_drive.ok_or(FlashFailure::NoDownloadMode)?;
@@ -646,7 +679,7 @@ pub fn flash_image(
     } else {
         enter_bootloader(port, cancel)?
     };
-    write_image(
+    writer.write_image(
         &drive.join("kivori-firmware.uf2"),
         uf2,
         cancel,
@@ -734,37 +767,87 @@ fn await_new_drive(
     }
 }
 
-fn write_image(
-    path: &Path,
-    uf2: Vec<u8>,
+fn check_write_budget(
     cancel: &AtomicBool,
     started: Instant,
     timeout: Duration,
 ) -> Result<(), FlashFailure> {
-    let target = path.to_path_buf();
-    let writer = std::thread::spawn(move || {
-        let mut file = std::fs::File::create(target)?;
-        file.write_all(&uf2)?;
-        // Best effort: the ROM reboots on the last block, so the drive may vanish before the sync.
-        let _ = file.sync_all();
-        Ok::<(), std::io::Error>(())
-    });
-    while !writer.is_finished() {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(FlashFailure::Cancelled);
-        }
-        if started.elapsed() >= timeout {
-            return Err(FlashFailure::Timeout);
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    if cancel.load(Ordering::SeqCst) {
+        return Err(FlashFailure::Cancelled);
     }
-    // The ROM reboots as soon as the last block lands, so the drive can vanish under the write; a
-    // gone drive therefore counts as written. The reconnect handshake is the real success check.
-    let written = matches!(writer.join(), Ok(Ok(())));
-    if written || !path.parent().is_some_and(uf2::is_bootloader_drive) {
-        Ok(())
-    } else {
-        Err(FlashFailure::WriteFailed)
+    if started.elapsed() >= timeout {
+        return Err(FlashFailure::Timeout);
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+pub(crate) struct FlashWriter {
+    interrupted: Option<JoinHandle<Result<(), FlashFailure>>>,
+}
+
+impl FlashWriter {
+    fn is_copying(&mut self) -> bool {
+        if self
+            .interrupted
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+        {
+            self.interrupted = None;
+        }
+        self.interrupted.is_some()
+    }
+
+    fn run(
+        &mut self,
+        cancel: &Arc<AtomicBool>,
+        started: Instant,
+        timeout: Duration,
+        write: impl FnOnce() -> Result<(), FlashFailure> + Send + 'static,
+    ) -> Result<(), FlashFailure> {
+        if self.is_copying() {
+            return Err(FlashFailure::WriteInterrupted);
+        }
+        check_write_budget(cancel, started, timeout)?;
+        let flag = Arc::clone(cancel);
+        let writer = std::thread::spawn(move || {
+            check_write_budget(&flag, started, timeout)?;
+            write()
+        });
+        while !writer.is_finished() {
+            if check_write_budget(cancel, started, timeout).is_err() {
+                self.interrupted = Some(writer);
+                return Err(FlashFailure::WriteInterrupted);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        writer.join().unwrap_or(Err(FlashFailure::WriteFailed))
+    }
+
+    fn write_image(
+        &mut self,
+        path: &Path,
+        uf2: Vec<u8>,
+        cancel: &Arc<AtomicBool>,
+        started: Instant,
+        timeout: Duration,
+    ) -> Result<(), FlashFailure> {
+        let target = path.to_path_buf();
+        self.run(cancel, started, timeout, move || {
+            let written = (|| {
+                let mut file = std::fs::File::create(&target)?;
+                file.write_all(&uf2)?;
+                // Best effort: the ROM reboots on the last block and can vanish before sync.
+                let _ = file.sync_all();
+                Ok::<(), std::io::Error>(())
+            })();
+            // The reconnect handshake is the real success check when the drive vanishes.
+            if written.is_ok() || !target.parent().is_some_and(uf2::is_bootloader_drive) {
+                Ok(())
+            } else {
+                Err(FlashFailure::WriteFailed)
+            }
+        })
     }
 }
 
@@ -824,11 +907,12 @@ mod tests {
 
     #[test]
     fn writes_the_image_and_treats_a_vanished_drive_as_written() {
-        let cancel = AtomicBool::new(false);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut writer = FlashWriter::default();
         let drive = drive();
         let file = drive.path().join("kivori-firmware.uf2");
         assert_eq!(
-            write_image(&file, vec![7; 512], &cancel, Instant::now(), FLASH_TIMEOUT),
+            writer.write_image(&file, vec![7; 512], &cancel, Instant::now(), FLASH_TIMEOUT),
             Ok(())
         );
         assert_eq!(std::fs::read(&file).unwrap(), vec![7; 512]);
@@ -836,7 +920,7 @@ mod tests {
         let blocked = drive.path().join("not-a-file");
         std::fs::create_dir(&blocked).unwrap();
         assert_eq!(
-            write_image(&blocked, vec![1], &cancel, Instant::now(), FLASH_TIMEOUT),
+            writer.write_image(&blocked, vec![1], &cancel, Instant::now(), FLASH_TIMEOUT),
             Err(FlashFailure::WriteFailed)
         );
         let gone = tempfile::tempdir()
@@ -845,9 +929,28 @@ mod tests {
             .join("RPI-RP2")
             .join("x.uf2");
         assert_eq!(
-            write_image(&gone, vec![1], &cancel, Instant::now(), FLASH_TIMEOUT),
+            writer.write_image(&gone, vec![1], &cancel, Instant::now(), FLASH_TIMEOUT),
             Ok(())
         );
+    }
+
+    #[test]
+    fn a_cancel_before_the_copy_never_creates_a_file() {
+        let drive = drive();
+        let file = drive.path().join("kivori-firmware.uf2");
+        assert_eq!(
+            FlashWriter::default().write_image(
+                &file,
+                vec![7; 512],
+                &Arc::new(AtomicBool::new(true)),
+                Instant::now(),
+                FLASH_TIMEOUT
+            ),
+            Err(FlashFailure::Cancelled)
+        );
+        // Give any wrongly started writer time to open the temporary target.
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!file.exists());
     }
 
     const TIMEOUT: Duration = Duration::from_millis(250);
@@ -988,61 +1091,69 @@ mod tests {
         assert!(!listed.get());
     }
 
-    /// A path whose `File::create` blocks until something opens its other end: a stalled copy.
-    #[cfg(unix)]
-    fn stalled_target() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        let fifo = dir.path().join("kivori-firmware.uf2");
-        assert!(std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success());
-        (dir, fifo)
+    #[test]
+    fn a_stalled_copy_keeps_owning_the_writer_after_a_timeout_or_cancel() {
+        for cancelled in [false, true] {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let flag = Arc::clone(&cancel);
+            let mut writer = FlashWriter::default();
+            let (release, wait) = std::sync::mpsc::channel();
+            let started = Instant::now();
+            let result = writer.run(&cancel, started, TIMEOUT, move || {
+                flag.store(cancelled, Ordering::SeqCst);
+                wait.recv().unwrap();
+                Ok(())
+            });
+            assert_eq!(result, Err(FlashFailure::WriteInterrupted));
+            assert!(started.elapsed() < Duration::from_secs(2));
+
+            let mut flash = FlashWorkflow::new(true, 0);
+            flash.mark_flashing();
+            flash.finish(result);
+            assert!(flash.is_busy());
+            assert!(flash.status().message.contains("may be incomplete"));
+            assert!(!flash.poll_interrupted_write(&mut writer));
+            assert_eq!(
+                writer.run(&cancel, Instant::now(), TIMEOUT, || panic!("second writer")),
+                Err(FlashFailure::WriteInterrupted)
+            );
+
+            release.send(()).unwrap();
+            while !flash.poll_interrupted_write(&mut writer) {
+                assert!(started.elapsed() < Duration::from_secs(2));
+                std::thread::yield_now();
+            }
+            assert!(!flash.is_busy());
+            assert_eq!(flash.status().failure, Some(FlashFailure::WriteInterrupted));
+            cancel.store(false, Ordering::SeqCst);
+            assert_eq!(
+                writer.run(&cancel, Instant::now(), TIMEOUT, || Ok(())),
+                Ok(())
+            );
+        }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_stalled_copy_times_out_or_is_cancelled_without_waiting_for_it() {
-        let (_dir, fifo) = stalled_target();
-        let cancel = AtomicBool::new(false);
-        let started = Instant::now();
-        assert_eq!(
-            write_image(&fifo, vec![1; 512], &cancel, started, TIMEOUT),
-            Err(FlashFailure::Timeout)
-        );
-        assert!(started.elapsed() < Duration::from_secs(2));
-        // The timeout counts from the start of the whole flash, not from the copy.
+    fn a_copy_past_the_flash_deadline_never_starts() {
+        let mut writer = FlashWriter::default();
+        let cancel = Arc::new(AtomicBool::new(false));
         let late = Instant::now() - Duration::from_secs(10);
         assert_eq!(
-            write_image(&fifo, vec![1; 512], &cancel, late, TIMEOUT),
+            writer.run(&cancel, late, TIMEOUT, || panic!("late writer")),
             Err(FlashFailure::Timeout)
         );
-        cancel.store(true, Ordering::SeqCst);
-        let started = Instant::now();
-        assert_eq!(
-            write_image(
-                &fifo,
-                vec![1; 512],
-                &cancel,
-                started,
-                Duration::from_secs(60)
-            ),
-            Err(FlashFailure::Cancelled)
-        );
-        assert!(started.elapsed() < Duration::from_secs(2));
-        // The abandoned writers stay blocked in `File::create` and die with the test process.
     }
 
     #[test]
     fn a_failed_write_is_write_failed_only_while_the_drive_is_still_mounted() {
-        let cancel = AtomicBool::new(false);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut writer = FlashWriter::default();
         let mounted = drive();
         // The directory the image should land in is read-only in effect: the target is a directory.
         let blocked = mounted.path().join("kivori-firmware.uf2");
         std::fs::create_dir(&blocked).unwrap();
         assert_eq!(
-            write_image(
+            writer.write_image(
                 &blocked,
                 vec![1; 512],
                 &cancel,
@@ -1054,7 +1165,7 @@ mod tests {
         // Same error, but the drive (its INFO_UF2.TXT) is gone: the board rebooted, so it counts as written.
         std::fs::remove_file(mounted.path().join("INFO_UF2.TXT")).unwrap();
         assert_eq!(
-            write_image(
+            writer.write_image(
                 &blocked,
                 vec![1; 512],
                 &cancel,

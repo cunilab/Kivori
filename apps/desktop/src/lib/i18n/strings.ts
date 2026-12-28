@@ -1302,6 +1302,7 @@ export const strings = {
         'The firmware could not be copied to your Kivori. Keep USB connected and try again, or restore it with the BOOT button.',
       timeout: 'The update took too long and was stopped. Keep USB connected and try again.',
       cancelled: 'The update was cancelled. Your Kivori may need to be restored.',
+      writeInterrupted: 'The firmware write may be incomplete. Try restoring with the BOOT button.',
       imageUnavailable:
         'The firmware could not be prepared. This build of Kivori has no usable firmware.',
       reconnectTimedOut:
