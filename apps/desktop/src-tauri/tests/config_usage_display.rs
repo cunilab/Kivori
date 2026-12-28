@@ -280,23 +280,27 @@ fn a_version_4_file_that_is_not_the_test_builds_is_left_for_the_newer_app() {
 }
 
 #[test]
-fn reset_restores_both_files_and_keeps_the_previous_ones() {
+fn resetting_controls_preserves_the_usage_display_and_its_next_save() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = ConfigStore::open(dir.path());
     let next = store.edited(|file| file.buddy.intensity = Intensity::High);
     store.save(next).unwrap();
     store.save_usage_display(preferences()).unwrap();
+    let path = dir.path().join("usage-display.json");
+    let original = fs::read(&path).unwrap();
 
     store.reset().unwrap();
-    assert_eq!(store.usage_display(), DisplaySettings::DEFAULT);
-    assert_eq!(store.resolved().usage_display, DisplaySettings::DEFAULT);
-    let reopened = ConfigStore::open(dir.path());
-    assert_eq!(reopened.usage_display(), DisplaySettings::DEFAULT);
+    assert_eq!(store.usage_display(), preferences());
+    assert_eq!(store.resolved().usage_display, preferences());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert!(!dir.path().join("usage-display.before-reset.json").exists());
+    let mut reopened = ConfigStore::open(dir.path());
+    assert_eq!(reopened.usage_display(), preferences());
     assert_eq!(reopened.file().buddy.intensity, Intensity::Normal);
-    assert_eq!(
-        json(dir.path(), "usage-display.before-reset.json")["volume"],
-        30
-    );
+    let mut changed = reopened.usage_display();
+    changed.volume = 45;
+    reopened.save_usage_display(changed).unwrap();
+    assert_eq!(ConfigStore::open(dir.path()).usage_display(), changed);
     assert_eq!(
         json(dir.path(), "config.before-reset.json")["buddy"]["intensity"],
         "high"

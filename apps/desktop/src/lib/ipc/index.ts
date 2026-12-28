@@ -654,7 +654,7 @@ export function getAppIcon(appId: string): Promise<string | null> {
   return lookup;
 }
 
-/** Restores every setting to its default (the previous file is kept as one backup). */
+/** Resets the main config and keeps the previous file as a backup. */
 export async function resetConfig(): Promise<ConfigDto> {
   if (isTauri()) return parseConfig(await invoke<unknown>('reset_config'));
   if (import.meta.env.DEV) return (await devMock()).mockResetConfig();

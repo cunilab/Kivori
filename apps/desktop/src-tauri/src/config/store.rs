@@ -41,28 +41,24 @@ struct Document {
     tmp: &'static str,
     /// Backups are `<stem>.<why>.<extension>`.
     stem: &'static str,
-    before_reset: &'static str,
 }
 
 const CONFIG: Document = Document {
     file: FILE,
     tmp: TMP,
     stem: "config",
-    before_reset: BEFORE_RESET,
 };
 
 const USAGE_DISPLAY: Document = Document {
     file: "usage-display.json",
     tmp: "usage-display.json.tmp",
     stem: "usage-display",
-    before_reset: "usage-display.before-reset.json",
 };
 
 const DEVICE_SELECTION: Document = Document {
     file: "device-selection.json",
     tmp: "device-selection.json.tmp",
     stem: "device-selection",
-    before_reset: "device-selection.before-reset.json",
 };
 
 const DEVICE_SELECTION_VERSION: u32 = 1;
@@ -657,8 +653,7 @@ impl ConfigStore {
         self.save(next)
     }
 
-    /// Restores every setting to its default, keeping the previous files as
-    /// `config.before-reset.json` and `usage-display.before-reset.json`.
+    /// Restores the main settings to their defaults, keeping `config.before-reset.json`.
     ///
     /// # Errors
     /// [`ConfigError`]; on any error the stored config is unchanged.
@@ -670,24 +665,16 @@ impl ConfigStore {
         };
         let bytes = serialize(&defaults)?;
         self.preserve_pending(Backup::preserve)?;
-        self.preserve_usage_display(&Backup::preserve)?;
-        let dir = self.dir.clone().ok_or(ConfigError::Unavailable)?;
-        keep_before_reset(&dir, CONFIG)?;
-        let has_own_file = keep_before_reset(&dir, USAGE_DISPLAY)?;
-        let previous = self.usage_display.settings;
-        if has_own_file {
-            self.write_usage_display(UsageDisplaySettings::default())?;
+        self.finish_move()?;
+        let dir = self.dir.as_deref().ok_or(ConfigError::Unavailable)?;
+        let path = dir.join(FILE);
+        if path.exists() {
+            fs::copy(path, dir.join(BEFORE_RESET)).map_err(|_| ConfigError::Io)?;
         }
-        if let Err(error) = write_atomic(&dir, CONFIG, &bytes) {
-            if has_own_file {
-                // Best effort: the caller is told that nothing changed.
-                let _ = self.write_usage_display(previous);
-            }
-            return Err(error);
-        }
-        self.usage_display = UsageDisplay::default();
+        write_atomic(dir, CONFIG, &bytes)?;
         self.file = defaults;
         self.resolved = Arc::default();
+        self.apply_usage_display();
         self.revision += 1;
         self.notice = None;
         Ok(())
@@ -729,16 +716,6 @@ impl ConfigStore {
         }
         Ok(())
     }
-}
-
-/// Copies a file aside before a reset replaces it. Whether there was one.
-fn keep_before_reset(dir: &Path, document: Document) -> Result<bool, ConfigError> {
-    let path = dir.join(document.file);
-    if !path.exists() {
-        return Ok(false);
-    }
-    fs::copy(&path, dir.join(document.before_reset)).map_err(|_| ConfigError::Io)?;
-    Ok(true)
 }
 
 /// Copies `config.json` from an earlier identifier's data folder into `dir` once, when `dir` has

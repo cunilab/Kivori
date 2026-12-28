@@ -762,7 +762,7 @@ pub fn reset_profile(
     })
 }
 
-/// Restores every setting to its default; the previous file is kept as one backup.
+/// Resets the main config and keeps the previous file as a backup.
 ///
 /// # Errors
 /// Returns an error if the defaults could not be saved.
