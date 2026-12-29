@@ -253,6 +253,7 @@ SM_BOTTOM = ["IO13", "IO12", "IO11", "IO10", "IO9"]  # five middle pins; corners
 # Nominal board spacing retained from the earlier header-height design.
 SM_HDR = (2.54, 9 * 2.54, 2.5, 6.0)  # ordinary headers, no extra printed spacers
 SM_BTN_DX = 4.5             # official STEP switch centres
+SM_BTN_FROM_USB = 16.0
 SM_BTN = (3.0, 4.65, 2.5)
 C_TAB_CLR = 0.4             # carrier tab under the RP2040-Zero header ends, to the far wall
 C_TAB_PAST = 1.5            # tab edges past the outer pin rows
@@ -274,7 +275,6 @@ DISP_PIN_L = 6.0            # display header: standard 2.54 mm header, pin past 
                             # root and each tail drops straight into its slot in the flat cradle and turns 90° into the groove
 WIRE_Z_FRONT = C_FRONT - GROOVE_D + WIRE_D / 2 + 0.03   # wire centre in a front groove (0.03 off the floor)
 WIRE_Z_BACK = C_BACK + GROOVE_D - WIRE_D / 2 - 0.03      # ... in a back groove
-# RESET uses a bottom access guide; BOOT still requires opening the case.
 
 # the receptacle's face-side edge meets the leaning far wall furthest in, so it sets the board end
 RP_FLIP_Z = (C_FRONT + C_BACK) / 2
@@ -285,6 +285,9 @@ SM_USB_END = (H - USB_WALL / math.cos(math.radians(WALL_TAPER))  # y of the USB 
 
 # Back plate
 COLUMN_D = 8.0              # columns clamping the carrier against the face posts (screws inside)
+ACCESS_GUIDE_D, ACCESS_BORE_D, ACCESS_GAP = 4.0, 1.4, 0.6
+ACCESS_PROBE_D = 1.0        # slender, blunt nonconductive probe
+ACCESS_MARK_DEPTH = 0.6    # three layers at 0.20 mm
 HOOKS = [(-1, 28.0), (-1, 67.0), (+1, 28.0), (+1, 67.0)]  # (side, y centre)
 HOOK_W, HOOK_T, HOOK_L = 8.0, 1.4, 10.0
 HOOK_BARB = 1.0             # barb with 45° ramps both ways: snaps in, pulls out (a detent)
@@ -544,9 +547,12 @@ for i, n in enumerate(SM_BOTTOM):
 sm_pins = {n: (2 * SM_X - x, y) for n, (x, y) in sm_native_pins.items()}
 sm_rows = [SM_X - SM_ROW / 2, SM_X + SM_ROW / 2]
 sm_hdr_y = SM_USB_END - SM_PIN_MARGIN - 4 * 2.54
-sm_btns = [(SM_X - SM_BTN_DX, SM_USB_END - 16), (SM_X + SM_BTN_DX, SM_USB_END - 16)]
-RESET_C = (SM_X - SM_BTN_DX, SM_USB_END - 16)
-RESET_SURFACE_Z = sm_lo - SM_BTN[2]
+# Waveshare's dimension drawing, component side up and USB at the top: BOOT left, RESET right.
+# The 180-degree Y rotation in dummy_rp2040_zero mirrors X and leaves Y unchanged, as for sm_pins.
+sm_native_btns = {"BOOT": (SM_X - SM_BTN_DX, SM_USB_END - SM_BTN_FROM_USB),
+                  "RESET": (SM_X + SM_BTN_DX, SM_USB_END - SM_BTN_FROM_USB)}
+sm_btns = {name: (2 * SM_X - x, y) for name, (x, y) in sm_native_btns.items()}
+SM_BTN_SURFACE_Z = sm_lo - SM_BTN[2]
 usb_z = (usb_lo + usb_hi) / 2
 # The wires are wrapped on the RP2040-Zero pins where they stand out of the carrier front.
 RP_NETS = {'IO3': 'SW', 'IO4': 'DT', 'IO5': 'CLK', 'IO6': 'B1', 'IO7': 'B2', 'IO8': 'B3',
@@ -729,6 +735,27 @@ def make_knob_cap():
     return cap.cut(mark).removeSplitter()
 
 
+def access_mark(name, x, y):
+    """Engrave an R or B with open counters so the first layer has no loose islands."""
+    stem = [(0, 0), (0.9, 0), (0.9, 5.4), (0, 5.4)]
+    # The two letters share the upper bowl. A 0.9 mm break keeps it clear of the stem.
+    upper = [(3.5, 2.7), (4.1, 3.3), (4.1, 4.5), (3.2, 5.4), (1.8, 5.4),
+             (1.8, 4.5), (2.8, 4.5), (3.2, 4.1), (3.2, 3.5), (2.85, 3.15), (1.8, 3.15), (1.8, 2.25)]
+    if name == "BOOT":
+        outline = [(1.8, 0), (3.2, 0), (4.1, 0.9), (4.1, 2.1)] + upper + [
+            (2.85, 2.25), (3.2, 1.9), (3.2, 1.3), (2.8, 0.9), (1.8, 0.9)]
+    else:
+        outline = [(3.25, 0), (4.2, 0)] + upper + [(2.5, 2.25)]
+    # From the underside with USB at the top, increasing face X goes to the viewer's left.
+    hole_y = (y + PLINTH_H * math.sin(ALPHA)) / math.cos(ALPHA)
+    cuts = []
+    for polygon in (stem, outline):
+        points = [V(x + 2.05 - px, hole_y - 8 + py, -PLINTH_H - 0.1) for px, py in polygon]
+        cut = Part.Face(Part.makePolygon(points + points[:1])).extrude(V(0, 0, ACCESS_MARK_DEPTH + 0.1))
+        cuts.append(desk_to_face(cut))
+    return cuts
+
+
 def make_back_plate():
     plate = tapered(W - 2 * WALL - 2 * BP_CLR, H - 2 * WALL - 2 * BP_CLR, R_CORNER - WALL - BP_CLR, 0, -60)
     plate = plate.common(above_back(0)).cut(above_back(BP_T))
@@ -779,10 +806,11 @@ def make_back_plate():
         cuts.append(box(x - SCREW_CLR / 2, y - SCREW_CLR / 2, SCREW_SEAT_Z + SEAT_LAYER - 0.01,
                         x + SCREW_CLR / 2, y + SCREW_CLR / 2, SCREW_SEAT_Z + 2 * SEAT_LAYER))
         cuts.append(cyl(SPIGOT_HOLE_D, x, y, C_BACK - SPIGOT_INTO_COL - SPIGOT_SOCKET_CLR, C_BACK + 1))
-    # Guide stops 0.6 mm short of the outward-facing RESET button.
-    rx, ry = RESET_C
-    plate = plate.fuse(cyl(4.0, rx, ry, z_back(ry)+1.0, RESET_SURFACE_Z-0.6))
-    cuts.append(cyl(1.4, rx, ry, -60, RESET_SURFACE_Z-0.5))
+    guide_top = SM_BTN_SURFACE_Z - ACCESS_GAP
+    for name, (x, y) in sm_btns.items():
+        plate = plate.fuse(cyl(ACCESS_GUIDE_D, x, y, z_back(y) + 1.0, guide_top))
+        cuts.append(cyl(ACCESS_BORE_D, x, y, -60, guide_top + 0.1))
+        cuts.extend(access_mark(name, x, y))
     return plate.cut(cuts).removeSplitter()
 
 
@@ -1441,7 +1469,7 @@ def dummy_rp2040_zero():
     lo, hi = rp_ref_lo, rp_ref_hi
     pcb = cbox(*sm_c, SM[0], SM[1], lo, hi)
     usb = cbox(SM_X, SM_USB_END - SM_USB[1] / 2 + SM_USB_OVERHANG, *SM_USB[:2], hi - 0.91, hi + SM_USB[2])
-    btns = [cbox(SM_X + dx, SM_USB_END - 16, *SM_BTN[:2], hi, hi + SM_BTN[2]) for dx in (-SM_BTN_DX, SM_BTN_DX)]
+    btns = [cbox(x, y, *SM_BTN[:2], hi, hi + SM_BTN[2]) for x, y in sm_native_btns.values()]
     chip = cbox(SM_X, SM_USB_END - 12.1, 7.04, 7.04, lo - 0.9, lo)
     crystal = cbox(SM_X, SM_USB_END - 18.74, 3.95, 3.1, lo - 1.0, lo)
     regulator = cbox(SM_X, SM_USB_END - 3.14, 2.56, 2.98, lo - 0.7, lo)
@@ -2005,6 +2033,52 @@ def check_knob_engagement():
     return eng, d_rest, d_press, d_nut
 
 
+def check_button_access():
+    """Check probe travel to the button faces and material around each guide."""
+    plate = PRINTED["BackPlate"]
+    board = DUMMIES["Dummy_RP2040_Zero"]
+    guide_r, bore_r = ACCESS_GUIDE_D / 2, ACCESS_BORE_D / 2
+    wall = guide_r - bore_r
+    guide_top = SM_BTN_SURFACE_Z - ACCESS_GAP
+    ca, sa = math.cos(ALPHA), math.sin(ALPHA)
+    bumpers = list(zip(screw_axes(), bumper_room()))
+    usb_back_y = SM_USB_END + SM_USB_OVERHANG - SM_USB[1]
+    for name, (x, y) in sm_btns.items():
+        entry_z = z_back(y) - PLINTH_H / ca
+        probe = cyl(ACCESS_PROBE_D, x, y, entry_z - 15, SM_BTN_SURFACE_Z - 0.05)
+        for part_name, shape in list(PRINTED.items()) + list(DUMMIES.items()):
+            if probe.BoundBox.intersect(shape.BoundBox) and probe.common(shape).Volume > 1e-5:
+                raise ValueError(f"{name} probe path blocked by {part_name}")
+        tip = cyl(ACCESS_PROBE_D, x, y, SM_BTN_SURFACE_Z - 0.05, SM_BTN_SURFACE_Z + 0.05)
+        if tip.common(board).Volume < math.pi * (ACCESS_PROBE_D / 2) ** 2 * 0.049:
+            raise ValueError(f"{name} probe does not reach the modeled button face")
+
+        # Just above the sloping inner plate, the free-standing guide must have its full annulus.
+        root = z_back(y) + BP_T + guide_r * math.tan(ALPHA)
+        annulus = cyl(ACCESS_GUIDE_D, x, y, root, guide_top).cut(
+            cyl(ACCESS_BORE_D, x, y, root - 0.1, guide_top + 0.1))
+        if wall < 1.2 or annulus.cut(plate).Volume > 1e-5:
+            raise ValueError(f"{name} guide wall is interrupted or under 1.2 mm")
+
+        # Plan clearances from the guide OD to screw and support features, and from the
+        # oblique bore opening to the largest stick-on feet that fit on the desk face.
+        screws = min(math.dist((x, y), p) for p in POSTS) - guide_r - SCREW_HEAD_D / 2
+        columns = min(math.dist((x, y), p) for p in POSTS) - guide_r - COLUMN_D / 2
+        pillars = min(math.dist((x, y), p) for p in PILLARS) - guide_r - PILLAR_D / 2
+        other = min(math.dist((x, y), p) for label, p in sm_btns.items() if label != name) - ACCESS_GUIDE_D
+        foot = min(math.dist((x, (y + PLINTH_H * sa) / ca), p) - d / 2 for p, d in bumpers) - bore_r / ca
+        if min(screws, columns, pillars, other, foot) < wall:
+            raise ValueError(f"{name} access is too close to a screw, support, foot or the other guide")
+        usb_gap = usb_back_y - y - ACCESS_PROBE_D / 2
+        if usb_gap <= 0:
+            raise ValueError(f"{name} probe overlaps the far-side USB insertion path in Y")
+        print(f"{name} access at ({x:.2f}, {y:.2f}): D{ACCESS_BORE_D:.1f} bore, D{ACCESS_PROBE_D:.1f} probe clear, "
+              f"{SM_BTN_SURFACE_Z - entry_z:.2f} mm to button, {guide_top - z_back(y) - BP_T:.2f} mm guide above plate, "
+              f"{ACCESS_GAP:.2f} mm tip gap, {wall:.2f} mm radial wall, {usb_gap:.2f} mm in Y to USB receptacle rear")
+        print(f"  clearances (mm): screw counterbore {screws:.2f}, column {columns:.2f}, pillar {pillars:.2f}, "
+              f"other guide {other:.2f}, stick-on foot {foot:.2f}")
+
+
 def report_new_features():
     """Numbers for the second-print changes: knob, cowl pegs, RP2040 drop."""
     shaft_top = HW040_FRONT + EC11_SHAFT_H
@@ -2038,11 +2112,11 @@ def report_new_features():
     print("wrap room: RP2040 pins %.1f mm above the carrier, encoder pins %.1f mm bare behind it, key pins %.1f mm; a wrap (%.1f mm) fits" % (
         tip - C_FRONT, C_BACK - (HW040_FRONT + 2.5), SW_PIN_L - C_T + SW_SINK, WRAP[2]))
     board = DUMMIES["Dummy_RP2040_Zero"]
-    rx, ry = RESET_C
-    plate = PRINTED["BackPlate"].cut(cyl(4.2, rx, ry, z_back(ry) - 1, RESET_SURFACE_Z))  # without the reset guide
-    print("board to back plate %.2f mm (guide aside), to encoder %.2f mm" % (
+    guide_regions = [cyl(ACCESS_GUIDE_D + 0.2, x, y, z_back(y) - 1, SM_BTN_SURFACE_Z)
+                     for x, y in sm_btns.values()]
+    plate = PRINTED["BackPlate"].cut(guide_regions)
+    print("board to back plate %.2f mm (guides aside), to encoder %.2f mm" % (
         board.distToShape(plate)[0], board.distToShape(DUMMIES["Dummy_Encoder"])[0]))
-    print("reset guide: %.1f mm tall, ends %.1f mm short of the button" % (RESET_SURFACE_Z - 0.6 - (z_back(ry) + 1.0), 0.6))
     lens = [sum(math.dist(a, b) for _, pts in segs for a, b in zip(pts, pts[1:])) for _, segs, _ in wire_routes()]
     print("wires: %d, %d vias, %d display pockets, total %.0f mm of groove, longest %.0f mm" % (
         len(lens), len(wire_vias()), len(disp_pockets()), sum(lens), max(lens)))
@@ -2071,11 +2145,7 @@ def main():
         bb = shp.BoundBox
         print("%-10s vol %8.0f mm3  bbox %.1f x %.1f x %.1f  valid=%s" % (
             name, shp.Volume, bb.XLength, bb.YLength, bb.ZLength, shp.isValid()))
-    rx,ry=RESET_C
-    probe=cyl(1.0,rx,ry,z_back(ry)-3,RESET_SURFACE_Z-0.05)
-    for name,shape in list(PRINTED.items())+list(DUMMIES.items()):
-        if probe.BoundBox.intersect(shape.BoundBox) and probe.common(shape).Volume>0.00001:
-            raise ValueError('reset probe path blocked by '+name)
+    check_button_access()
     board = DUMMIES["Dummy_RP2040_Zero"]
     clearances = {name: board.distToShape(DUMMIES[name])[0]
                   for name in ("Dummy_Encoder", "Dummy_EncoderNut", "Dummy_SwitchLeft")}
