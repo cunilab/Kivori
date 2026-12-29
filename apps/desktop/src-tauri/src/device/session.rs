@@ -87,7 +87,8 @@ impl Default for SessionConfig {
                 .union(Capabilities::BUOY_LINK_V1)
                 .union(Capabilities::BUOY_ATTENTION_V1)
                 .union(Capabilities::BUOY_DISPLAYS_V1)
-                .union(Capabilities::USAGE_SCREEN_V1),
+                .union(Capabilities::USAGE_SCREEN_V1)
+                .union(Capabilities::USAGE_MEDIA_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -158,6 +159,7 @@ pub struct Session {
     pending_buoy_actions: heapless::Vec<kivori_protocol::buoy::Action, 8>,
     pending_buoy_controls: heapless::Vec<QueuedControl, 8>,
     usage_screen: Option<kivori_protocol::usage_screen::Report>,
+    discard_disposable_frame: bool,
     last_mascot_action_applied: Option<MascotActionApplied>,
     connection_generation: u32,
     activity: Vec<SessionActivity>,
@@ -214,6 +216,7 @@ impl Session {
             pending_buoy_actions: heapless::Vec::new(),
             pending_buoy_controls: heapless::Vec::new(),
             usage_screen: None,
+            discard_disposable_frame: false,
             last_mascot_action_applied: None,
             connection_generation: 0,
             activity: Vec::new(),
@@ -350,6 +353,35 @@ impl Session {
                 .contains(Capabilities::BUOY_DISPLAYS_V1)
     }
 
+    pub fn supports_usage_media(&self) -> bool {
+        self.supports_buoy_displays() && self.negotiated_caps.contains(Capabilities::USAGE_MEDIA_V1)
+    }
+
+    /// Sends an optional peak after the normal link work. Never waits for another write slot.
+    pub fn send_usage_media_level<L: SerialLink>(&mut self, link: &mut L, peak: u8) {
+        use kivori_protocol::buoy::displays::MediaLevel;
+        let Some(session) = self.current_session.filter(|_| self.supports_usage_media()) else {
+            return;
+        };
+        if self.discard_disposable_frame {
+            return;
+        }
+        let mut wire = heapless::Vec::new();
+        if encode_message(
+            &Message::UsageMediaLevel(MediaLevel { session, peak }),
+            self.config.protocol_version,
+            self.tx_seq,
+            &mut wire,
+        )
+        .is_ok()
+        {
+            if let Some(written) = link.write_disposable(&wire) {
+                self.tx_seq = self.tx_seq.wrapping_add(1);
+                self.discard_disposable_frame = written < wire.len();
+            }
+        }
+    }
+
     /// Sends usage display data for the confirmed session. Periodic data uses the same
     /// silent send path as heartbeat and desk status.
     pub fn send_buoy<L: SerialLink>(
@@ -372,6 +404,12 @@ impl Session {
             _ => return Ok(()),
         };
         if self.supports_buoy() && self.current_session == Some(nonce) {
+            if let Message::BuoyControlResult(mut result) = *message {
+                if !self.supports_usage_media() {
+                    result.status = result.status.for_legacy_media();
+                    return self.send(link, &Message::BuoyControlResult(result));
+                }
+            }
             if let Message::BuoyResult(result) = *message {
                 use kivori_protocol::buoy::ResultKind;
                 if result.kind == ResultKind::KivoriWaiting
@@ -1300,6 +1338,20 @@ impl Session {
         link: &mut L,
         message: &Message,
     ) -> Result<(), SessionError<L::Error>> {
+        if self.discard_disposable_frame {
+            // Close a partial COBS packet before sending the next required frame.
+            match link.write(&[0]) {
+                Ok(1) => self.discard_disposable_frame = false,
+                Ok(_) => {
+                    self.clear_session_identity();
+                    return Err(SessionError::WriteZero);
+                }
+                Err(error) => {
+                    self.clear_session_identity();
+                    return Err(SessionError::Transport(error));
+                }
+            }
+        }
         let mut wire: heapless::Vec<u8, MAX_WIRE> = heapless::Vec::new();
         if encode_message(
             message,

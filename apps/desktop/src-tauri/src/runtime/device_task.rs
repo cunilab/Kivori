@@ -816,6 +816,7 @@ fn device_loop(
                     .and_then(|()| {
                         if manager.state().can_drive_device() && !flash.is_busy() {
                             if let Some(report) = session.take_usage_screen() {
+                                usage_display.observe_screen(&report);
                                 if let Some(state) = app.try_state::<AppState>() {
                                     state.usage_screen.update(
                                         session.connection_generation(),
@@ -867,6 +868,10 @@ fn device_loop(
                 } else {
                     None
                 };
+
+                if event.is_none() && manager.state().can_drive_device() && !flash.is_busy() {
+                    usage_display.drive_peak(&mut session, open_link);
+                }
 
                 if event.is_none()
                     && manager.state() == ConnectionState::Incompatible

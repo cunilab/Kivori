@@ -4,6 +4,7 @@
 //! Outside the round screen is painted grey, so anything the panel would cut off shows.
 
 use kivori_buoy::app::{Focus, LinkState, Picture, Screen, Sign, TouchMotion};
+use kivori_buoy::brightness::Brightness;
 use kivori_buoy::canvas::{Canvas, PIXELS};
 use kivori_buoy::screens::draw;
 use kivori_model::desk::ClockTime;
@@ -23,15 +24,21 @@ const OUTSIDE: [u8; 3] = [0x77, 0x77, 0x7F];
 
 /// One picture as RGB bytes, with the outside of the circle painted over.
 fn render(picture: Picture, time_ms: u64) -> Vec<u8> {
+    render_at_brightness(picture, time_ms, 5)
+}
+
+fn render_at_brightness(picture: Picture, time_ms: u64, step: u8) -> Vec<u8> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(&mut pixels);
     draw(&mut canvas, &picture, time_ms);
+    let brightness = Brightness::new(step);
     let mut rgb = Vec::with_capacity(PIXELS * 3);
     for (i, &p) in pixels.iter().enumerate() {
         let (dx, dy) = (2 * (i % SIDE) as i32 - 239, 2 * (i / SIDE) as i32 - 239);
         if dx * dx + dy * dy > 240 * 240 {
             rgb.extend_from_slice(&OUTSIDE);
         } else {
+            let p = brightness.pixel(p, i % SIDE, i / SIDE);
             let (r, g, b) = ((p >> 11) as u8, ((p >> 5) & 0x3F) as u8, (p & 0x1F) as u8);
             rgb.extend_from_slice(&[r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2]);
         }
@@ -43,7 +50,7 @@ fn render(picture: Picture, time_ms: u64) -> Vec<u8> {
 fn screen_reports_render_the_same_pixels_as_the_firmware() {
     for (name, picture) in pictures() {
         if matches!(picture.link, LinkState::Connected(_)) {
-            let report = kivori_buoy::report::capture(&picture, 420, 1).unwrap();
+            let report = kivori_buoy::report::capture(&picture, 420, 1, true).unwrap();
             let mirror = kivori_buoy::report::picture(&report).unwrap();
             assert!(render(picture, 420) == render(mirror, 420), "{name}");
         }
@@ -419,6 +426,14 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
         if forecast == Forecast::Unavailable {
             picture.extras.detail.reset_minute = None;
         }
+        if forecast == Forecast::Learning {
+            picture.extras.detail.forecast_weekday = Some(4);
+            let mut five_hours = picture;
+            five_hours.extras.detail.headline = LimitKind::FiveHours;
+            five_hours.extras.detail.forecast_weekday = None;
+            five_hours.usage.accounts[0].headline = five_hours.usage.accounts[0].five_hours;
+            shots.push(("estimate-learning-five-hours", five_hours));
+        }
         shots.push((name, picture));
     }
     for (name, focus, link) in [
@@ -483,28 +498,45 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
             ..main
         },
     ));
-    for (name, state, title, artist) in [
+    for (name, state, title, artist, level) in [
         (
             "music-playing",
             MediaState::Playing,
             "Harbour Lights",
             "Example Band",
+            32,
+        ),
+        (
+            "music-quiet",
+            MediaState::Playing,
+            "Harbour Lights",
+            "Example Band",
+            9,
+        ),
+        (
+            "music-loud",
+            MediaState::Playing,
+            "Harbour Lights",
+            "Example Band",
+            58,
         ),
         (
             "music-paused",
             MediaState::Paused,
             "Harbour Lights",
             "Example Band",
+            0,
         ),
         (
             "music-long",
             MediaState::Playing,
             "Harbour Lights by Bjork with a very long subtitle",
             "A very long name with example words",
+            0,
         ),
-        ("music-fallback", MediaState::Playing, "", "Bona"),
-        ("music-empty", MediaState::Stopped, "", ""),
-        ("music-unknown", MediaState::Unknown, "", ""),
+        ("music-fallback", MediaState::Playing, "", "Bona", 0),
+        ("music-empty", MediaState::Stopped, "", "", 0),
+        ("music-unknown", MediaState::Unknown, "", "", 0),
     ] {
         let mut picture = Picture {
             screen: Screen::Music,
@@ -516,6 +548,7 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
             title: MediaText::from_ascii(title),
             artist: MediaText::from_ascii(artist),
         });
+        picture.extras.music_level = level;
         shots.push((name, picture));
     }
     for (name, memory, cpu, ram, high) in [
@@ -623,13 +656,25 @@ fn main() -> std::io::Result<()> {
             println!("{name}: {micros} us per host draw");
         }
     }
-    let shots: Vec<(&str, Vec<u8>)> = pictures()
+    let mut shots: Vec<(&str, Vec<u8>)> = pictures()
         .into_iter()
         .map(|(name, picture)| {
             let time_ms = if name == "tickle-bounce" { 132 } else { 420 };
             (name, render(picture, time_ms))
         })
         .collect();
+    let steady = pictures()
+        .into_iter()
+        .find(|(_, picture)| picture.screen == Screen::Focus && picture.extras.focus.running)
+        .expect("focus example")
+        .1;
+    for (name, step) in [
+        ("brightness-1", 1),
+        ("brightness-3", 3),
+        ("brightness-5", 5),
+    ] {
+        shots.push((name, render_at_brightness(steady, 420, step)));
+    }
     for (i, (label, rgb)) in shots.iter().enumerate() {
         let file = format!("{:02}-{label}.png", i + 1);
         std::fs::write(folder.join(file), png(SIDE, SIDE, rgb))?;

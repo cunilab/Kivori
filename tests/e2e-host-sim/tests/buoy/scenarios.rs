@@ -286,6 +286,48 @@ fn screen_reports_cross_only_the_negotiated_link_and_count_settled_taps() {
 }
 
 #[test]
+fn a_lost_music_level_does_not_break_the_link_and_minor_eight_keeps_music() {
+    for minor in [8, kivori_protocol::PROTOCOL_MINOR] {
+        let mut rig = Rig::new(SessionConfig {
+            protocol_version: ProtocolVersion::new(PROTOCOL_MAJOR, minor),
+            ..SessionConfig::default()
+        });
+        rig.connect();
+        let mut settings = DisplaySettings::default();
+        settings.order.swap(0, Display::Music as usize);
+        rig.configure(settings, false);
+        let session = rig.session.current_session().unwrap();
+        let playing = Media {
+            session,
+            state: MediaState::Playing,
+            ..Media::default()
+        };
+        rig.send(Message::BuoyMedia(playing));
+        assert_eq!(rig.picture().screen, Screen::Music);
+        rig.session
+            .send_usage_media_level(&mut HostEnd(&mut rig.wire), 40);
+        rig.exchange();
+        assert_eq!(
+            rig.picture().extras.music_level,
+            if minor == 8 { 0 } else { 40 }
+        );
+
+        rig.wire.disposable_limit = Some(4);
+        rig.session
+            .send_usage_media_level(&mut HostEnd(&mut rig.wire), 60);
+        rig.send(Message::BuoyMedia(Media {
+            state: MediaState::Paused,
+            ..playing
+        }));
+        assert_eq!(
+            rig.picture().extras.music.unwrap().state,
+            MediaState::Paused
+        );
+        assert_eq!(rig.picture().extras.music_level, 0);
+    }
+}
+
+#[test]
 fn refused_focus_shows_the_waiting_result_then_restores_the_popup_silently() {
     let mut rig = Rig::part_one();
     rig.open_result = ResultKind::KivoriWaiting;

@@ -21,6 +21,7 @@ pub mod foreground;
 pub mod host_events;
 pub mod media;
 mod mic;
+pub(super) mod peak_meter;
 pub mod system;
 
 pub use foreground::WindowsForeground;

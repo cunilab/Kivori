@@ -136,6 +136,9 @@ impl Capabilities {
     /// Bit 25 — a device reports its current usage display and settled physical taps.
     pub const USAGE_SCREEN_V1: Capabilities = Capabilities(1 << 25);
 
+    /// Bit 26 — usage display playback feedback and default-output peak levels.
+    pub const USAGE_MEDIA_V1: Capabilities = Capabilities(1 << 26);
+
     /// Creates a capability set from a raw bitmask.
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {

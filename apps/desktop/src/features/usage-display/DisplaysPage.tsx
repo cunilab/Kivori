@@ -165,6 +165,7 @@ function DisplayOrder({
           );
         })}
       </ol>
+      <p className="text-sm text-muted-foreground">{t.musicPrivacy}</p>
       <p role="status" className="sr-only">
         {moved &&
           format(t.moved, {

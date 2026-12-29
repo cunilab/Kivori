@@ -3,11 +3,13 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 
+use kivori_model::desk::MediaStatus;
 use kivori_protocol::buoy::displays::{
     ClockFormat, Control, ControlKind, ControlResult, ControlStatus, Display, DisplaySettings,
     Hold, Load, Preferences, Welcome,
 };
 use kivori_protocol::buoy::{ActionKind, Result as OpenResult};
+use kivori_protocol::usage_screen::{Report, Surface};
 use kivori_protocol::Message;
 use tauri::{AppHandle, Manager};
 
@@ -25,6 +27,9 @@ const LOAD_SAMPLE_MS: u64 = 1_000;
 const FORMAT_SAMPLE_MS: u64 = 60_000;
 const WELCOME_MS: u64 = 5_000;
 const CONTROL_MS: u64 = 2_300;
+const MEDIA_CONFIRM_MS: u64 = 1_400;
+const PEAK_SEND_MS: u64 = 50;
+const SCREEN_FRESH_MS: u64 = 750;
 
 fn query<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
     let (tx, rx) = mpsc::channel();
@@ -37,7 +42,32 @@ fn query<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> mpsc::
 struct PendingControl {
     request: Control,
     until: u64,
-    job: Option<mpsc::Receiver<BuoyOutcome>>,
+    phase: ControlPhase,
+}
+
+enum ControlPhase {
+    Sending(mpsc::Receiver<BuoyOutcome>),
+    Lock,
+    Media {
+        before: Option<MediaStatus>,
+        until: u64,
+    },
+}
+
+fn media_result(
+    before: Option<MediaStatus>,
+    observed: Option<MediaStatus>,
+    elapsed: bool,
+) -> Option<ControlStatus> {
+    match observed {
+        Some(MediaStatus::Playing) if before != observed => Some(ControlStatus::MediaPlaying),
+        Some(MediaStatus::Paused) if before != observed => Some(ControlStatus::MediaPaused),
+        Some(MediaStatus::Playing | MediaStatus::Paused) if elapsed => {
+            Some(ControlStatus::MediaNoChange)
+        }
+        _ if elapsed => Some(ControlStatus::MediaNoPlayback),
+        _ => None,
+    }
 }
 
 pub(super) struct BuoyRuntime {
@@ -52,6 +82,9 @@ pub(super) struct BuoyRuntime {
     control: Option<PendingControl>,
     last_control: Option<ControlResult>,
     last_settings: Option<Preferences>,
+    music_visible: Option<(u32, u64)>,
+    meter: platform::buoy::OutputMeter,
+    peak_at: u64,
     history: displays::UsageHistory,
     monitor: SystemMonitor<Box<dyn SystemProbe>>,
     load: Option<Load>,
@@ -83,6 +116,9 @@ impl BuoyRuntime {
             control: None,
             last_control: None,
             last_settings: None,
+            music_visible: None,
+            meter: Default::default(),
+            peak_at: 0,
             history: Default::default(),
             monitor: SystemMonitor::new(platform::buoy::system_probe()),
             load: None,
@@ -134,6 +170,8 @@ impl BuoyRuntime {
             _ => {}
         }
         if event == HostEvent::Suspending {
+            self.music_visible = None;
+            self.meter.peak(false);
             self.history.suspended(now.wall);
             self.keep_absence = self.welcome_enabled;
         }
@@ -157,6 +195,9 @@ impl BuoyRuntime {
         self.control = None;
         self.last_control = None;
         self.last_settings = None;
+        self.music_visible = None;
+        self.meter.peak(false);
+        self.peak_at = 0;
         self.monitor.reset();
         self.load_at = 0;
         self.load = None;
@@ -166,6 +207,30 @@ impl BuoyRuntime {
         self.idle_at = 0;
         if !self.keep_absence {
             self.clear_welcome();
+        }
+    }
+
+    pub(super) fn observe_screen(&mut self, report: &Report) {
+        self.music_visible = matches!(
+            report.surface,
+            Surface::Music(_) | Surface::MusicMeter { .. }
+        )
+        .then(|| (report.session, Now::read().up));
+    }
+
+    pub(super) fn drive_peak<L: SerialLink>(&mut self, session: &mut Session, link: &mut L) {
+        let now = Now::read().up;
+        let wanted = platform::buoy::OutputMeter::AVAILABLE
+            && session.supports_usage_media()
+            && self.media_needed()
+            && self.music_visible.is_some_and(|(nonce, at)| {
+                self.nonce == Some(nonce) && now.saturating_sub(at) < SCREEN_FRESH_MS
+            })
+            && self.platform.media.status() == Some(MediaStatus::Playing);
+        let peak = self.meter.peak(wanted);
+        if let Some(peak) = peak.filter(|_| now >= self.peak_at) {
+            self.peak_at = now + PEAK_SEND_MS;
+            session.send_usage_media_level(link, peak);
         }
     }
 
@@ -272,17 +337,27 @@ impl BuoyRuntime {
         locked: bool,
     ) -> Result<(), SessionError<L::Error>> {
         if let Some(pending) = self.control.as_mut() {
-            let status = if let Some(job) = pending.job.as_ref() {
-                match poll(job) {
+            let status = match &pending.phase {
+                ControlPhase::Sending(job) => match poll(job) {
                     Some(BuoyOutcome::Ready(status)) => Some(status),
                     Some(BuoyOutcome::WaitForLock) => {
-                        pending.job = None;
+                        pending.phase = ControlPhase::Lock;
                         locked.then_some(ControlStatus::Locked)
                     }
+                    Some(BuoyOutcome::WaitForMedia(before)) if session.supports_usage_media() => {
+                        pending.phase = ControlPhase::Media {
+                            before,
+                            until: (now + MEDIA_CONFIRM_MS).min(pending.until),
+                        };
+                        media_result(before, self.platform.media.status(), now >= pending.until)
+                    }
+                    Some(BuoyOutcome::WaitForMedia(_)) => Some(ControlStatus::MediaDispatched),
                     None => None,
+                },
+                ControlPhase::Lock => locked.then_some(ControlStatus::Locked),
+                ControlPhase::Media { before, until } => {
+                    media_result(*before, self.platform.media.status(), now >= *until)
                 }
-            } else {
-                locked.then_some(ControlStatus::Locked)
             };
             if let Some(status) =
                 status.or_else(|| (now >= pending.until).then_some(ControlStatus::Unconfirmed))
@@ -339,7 +414,7 @@ impl BuoyRuntime {
             self.control = Some(PendingControl {
                 request,
                 until: now + CONTROL_MS,
-                job: Some(job),
+                phase: ControlPhase::Sending(job),
             });
         }
         Ok(())
@@ -525,6 +600,29 @@ mod tests {
     };
 
     const NONCE: u32 = 7;
+
+    #[test]
+    fn playback_feedback_requires_an_observed_state_and_waits_for_changes() {
+        let playing = Some(MediaStatus::Playing);
+        let paused = Some(MediaStatus::Paused);
+        assert_eq!(media_result(playing, playing, false), None);
+        assert_eq!(
+            media_result(playing, paused, false),
+            Some(ControlStatus::MediaPaused)
+        );
+        assert_eq!(
+            media_result(paused, playing, false),
+            Some(ControlStatus::MediaPlaying)
+        );
+        assert_eq!(
+            media_result(playing, playing, true),
+            Some(ControlStatus::MediaNoChange)
+        );
+        assert_eq!(
+            media_result(playing, None, true),
+            Some(ControlStatus::MediaNoPlayback)
+        );
+    }
 
     /// A port that holds what the board has sent and the app has not read yet.
     #[derive(Default)]

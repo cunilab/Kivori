@@ -5,7 +5,7 @@ use crate::link::Event;
 use crate::melody::{self, Buzz, Player};
 use kivori_protocol::buoy::displays::{
     ClockFace, Control, ControlKind, ControlStatus, Display, DisplaySettings, Hold, Load, Media,
-    UsageDetail, UsageDetails, UsageFace, Welcome,
+    MediaState, UsageDetail, UsageDetails, UsageFace, Welcome,
 };
 pub use kivori_protocol::buoy::screen::Notice as Sign;
 use kivori_protocol::buoy::{
@@ -162,6 +162,7 @@ pub struct Extras {
     pub twelve_hour: bool,
     pub focus: Focus,
     pub music: Option<Media>,
+    pub music_level: u8,
     pub load: Option<Load>,
     pub memory: bool,
     pub welcome: Option<Welcome>,
@@ -229,6 +230,7 @@ struct DisplayData {
     usage_seq: Option<u16>,
     details: Option<UsageDetails>,
     media: Option<(Media, u64)>,
+    peak: Option<(u8, u64)>,
     load: Option<(Load, u64)>,
     memory: bool,
     welcome: Option<(Welcome, u64)>,
@@ -246,12 +248,21 @@ impl DisplayData {
             usage_seq: None,
             details: None,
             media: None,
+            peak: None,
             load: None,
             memory: false,
             welcome: None,
             last_welcome: None,
             timer: Timer::new(),
         }
+    }
+
+    fn music_level(&self, now: u64) -> u8 {
+        const FALL_MS: u64 = 396;
+        self.peak.map_or(0, |(peak, at)| {
+            let elapsed = now.saturating_sub(at) / 33 * 33;
+            (u64::from(peak) * FALL_MS.saturating_sub(elapsed) / FALL_MS) as u8
+        })
     }
 
     fn first(&self) -> Screen {
@@ -422,7 +433,7 @@ impl App {
         };
         let pages = u64::from(rows).div_ceil(3).max(1);
         let page = (now.saturating_sub(self.screen_at) / PAGE_MS % pages) as usize;
-        Picture {
+        let mut picture = Picture {
             link: self.link,
             screen: self.screen,
             account: self.account,
@@ -463,6 +474,7 @@ impl App {
                         session: 0,
                         ..media
                     }),
+                music_level: 0,
                 load: self
                     .displays
                     .load
@@ -481,7 +493,16 @@ impl App {
             } else {
                 TouchMotion::Still
             },
+        };
+        if picture.layer() == Layer::Display(Screen::Music)
+            && picture
+                .extras
+                .music
+                .is_some_and(|media| media.state == MediaState::Playing)
+        {
+            picture.extras.music_level = self.displays.music_level(now);
         }
+        picture
     }
 
     pub fn receive(&mut self, event: Event, now: u64) {
@@ -530,6 +551,22 @@ impl App {
             }
             Message::BuoyMedia(media) if self.displays.settings.shows(Display::Music) => {
                 self.displays.media = Some((media, now));
+                if media.state != MediaState::Playing {
+                    self.displays.peak = None;
+                }
+            }
+            Message::UsageMediaLevel(level) if self.link == LinkState::Connected(level.session) => {
+                let picture = self.picture(now);
+                if picture.layer() == Layer::Display(Screen::Music)
+                    && picture
+                        .extras
+                        .music
+                        .is_some_and(|media| media.state == MediaState::Playing)
+                    && level.peak <= 63
+                    && level.peak >= picture.extras.music_level
+                {
+                    self.displays.peak = Some((level.peak, now));
+                }
             }
             Message::BuoyLoad(load) if self.displays.settings.shows(Display::Load) => {
                 self.displays.load = Some((load, now));
@@ -578,6 +615,7 @@ impl App {
         self.displays.usage_seq = None;
         self.displays.details = None;
         self.displays.media = None;
+        self.displays.peak = None;
         self.displays.load = None;
         self.displays.welcome = None;
         self.displays.last_welcome = None;

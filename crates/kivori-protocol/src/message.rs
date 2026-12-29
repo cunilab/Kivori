@@ -519,4 +519,7 @@ pub enum Message {
     /// Tag 42 — device screen and settled taps on this session (`USAGE_SCREEN_V1`).
     #[cfg(feature = "usage-display")]
     UsageScreen(crate::usage_screen::Report),
+    /// Tag 43 — a disposable output peak (`USAGE_MEDIA_V1`).
+    #[cfg(feature = "usage-display")]
+    UsageMediaLevel(crate::buoy::displays::MediaLevel),
 }

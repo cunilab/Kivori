@@ -879,11 +879,26 @@ fn music(c: &mut Canvas<'_>, picture: &Picture, time: u64) {
         MediaState::Playing => "Song playing",
         MediaState::Paused => "Song paused",
     };
-    c.pixel_line((104, 92), (104, 48), 7, BLUE);
-    c.pixel_line((104, 48), (142, 40), 7, BLUE);
-    c.pixel_line((142, 40), (142, 84), 7, BLUE);
-    c.disc(96, 92, 10, BLUE);
-    c.disc(134, 84, 10, BLUE);
+    let level = if media.state == MediaState::Playing {
+        i32::from(picture.extras.music_level.min(63))
+    } else {
+        0
+    };
+    for (i, weight) in [25, 46, 69, 87, 100, 87, 69, 46, 25]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 55 + i as i32 * 15;
+        let height = 6 + level * weight * 44 / 6_300;
+        c.round_rect(
+            x,
+            78 - height / 2,
+            10,
+            height,
+            3,
+            if level == 0 { TRACK } else { BLUE },
+        );
+    }
     let title = media.title.text();
     moving_text(
         c,
@@ -991,7 +1006,12 @@ fn draw_welcome(c: &mut Canvas<'_>, welcome: Welcome) {
 
 fn control(c: &mut Canvas<'_>, status: ControlStatus) {
     match status {
-        ControlStatus::MediaDispatched | ControlStatus::Unconfirmed => {
+        ControlStatus::MediaDispatched => card(c, "Media key sent", "", "", BLUE),
+        ControlStatus::MediaPlaying => card(c, "Playing", "", "", BLUE),
+        ControlStatus::MediaPaused => card(c, "Paused", "", "", BLUE),
+        ControlStatus::MediaNoChange => card(c, "Media key sent", "No change seen", "", BLUE),
+        ControlStatus::MediaNoPlayback => card(c, "Media key sent", "No active playback", "", BLUE),
+        ControlStatus::Unconfirmed => {
             card(c, "Not confirmed", "Check your PC", "", AMBER);
         }
         ControlStatus::Unavailable => card(c, "Unavailable", "On this computer", "", AMBER),
@@ -1221,6 +1241,46 @@ mod tests {
         assert!(pixels(digital(0), 0) != pixels(digital(1), 0));
         assert!(pixels(digital(1), 0) == pixels(digital(2), 0));
         assert!(pixels(digital(0), 0) == pixels(digital(6), 0));
+    }
+
+    #[test]
+    fn a_sent_media_key_and_a_failed_key_show_different_results() {
+        let render = |status| {
+            let mut pixels = vec![0; crate::canvas::PIXELS];
+            let mut canvas = Canvas::new(&mut pixels);
+            control(&mut canvas, status);
+            pixels
+        };
+        assert!(render(ControlStatus::MediaDispatched) != render(ControlStatus::Unconfirmed));
+    }
+
+    #[test]
+    fn music_bars_only_change_tiles_above_the_track_title() {
+        use crate::tiles::Tiles;
+        use kivori_protocol::buoy::displays::Media;
+
+        let mut pixels = vec![0; crate::canvas::PIXELS];
+        let mut tiles = Tiles::new();
+        let mut playing = Picture {
+            screen: Screen::Music,
+            link: LinkState::Connected(1),
+            ..Picture::default()
+        };
+        playing.extras.music = Some(Media {
+            state: MediaState::Playing,
+            ..Media::default()
+        });
+        draw(&mut Canvas::new(&mut pixels), &playing, 0);
+        tiles.changed(&pixels, |_| true);
+        playing.extras.music_level = 63;
+        draw(&mut Canvas::new(&mut pixels), &playing, 0);
+        let mut bytes = 0;
+        tiles.changed(&pixels, |block| {
+            assert!(block.y1 < 128);
+            bytes += 2 * u32::from(block.x1 - block.x0 + 1) * u32::from(block.y1 - block.y0 + 1);
+            true
+        });
+        assert!(bytes > 0 && bytes <= 20_480, "{bytes} bytes");
     }
 
     #[test]

@@ -205,6 +205,14 @@ pub struct Media {
     pub artist: MediaText,
 }
 
+/// A disposable, compressed default-output peak for the visible Music display.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaLevel {
+    pub session: u32,
+    /// 0 is silence, 63 is maximum peak.
+    pub peak: u8,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Load {
     pub session: u32,
@@ -256,6 +264,23 @@ pub enum ControlStatus {
     Unavailable,
     AgentOpened(AgentHost),
     AgentAttention,
+    MediaPlaying,
+    MediaPaused,
+    MediaNoChange,
+    MediaNoPlayback,
+}
+
+impl ControlStatus {
+    /// Result understood by peers without the media extension.
+    pub const fn for_legacy_media(self) -> Self {
+        match self {
+            Self::MediaPlaying
+            | Self::MediaPaused
+            | Self::MediaNoChange
+            | Self::MediaNoPlayback => Self::MediaDispatched,
+            status => status,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

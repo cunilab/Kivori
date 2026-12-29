@@ -72,6 +72,8 @@ export const strings = {
     retryLoad: 'Try again',
     saveFailed: 'Could not save the change. The saved value has been restored.',
     oneStaysOn: 'Keep at least one display on.',
+    musicPrivacy:
+      'On Windows, the Music bars use the current output level while music plays and your device shows Music. Kivori never records audio. Music levels are unavailable on macOS and Linux.',
     byItself: 'Change displays by itself',
     byItselfDetail:
       'Returns to the first display after a while. Agent alerts can still appear when this is off.',
@@ -117,7 +119,7 @@ export const strings = {
     tripleTapDetail: 'Tickle your device.',
     hold: 'Hold',
     holdDetail:
-      'On a Needs you alert, hold to be reminded in 10 minutes. On Focus, hold to stop the timer and reset it to 25:00.',
+      'On a Needs you alert, hold to be reminded in 10 minutes. With firmware 0.1.2 or newer, hold on Focus to stop the timer and reset it to 25:00.',
     doubleTapDetail: {
       usage: 'Show the next account.',
       clock: 'Show the date.',

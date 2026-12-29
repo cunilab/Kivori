@@ -1,6 +1,6 @@
 //! Hardware-neutral device side of the CDC link, used by the board and simulator.
 
-use crate::app::{LinkState, Picture};
+use crate::app::{Layer, LinkState, Picture, Screen};
 use heapless::{Deque, Vec};
 use kivori_model::{Capabilities, ProtocolVersion};
 use kivori_protocol::{
@@ -18,7 +18,8 @@ const CAPS: Capabilities = Capabilities::PRODUCT_IDENTITY_V1
     .union(Capabilities::BUOY_LINK_V1)
     .union(Capabilities::BUOY_ATTENTION_V1)
     .union(Capabilities::BUOY_DISPLAYS_V1)
-    .union(Capabilities::USAGE_SCREEN_V1);
+    .union(Capabilities::USAGE_SCREEN_V1)
+    .union(Capabilities::USAGE_MEDIA_V1);
 
 /// The RP2040 CDC bootloader gesture, matching Pip.
 pub const fn requests_bootloader(baud: u32, dtr: bool) -> bool {
@@ -46,6 +47,7 @@ pub struct Link {
     online: Option<(u32, Capabilities)>,
     last_rx: u64,
     next_screen_report: u64,
+    music_visible: bool,
     update_until: Option<u64>,
     device_id: DeviceId,
 }
@@ -62,6 +64,7 @@ impl Link {
             online: None,
             last_rx: 0,
             next_screen_report: 0,
+            music_visible: false,
             update_until: None,
             device_id,
         }
@@ -150,13 +153,24 @@ impl Link {
             Message::BuoySettings(data) if displays => data.session,
             Message::BuoyUsageDetails(data) if displays => data.session,
             Message::BuoyMedia(data) if displays => data.session,
+            Message::UsageMediaLevel(data) if caps.contains(Capabilities::USAGE_MEDIA_V1) => {
+                data.session
+            }
             Message::BuoyLoad(data) if displays => data.session,
             Message::BuoyWelcome(data) if displays => data.session,
-            Message::BuoyControlResult(data) if displays => data.session,
+            Message::BuoyControlResult(data)
+                if displays
+                    && (caps.contains(Capabilities::USAGE_MEDIA_V1)
+                        || data.status == data.status.for_legacy_media()) =>
+            {
+                data.session
+            }
             _ => return None,
         };
         if for_session == nonce && caps.contains(Capabilities::BUOY_LINK_V1) {
-            self.last_rx = now;
+            if !matches!(message, Message::UsageMediaLevel(_)) {
+                self.last_rx = now;
+            }
             if let Message::BuoyUsage(usage) = message {
                 return Some(Event::Usage(usage, header.seq));
             }
@@ -247,16 +261,20 @@ impl Link {
         let Some((nonce, caps)) = self.online else {
             return;
         };
+        let music = picture.layer() == Layer::Display(Screen::Music);
+        let extended = caps.contains(Capabilities::USAGE_MEDIA_V1);
+        let music_changed = extended && music != self.music_visible;
         if !caps.contains(Capabilities::USAGE_SCREEN_V1)
             || !self.tx.is_empty()
-            || now < self.next_screen_report
+            || (now < self.next_screen_report && !music_changed)
             || picture.link != LinkState::Connected(nonce)
         {
             return;
         }
-        if let Some(report) = crate::report::capture(picture, drawn_ms, taps) {
+        if let Some(report) = crate::report::capture(picture, drawn_ms, taps, extended) {
             self.send(&Message::UsageScreen(report));
             self.next_screen_report = now + SCREEN_REPORT_MS;
+            self.music_visible = music;
         }
     }
 

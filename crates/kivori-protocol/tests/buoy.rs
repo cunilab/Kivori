@@ -55,13 +55,30 @@ fn pip_keeps_the_same_negotiated_features_at_every_minor() {
     let pip = Capabilities::MASCOT_INTERACTION
         .union(Capabilities::PRODUCT_IDENTITY_V1)
         .union(Capabilities::HOST_TAKEOVERS_V1);
-    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 8);
-    for minor in [5, 6, 7] {
+    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 9);
+    for minor in [5, 6, 7, 8] {
         assert_eq!(
-            negotiate(8, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
+            negotiate(9, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
             (minor, pip)
         );
     }
+}
+
+#[test]
+fn old_and_new_buoy_peers_keep_the_old_display_capabilities_both_ways() {
+    let old = Capabilities::BUOY_LINK_V1
+        .union(Capabilities::BUOY_DISPLAYS_V1)
+        .union(Capabilities::USAGE_SCREEN_V1);
+    let new = old.union(Capabilities::USAGE_MEDIA_V1);
+    assert_eq!(negotiate(9, 8, new, old), (8, old));
+    assert_eq!(negotiate(8, 9, old, new), (8, old));
+    assert_eq!(negotiate(9, 8, new, new), (8, old));
+    assert_eq!(negotiate(9, 9, new, old), (9, old));
+    assert_eq!(negotiate(9, 9, new, new), (9, new));
+    assert_eq!(
+        ControlStatus::MediaPaused.for_legacy_media(),
+        ControlStatus::MediaDispatched
+    );
 }
 
 #[test]

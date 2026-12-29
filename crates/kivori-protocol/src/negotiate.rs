@@ -31,5 +31,11 @@ pub fn negotiate(
     } else {
         common
     };
+    #[cfg(feature = "usage-display")]
+    let common = if minor < 9 || !common.contains(Capabilities::BUOY_DISPLAYS_V1) {
+        Capabilities::from_bits(common.bits() & !Capabilities::USAGE_MEDIA_V1.bits())
+    } else {
+        common
+    };
     (minor, common)
 }

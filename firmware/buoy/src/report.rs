@@ -4,7 +4,7 @@ use crate::app::{Focus, Layer, LinkState, Picture, Screen, Sign, TouchMotion};
 use kivori_protocol::buoy::displays::{ClockFace, UsageFace};
 use kivori_protocol::buoy::screen::{Face, Motion, Report, Surface};
 
-pub fn capture(picture: &Picture, drawn_ms: u32, taps: u32) -> Option<Report> {
+pub fn capture(picture: &Picture, drawn_ms: u32, taps: u32, extended: bool) -> Option<Report> {
     let LinkState::Connected(session) = picture.link else {
         return None;
     };
@@ -12,7 +12,7 @@ pub fn capture(picture: &Picture, drawn_ms: u32, taps: u32) -> Option<Report> {
     let surface = match picture.layer() {
         Layer::Offline => return None,
         // A 0.1.1 app can already show the reset timer values.
-        Layer::Sign(Sign::FocusReset) => Surface::Focus {
+        Layer::Sign(Sign::FocusReset) if !extended => Surface::Focus {
             seconds: picture.extras.focus.seconds,
             running: false,
             started: false,
@@ -49,7 +49,13 @@ pub fn capture(picture: &Picture, drawn_ms: u32, taps: u32) -> Option<Report> {
                 running: picture.extras.focus.running,
                 started: picture.extras.focus.started,
             },
-            Face::Music => Surface::Music(picture.extras.music),
+            Face::Music => match picture.extras.music {
+                Some(media) if extended && picture.extras.music_level > 0 => Surface::MusicMeter {
+                    media,
+                    peak: picture.extras.music_level,
+                },
+                media => Surface::Music(media),
+            },
             Face::Load => Surface::Load {
                 reading: picture.extras.load,
                 memory: picture.extras.memory,
@@ -148,6 +154,10 @@ pub fn picture(report: &Report) -> Option<Picture> {
             };
         }
         (Face::Music, Surface::Music(media)) => picture.extras.music = media,
+        (Face::Music, Surface::MusicMeter { media, peak }) => {
+            picture.extras.music = Some(media);
+            picture.extras.music_level = peak.min(63);
+        }
         (Face::Load, Surface::Load { reading, memory }) => {
             picture.extras.load = reading;
             picture.extras.memory = memory;

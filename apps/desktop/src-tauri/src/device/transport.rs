@@ -21,4 +21,9 @@ pub trait SerialLink {
     /// # Errors
     /// Returns [`Self::Error`] on an unrecoverable write failure.
     fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error>;
+
+    /// A single disposable write. A backlogged link may discard it immediately.
+    fn write_disposable(&mut self, _buf: &[u8]) -> Option<usize> {
+        None
+    }
 }

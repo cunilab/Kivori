@@ -7,6 +7,35 @@ use super::system::SystemProbe;
 use crate::ai::wire::AgentOrigin;
 use kivori_protocol::buoy::displays::AgentHost;
 
+/// Empty on platforms whose audio integration does not expose a passive output meter.
+#[derive(Default)]
+pub struct OutputMeter {
+    #[cfg(windows)]
+    meter: Option<super::windows::peak_meter::PeakMeter>,
+}
+
+impl OutputMeter {
+    pub const AVAILABLE: bool = cfg!(windows);
+
+    pub fn peak(&mut self, wanted: bool) -> Option<u8> {
+        #[cfg(windows)]
+        {
+            if wanted && self.meter.is_none() {
+                self.meter = super::windows::peak_meter::PeakMeter::start();
+            }
+            if let Some(meter) = &mut self.meter {
+                meter.set_active(wanted);
+                if wanted {
+                    return meter.latest();
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = wanted;
+        None
+    }
+}
+
 /// Platforms with passive session notifications have no lock polling loop to park.
 pub fn set_lock_observing(enabled: bool) {
     #[cfg(target_os = "macos")]

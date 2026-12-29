@@ -87,4 +87,9 @@ pub enum Surface {
         reading: Option<Load>,
         memory: bool,
     },
+    /// Music preview with a live peak when both peers support the media extension.
+    MusicMeter {
+        media: Media,
+        peak: u8,
+    },
 }

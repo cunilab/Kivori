@@ -128,6 +128,18 @@ impl SerialLink for SerialPortLink {
             tracing::debug!(error = %e, kind = ?e.kind(), len = buf.len(), "serial write failed");
         })
     }
+
+    #[cfg(windows)]
+    fn write_disposable(&mut self, buf: &[u8]) -> Option<usize> {
+        if !matches!(self.port.bytes_to_write(), Ok(0))
+            || self.port.set_timeout(Duration::from_millis(1)).is_err()
+        {
+            return None;
+        }
+        let result = Write::write(&mut self.port, buf).unwrap_or(0);
+        let _ = self.port.set_timeout(Duration::ZERO);
+        Some(result)
+    }
 }
 
 #[cfg(test)]
