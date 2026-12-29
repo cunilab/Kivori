@@ -63,6 +63,8 @@ pub struct HookInput {
     #[serde(default)]
     pub notification_type: Option<String>,
     #[serde(default)]
+    pub tool_name: Option<String>,
+    #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
     pub background_tasks: Option<Vec<BackgroundTask>>,

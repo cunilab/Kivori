@@ -210,6 +210,7 @@ export const strings = {
     },
     limits: {
       title: 'What Kivori cannot tell',
+      restartAgents: 'Restart open agent sessions to pick up new alert settings.',
       question:
         'A question written as ordinary text looks like finished work, so it shows as finished.',
       approval:

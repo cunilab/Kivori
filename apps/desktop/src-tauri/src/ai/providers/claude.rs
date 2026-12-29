@@ -81,9 +81,14 @@ const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec
 /// answered.
 const NOTIFICATIONS: &str = "permission_prompt|elicitation_dialog|elicitation_url_dialog|\
     elicitation_response|elicitation_complete";
+const QUESTIONS: &str = "^(AskUserQuestion|ExitPlanMode)$";
 
-const HOOKS: [HookSpec; 10] = [
+const HOOKS: [HookSpec; 11] = [
     hook("UserPromptSubmit", true, 10),
+    HookSpec {
+        matcher: Some(QUESTIONS),
+        ..hook("PreToolUse", true, 10)
+    },
     hook("PermissionRequest", true, 10),
     HookSpec {
         matcher: Some(NOTIFICATIONS),
@@ -147,8 +152,13 @@ impl Tool for Claude {
     }
 
     fn event(&self, input: &HookInput) -> Option<AgentEvent> {
+        let question = matches!(
+            input.tool_name.as_deref(),
+            Some("AskUserQuestion" | "ExitPlanMode")
+        );
         Some(match input.hook_event_name.as_str() {
             "UserPromptSubmit" => AgentEvent::Started,
+            "PreToolUse" | "PermissionRequest" if question => AgentEvent::QuestionShown,
             "PermissionRequest" => AgentEvent::NeedsYou,
             "Notification" => match input.notification_type.as_deref()? {
                 "permission_prompt" => AgentEvent::StillNeedsYou,
@@ -157,6 +167,7 @@ impl Tool for Claude {
                 _ => return None,
             },
             "SubagentStop" => AgentEvent::AgentEnded,
+            "PostToolUse" | "PostToolUseFailure" if question => AgentEvent::QuestionAnswered,
             "PostToolUse" | "PostToolUseFailure" => AgentEvent::Resumed,
             "Stop" => {
                 let busy = input.background_tasks.iter().flatten().any(|task| {
@@ -691,6 +702,20 @@ mod tests {
     }
 
     #[test]
+    fn a_question_waits_without_a_permission_prompt() {
+        let question = input(
+            r#"{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":["private"]}}"#,
+        );
+        assert_eq!(Claude.event(&question), Some(AgentEvent::QuestionShown));
+        assert_eq!(
+            Claude.event(&input(
+                r#"{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Bash"}"#
+            )),
+            None
+        );
+    }
+
+    #[test]
     fn maps_hook_events_and_ignores_prompt_text() {
         let event = |json: &str| Claude.event(&input(json));
         let with = |name: &str, extra: &str| {
@@ -753,7 +778,7 @@ mod tests {
     fn every_hook_added_has_a_meaning() {
         for spec in Claude.hooks() {
             let input = input(&format!(
-                r#"{{"hook_event_name":"{}","session_id":"s","notification_type":"permission_prompt"}}"#,
+                r#"{{"hook_event_name":"{}","session_id":"s","notification_type":"permission_prompt","tool_name":"AskUserQuestion"}}"#,
                 spec.event
             ));
             assert!(Claude.event(&input).is_some(), "{}", spec.event);

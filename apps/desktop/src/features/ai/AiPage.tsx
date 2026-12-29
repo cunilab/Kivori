@@ -173,6 +173,7 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
               <li>{t.limits.parallel}</li>
               <li>{t.limits.folders}</li>
               <li>{t.limits.headless}</li>
+              <li>{t.limits.restartAgents}</li>
             </ul>
           </CardContent>
         </Card>

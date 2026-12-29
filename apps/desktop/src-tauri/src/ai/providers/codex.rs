@@ -35,8 +35,16 @@ const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec
     }
 }
 
-const HOOKS: [HookSpec; 7] = [
+const QUESTION: &str = "request_user_input";
+
+const HOOKS: [HookSpec; 8] = [
     hook("UserPromptSubmit", true, 10),
+    HookSpec {
+        matcher: Some("^request_user_input$"),
+        // The released source at this version dispatches the built-in under this matcher.
+        since: Some((0, 180, 0)),
+        ..hook("PreToolUse", true, 10)
+    },
     hook("PermissionRequest", true, 10),
     hook("PostToolUse", true, 10),
     hook("PostModelRequest", true, 10),
@@ -62,9 +70,12 @@ impl Tool for Codex {
     }
 
     fn event(&self, input: &HookInput) -> Option<AgentEvent> {
+        let question = input.tool_name.as_deref() == Some(QUESTION);
         Some(match input.hook_event_name.as_str() {
             "UserPromptSubmit" => AgentEvent::Started,
+            "PreToolUse" | "PermissionRequest" if question => AgentEvent::QuestionShown,
             "PermissionRequest" => AgentEvent::NeedsYou,
+            "PostToolUse" if question => AgentEvent::QuestionAnswered,
             "PostToolUse" => AgentEvent::Resumed,
             "PostModelRequest" => match input.status.as_deref() {
                 Some("failed") => AgentEvent::Failed,
@@ -242,6 +253,7 @@ fn own_lines(listed: &Value, alerts: &Alerts) -> Option<Vec<Listed>> {
 fn matches_listed(hook: &Value, key: &str, file: &Path, expected: &ApprovedLine) -> bool {
     let label = match expected.event {
         "UserPromptSubmit" => "user_prompt_submit",
+        "PreToolUse" => "pre_tool_use",
         "PermissionRequest" => "permission_request",
         "PostToolUse" => "post_tool_use",
         "PostModelRequest" => "post_model_request",
@@ -531,6 +543,8 @@ mod tests {
                 session_id: "s".to_string(),
                 agent_id: None,
                 notification_type: None,
+                tool_name: (name == "PreToolUse" && status == Some("question"))
+                    .then(|| QUESTION.to_string()),
                 status: status.map(str::to_string),
                 background_tasks: None,
             })
@@ -550,7 +564,11 @@ mod tests {
         assert_eq!(event("SessionEnd", None), Some(E::Ended));
         assert_eq!(event("PreToolUse", None), None);
         for spec in Codex.hooks() {
-            let status = (spec.event == "PostModelRequest").then_some("failed");
+            let status = match spec.event {
+                "PostModelRequest" => Some("failed"),
+                "PreToolUse" => Some("question"),
+                _ => None,
+            };
             assert!(event(spec.event, status).is_some(), "{}", spec.event);
         }
     }

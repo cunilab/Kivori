@@ -213,7 +213,7 @@ fn unquote(text: &str) -> Option<(String, &str)> {
     }
 }
 
-fn own_guard(text: &str, provider: Provider) -> Option<()> {
+fn own_guard<'a>(text: &'a str, provider: Provider) -> Option<(String, &'a str, String)> {
     let (prefix, middle, suffix) = if cfg!(windows) {
         (
             "if (Test-Path -LiteralPath ",
@@ -237,13 +237,15 @@ fn own_guard(text: &str, provider: Provider) -> Option<()> {
         && super::store::valid_id(account)
         && !endpoint.is_empty()
         && rest == suffix)
-        .then_some(())
+        .then_some((program, account, endpoint))
 }
 
 fn is_ours(handler: &Value, provider: Provider) -> bool {
-    let Some(fields) = handler.as_object() else {
-        return false;
-    };
+    own_handler(handler, provider).is_some()
+}
+
+fn own_handler(handler: &Value, provider: Provider) -> Option<(String, String, String)> {
+    let fields = handler.as_object()?;
     if handler["type"] != "command"
         || !handler["timeout"].is_u64()
         || fields.get("async").is_some_and(|value| !value.is_boolean())
@@ -254,17 +256,13 @@ fn is_ours(handler: &Value, provider: Provider) -> bool {
             )
         })
     {
-        return false;
+        return None;
     }
-    let Some(command) = handler["command"].as_str() else {
-        return false;
-    };
+    let command = handler["command"].as_str()?;
     let decoded;
     let guard = match provider {
         Provider::Claude => {
-            let Some(args) = handler["args"].as_array() else {
-                return false;
-            };
+            let args = handler["args"].as_array()?;
             match (cfg!(windows), command, args.as_slice()) {
                 (true, "powershell.exe", [profile, interactive, option, guard])
                     if profile == "-NoProfile"
@@ -286,7 +284,8 @@ fn is_ours(handler: &Value, provider: Provider) -> bool {
                 .and_then(|(value, rest)| rest.is_empty().then_some(value.as_str()))
         }
     };
-    guard.and_then(|line| own_guard(line, provider)).is_some()
+    let (program, account, endpoint) = own_guard(guard?, provider)?;
+    Some((program, account.to_string(), endpoint))
 }
 
 /// Every one of Kivori's handlers in the document, as `(event, group holding just it)`.
@@ -557,6 +556,7 @@ fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval
     let lines = tool(target.provider)
         .hooks()
         .iter()
+        .filter(|spec| target.knows(spec))
         .map(|spec| {
             let expected = handler(target, spec);
             let (group_index, handler_index, group) = document["hooks"][spec.event]
@@ -682,11 +682,19 @@ pub fn state(target: &Target) -> HookState {
 }
 
 fn state_in(document: &Value, target: &Target) -> HookState {
+    state_with_specs(document, target, tool(target.provider).hooks().iter())
+}
+
+fn state_with_specs<'a>(
+    document: &Value,
+    target: &Target,
+    specs: impl Iterator<Item = &'a HookSpec>,
+) -> HookState {
     let mut found = installed(document, target.provider);
     if found.is_empty() {
         return HookState::NotInstalled;
     }
-    for spec in tool(target.provider).hooks() {
+    for spec in specs {
         let group = group(target, spec);
         // With the version unknown, lines are right with and without a newer event.
         let unsure = spec.since.is_some() && target.version.is_none();
@@ -706,6 +714,41 @@ fn state_in(document: &Value, target: &Target) -> HookState {
     } else {
         HookState::Outdated
     }
+}
+
+/// Adds question alerts for an account that already consented. Accept only the previous Kivori
+/// layout for this account, including when the desktop executable moved during the update.
+pub fn upgrade_question_hooks(target: &Target) -> Result<bool, HookError> {
+    let mut specs = tool(target.provider).hooks().iter();
+    if !specs
+        .clone()
+        .any(|spec| spec.event == "PreToolUse" && target.knows(spec))
+    {
+        return Ok(false);
+    }
+    let loaded = load(&target.file)?;
+    let Some((old_program, account, endpoint)) = installed(&loaded.document, target.provider)
+        .iter()
+        .find(|(event, _)| event == "UserPromptSubmit")
+        .and_then(|(_, group)| own_handler(&group["hooks"][0], target.provider))
+    else {
+        return Ok(false);
+    };
+    if account != target.account_id || Path::new(&endpoint) != target.endpoint {
+        return Ok(false);
+    }
+    let previous = Target {
+        program: old_program.into(),
+        ..target.clone()
+    };
+    let legacy = specs.by_ref().filter(|spec| spec.event != "PreToolUse");
+    if state_with_specs(&loaded.document, &previous, legacy) != HookState::Installed {
+        return Ok(false);
+    }
+    let mut next = loaded.document.clone();
+    renew(&mut next, target, &loaded.path)?;
+    write(&target.file, &loaded, &next)?;
+    Ok(true)
 }
 
 fn fingerprint(loaded: &Loaded, lines: &str) -> String {
@@ -1008,7 +1051,10 @@ mod tests {
             file: tool(provider).hook_file(dir),
             program: dir.join("kivori-desktop.exe"),
             endpoint: dir.join("ai-endpoint.json"),
-            version: Some((2, 1, 357)),
+            version: Some(match provider {
+                Provider::Claude => (2, 1, 357),
+                Provider::Codex => (0, 179, 0),
+            }),
         }
     }
 
@@ -1037,6 +1083,45 @@ mod tests {
     }
 
     #[test]
+    fn the_question_upgrade_keeps_foreign_groups_and_backs_up_the_previous_lines() {
+        for &provider in Provider::ALL {
+            let folder = tempfile::tempdir().unwrap();
+            let mut target = target(folder.path(), provider);
+            if provider == Provider::Codex {
+                target.version = Some((0, 180, 0));
+            }
+            let mut legacy = serde_json::from_str(&existing()).unwrap();
+            let old_target = Target {
+                program: folder.path().join("previous/kivori-desktop.exe"),
+                ..target.clone()
+            };
+            add(&mut legacy, &old_target, &HashMap::new()).unwrap();
+            legacy["hooks"]["PreToolUse"].as_array_mut().unwrap().pop();
+            let old_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+            fs::write(&target.file, &old_bytes).unwrap();
+            assert!(upgrade_question_hooks(&target).unwrap());
+            let updated = read(&target.file);
+            assert_eq!(
+                updated["hooks"]["PreToolUse"][0],
+                legacy["hooks"]["PreToolUse"][0]
+            );
+            assert_eq!(state(&target), HookState::Installed);
+            assert_eq!(fs::read(&backups(folder.path())[0]).unwrap(), old_bytes);
+            assert!(!upgrade_question_hooks(&target).unwrap());
+            if provider == Provider::Codex {
+                let approval = approval(&target).unwrap();
+                let question = approval
+                    .lines
+                    .iter()
+                    .find(|line| line.event == "PreToolUse")
+                    .unwrap();
+                assert_eq!(question.group_index, 1);
+                assert_eq!(question.matcher, Some("^request_user_input$"));
+            }
+        }
+    }
+
+    #[test]
     fn adds_beside_everything_already_there_once_and_takes_only_its_own_back() {
         for provider in Provider::ALL.iter().copied() {
             let dir = tempfile::tempdir().unwrap();
@@ -1057,7 +1142,10 @@ mod tests {
             for key in ["statusLine", "env", "model"] {
                 assert_eq!(after[key], before[key]);
             }
-            assert_eq!(after["hooks"]["PreToolUse"], before["hooks"]["PreToolUse"]);
+            assert_eq!(
+                after["hooks"]["PreToolUse"][0],
+                before["hooks"]["PreToolUse"][0]
+            );
             assert_eq!(after["hooks"]["Stop"][0], before["hooks"]["Stop"][0]);
             assert_eq!(after["hooks"]["Stop"].as_array().unwrap().len(), 2);
             let backup = shown.backup.unwrap();

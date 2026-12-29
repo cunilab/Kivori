@@ -45,6 +45,7 @@ pub enum AgentEvent {
     AgentEnded,
     /// A tool ran, so whatever this agent was waiting for has happened.
     Resumed,
+    QuestionAnswered,
     /// The model answered again after a failed request.
     Recovered,
     /// A form or page of an MCP server was answered or closed.
@@ -57,6 +58,7 @@ pub enum AgentEvent {
     Started,
     Finished,
     NeedsYou,
+    QuestionShown,
     /// A form or page of an MCP server waits for the person.
     FormShown,
     /// The tool says again that someone is waiting, without saying who.
@@ -72,6 +74,7 @@ impl AgentEvent {
             self,
             Self::AgentEnded
                 | Self::Recovered
+                | Self::QuestionAnswered
                 | Self::FormAnswered
                 | Self::Interrupted
                 | Self::Ended
@@ -84,6 +87,8 @@ impl AgentEvent {
 enum Ask {
     /// A permission request of a known agent. The main agent is `""`.
     Permission,
+    /// A question asked through the agent tool, including a request to approve a plan.
+    Question,
     /// A form or page of an MCP server.
     Form,
     /// Only the tool's general reminder, which names no agent.
@@ -246,6 +251,13 @@ impl Session {
         let main = agent.is_empty();
         match event {
             E::NeedsYou => self.wait(Ask::Permission, agent, at, heard),
+            E::QuestionShown => self.wait(Ask::Question, agent, at, heard),
+            E::QuestionAnswered => {
+                self.answer(Ask::Question, agent);
+                if main {
+                    self.answer(Ask::Reminder, "");
+                }
+            }
             E::StillNeedsYou if !main => self.wait(Ask::Permission, agent, at, heard),
             // It repeats a request that is already known, or is the only sign of one.
             E::StillNeedsYou => {
@@ -272,7 +284,7 @@ impl Session {
                 if self.main != S::Working {
                     self.started_at = Some(at);
                 }
-                for ask in [Ask::Permission, Ask::Form, Ask::Reminder] {
+                for ask in [Ask::Permission, Ask::Question, Ask::Form, Ask::Reminder] {
                     self.answer(ask, "");
                 }
             }
@@ -280,6 +292,7 @@ impl Session {
             // that is not tied to the main agent for certain.
             _ => {
                 self.answer(Ask::Permission, agent);
+                self.answer(Ask::Question, agent);
                 if !main || event == E::AgentEnded {
                     self.answer(Ask::Form, agent);
                 }
@@ -291,7 +304,7 @@ impl Session {
         }
         let next = match event {
             // A request shows that it is at work again.
-            E::Started | E::StillWorking | E::NeedsYou => S::Working,
+            E::Started | E::StillWorking | E::NeedsYou | E::QuestionShown => S::Working,
             E::Finished => S::Finished,
             E::Interrupted => S::Idle,
             E::Failed => S::Failed,
@@ -935,6 +948,17 @@ mod tests {
             ("", E::Resumed, 30),
             ("", E::FormAnswered, 50),
         ]);
+        assert_eq!(state(&sessions), Some(S::Working));
+    }
+
+    #[test]
+    fn a_question_and_its_permission_report_keep_one_wait_until_the_question_finishes() {
+        let mut sessions = run_agents(&[("", E::QuestionShown, 10)]);
+        sessions.apply("a", "s", "", E::QuestionShown, T + 20, T + 1_000);
+        sessions.apply("a", "s", "", E::Resumed, T + 30, T + 1_000);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 10);
+        sessions.apply("a", "s", "", E::QuestionAnswered, T + 40, T + 1_000);
         assert_eq!(state(&sessions), Some(S::Working));
     }
 

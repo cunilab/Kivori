@@ -1169,6 +1169,37 @@ impl AiService {
                     None => state.versions.remove(&provider),
                 };
                 changed |= before != found;
+                let upgrades: Vec<_> = state
+                    .store
+                    .accounts()
+                    .iter()
+                    .filter(|account| account.provider == provider && account.alerts_enabled)
+                    .map(|account| (service.target(&state, account), account.folder.clone()))
+                    .collect();
+                let mut to_trust = Vec::new();
+                for (target, folder) in upgrades {
+                    if matches!(hooks::upgrade_question_hooks(&target), Ok(true)) {
+                        changed = true;
+                        state.forget_trust(&target.account_id);
+                        if let Some(approved) = hooks::approval(&target) {
+                            to_trust.push((folder, alerts_of(target, approved)));
+                        }
+                    }
+                }
+                let turn = state.trust_turn;
+                drop(state);
+                for (folder, alerts) in to_trust {
+                    if !service.is_current(generation) {
+                        break;
+                    }
+                    let stands = or_if_panicked(HookTrust::Needed, || {
+                        (service.shared.truster)(provider, folder.as_deref(), &alerts)
+                    });
+                    let mut state = lock(&service.shared.state);
+                    if state.generation == Some(generation) && state.trust_turn == turn {
+                        state.take_trust(&alerts.target.account_id, stands);
+                    }
+                }
             }
             if changed {
                 service.publish();
