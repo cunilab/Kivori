@@ -40,7 +40,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = pageMetadata({
   title: 'Download',
   description:
-    'Download Kivori Desktop for Windows, Apple Silicon macOS and Linux, with the version history.',
+    'Download the Kivori Desktop beta for Windows and Apple Silicon Macs, with version history.',
   path: '/download',
 });
 
@@ -59,6 +59,7 @@ export default async function DownloadPage(): Promise<ReactElement> {
   const ready = state.kind === 'ready' ? state : null;
   const stable = releases.find((release) => !release.prerelease && !release.version.includes('-'));
   const stale = result.status === 'ok' && result.stale;
+  const linuxAvailable = Boolean(stable?.linuxDeb || stable?.linuxAppImage);
 
   return (
     <>
@@ -67,7 +68,7 @@ export default async function DownloadPage(): Promise<ReactElement> {
           stable?.version,
           undefined,
           Boolean(stable?.macInstaller),
-          Boolean(stable?.linuxDeb || stable?.linuxAppImage),
+          linuxAvailable,
         )}
       />
       <section aria-labelledby="download-title" className="px-5 pt-14 pb-2 sm:px-8 sm:pt-20">
@@ -77,8 +78,9 @@ export default async function DownloadPage(): Promise<ReactElement> {
             Download Kivori.
           </h1>
           <p className="lead mt-6 max-w-xl">
-            One desktop app for Kivori devices, including KV-P1. It runs offline and keeps your
-            device up to date.
+            One desktop app for Kivori devices, including KV-P1. The beta supports Windows 10 and
+            11. Apple Silicon Macs are in beta validation.
+            {linuxAvailable ? null : ' Linux is not available yet.'}
           </p>
           <div className="mt-6 text-sm text-muted-foreground">
             {state.kind === 'unavailable' ? (
@@ -196,8 +198,9 @@ export default async function DownloadPage(): Promise<ReactElement> {
             </CardHeader>
             <CardContent className="space-y-6 px-6 pb-6 sm:px-8 sm:pb-8">
               <p className="text-base text-muted-foreground">
-                Native build for Apple Silicon Macs. Per-app volume and automatic app updates are
-                not available on macOS.
+                For Apple Silicon Macs. This beta is not notarized by Apple. On first start, you may
+                need to choose Open Anyway in System Settings under Privacy &amp; Security. Updates
+                are manual, and per-app volume is unavailable.
               </p>
               <div className="flex flex-wrap gap-3">
                 {stable?.macInstaller ? (
@@ -217,7 +220,7 @@ export default async function DownloadPage(): Promise<ReactElement> {
               </div>
             </CardContent>
           </Card>
-          {stable?.linuxDeb || stable?.linuxAppImage ? (
+          {stable && linuxAvailable ? (
             <Card className="rounded-lg p-2 shadow-none ring-1 ring-border">
               <CardHeader className="p-6 sm:p-8">
                 <CardTitle className="font-display text-3xl font-semibold tracking-tight">

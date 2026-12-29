@@ -234,8 +234,8 @@ export function WaitlistForm({
           You&apos;re on the list.
         </p>
         <p className="mt-1.5 text-muted-foreground">
-          The buddy is thrilled. We will email you when there is news. No spam, and you can ask us
-          to delete your details any time.
+          The buddy is thrilled. We will email you about Kivori, starting with the product you chose
+          if you picked one. You can ask us to delete your details any time.
         </p>
       </div>
     ) : (
@@ -245,8 +245,8 @@ export function WaitlistForm({
           You&apos;re on the list
         </p>
         <p className="mt-2 text-muted-foreground">
-          We will email you when there is news about Kivori. No spam, and you can ask us to delete
-          your details any time.
+          We will email you about Kivori, starting with the product you chose if you picked one. You
+          can ask us to delete your details any time.
         </p>
       </Card>
     );
@@ -313,7 +313,8 @@ export function WaitlistForm({
         <div ref={widgetRef} className="mt-3 min-h-[65px]" />
         {errorLine}
         <p className="mt-1 text-xs text-muted-foreground">
-          We keep your email only to tell you about Kivori. See the{' '}
+          We will email you about Kivori, starting with the product you choose if you pick one. You
+          can ask us to delete your details any time. See the{' '}
           <Link href="/privacy" className="underline">
             privacy page
           </Link>
@@ -386,7 +387,8 @@ export function WaitlistForm({
           {submitting ? 'Sending...' : 'Join the waitlist'}
         </Button>
         <p className="mt-3 text-xs text-muted-foreground">
-          We store your email, choice and answers only to tell you about Kivori. See the{' '}
+          We will email you about Kivori, starting with the product you choose if you pick one. You
+          can ask us to delete your details any time. See the{' '}
           <Link href="/privacy" className="underline">
             privacy page
           </Link>
