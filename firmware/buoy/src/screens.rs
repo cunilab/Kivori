@@ -240,6 +240,7 @@ fn draw_sign(c: &mut Canvas<'_>, sign: Sign, time: u64) {
         Sign::Pending => card(c, "One moment", "", "", BLUE),
         Sign::NotConfirmed => card(c, "Not confirmed", "Check Kivori on your PC", "", AMBER),
         Sign::FocusDone => face_card(c, ("Focus complete", "Well done!", ""), Face::Happy),
+        Sign::FocusReset => card(c, "Timer reset", "25:00", "", BLUE),
         Sign::Control(status) => control(c, status),
         Sign::Result(result) => match result {
             ResultKind::AgentOpened => {
@@ -810,7 +811,7 @@ fn focus(c: &mut Canvas<'_>, picture: &Picture) {
     label(
         c,
         if focus.running {
-            "Focus"
+            "Double tap to pause"
         } else if focus.seconds == 0 || !focus.started {
             "Double tap to start"
         } else {
@@ -820,6 +821,9 @@ fn focus(c: &mut Canvas<'_>, picture: &Picture) {
         16,
         DIM,
     );
+    if focus.started {
+        label(c, "Hold to reset", 192, 14, DIM);
+    }
 }
 
 fn moving_text(c: &mut Canvas<'_>, text: &str, (y, width): (i32, i32), style: Style, time: u64) {

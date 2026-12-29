@@ -50,6 +50,7 @@ pub enum Notice {
     Result(ResultKind),
     FocusDone,
     Control(ControlStatus),
+    FocusReset,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

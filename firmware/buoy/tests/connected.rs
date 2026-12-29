@@ -620,6 +620,29 @@ fn a_focus_timer_on_the_screen_answers_a_double_tap_without_the_link_and_after_i
 }
 
 #[test]
+fn holding_focus_resets_a_running_or_paused_timer_online_and_offline() {
+    for (paused, offline) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut app = showing(Display::Focus);
+        let mut now = taps(&mut app, 2, 150, 100);
+        if paused {
+            now = taps(&mut app, 2, 150, now + 2_000);
+        }
+        if offline {
+            app.receive(Event::State(LinkState::Closed), now);
+        }
+        now += 2_000;
+        sample(&mut app, true, now, now + 1_100);
+        now += 1_100;
+        let picture = app.picture(now);
+        assert_eq!(picture.extras.focus.seconds, 25 * 60);
+        assert!(!picture.extras.focus.running);
+        assert!(!picture.extras.focus.started);
+        assert_eq!(picture.layer(), Layer::Sign(Sign::FocusReset));
+        assert_eq!(app.control(now), None);
+    }
+}
+
+#[test]
 fn a_control_request_is_sent_once_and_given_up_after_three_seconds() {
     let mut app = holding(Hold::Microphone);
     sample(&mut app, true, 100, 1_101);

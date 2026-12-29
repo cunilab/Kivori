@@ -28,7 +28,7 @@ One tap moves to the next display. Three quick taps tickle Buoy. A double tap ac
 | AI usage | Show the next account. |
 | Clock | Show the date. |
 | Agents | Open the agent that needs you. |
-| Focus timer | Start or pause the 25-minute timer. |
+| Focus timer | Start or pause the 25-minute timer. Hold to stop it and reset to 25:00. |
 | Music | Play or pause. |
 | Computer load | Switch between processor and memory. |
 

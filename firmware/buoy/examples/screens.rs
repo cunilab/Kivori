@@ -468,6 +468,14 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
         shots.push((name, picture));
     }
     shots.push((
+        "focus-reset",
+        Picture {
+            screen: Screen::Focus,
+            sign: Some(Sign::FocusReset),
+            ..main
+        },
+    ));
+    shots.push((
         "focus-complete",
         Picture {
             screen: Screen::Focus,

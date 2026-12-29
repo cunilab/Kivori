@@ -126,8 +126,8 @@ pub enum Layer {
 
 impl Picture {
     pub fn layer(&self) -> Layer {
-        if self.sign == Some(Sign::FocusDone) {
-            return Layer::Sign(Sign::FocusDone);
+        if let Some(sign @ (Sign::FocusDone | Sign::FocusReset)) = self.sign {
+            return Layer::Sign(sign);
         }
         let connected = matches!(self.link, LinkState::Connected(_));
         // Without the link only a running or paused focus timer is left to show.
@@ -874,6 +874,10 @@ impl App {
                 }) = held.layer
                 {
                     self.request(Request::Agent(ActionKind::Later(id)), now);
+                } else if held.layer == Layer::Display(Screen::Focus) {
+                    self.displays.timer = Timer::new();
+                    self.focus_done_pending = false;
+                    self.show(Sign::FocusReset, now);
                 } else if !self.quiet && self.displays.settings.hold != Hold::Quiet {
                     let kind = if self.displays.settings.hold == Hold::Microphone {
                         ControlKind::Microphone

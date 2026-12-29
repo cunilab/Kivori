@@ -1,6 +1,6 @@
 //! Converts between the device's renderer inputs and the negotiated screen report.
 
-use crate::app::{Focus, Layer, LinkState, Picture, Screen, TouchMotion};
+use crate::app::{Focus, Layer, LinkState, Picture, Screen, Sign, TouchMotion};
 use kivori_protocol::buoy::displays::{ClockFace, UsageFace};
 use kivori_protocol::buoy::screen::{Face, Motion, Report, Surface};
 
@@ -11,6 +11,12 @@ pub fn capture(picture: &Picture, drawn_ms: u32, taps: u32) -> Option<Report> {
     let selected_face = face(picture.screen);
     let surface = match picture.layer() {
         Layer::Offline => return None,
+        // A 0.1.1 app can already show the reset timer values.
+        Layer::Sign(Sign::FocusReset) => Surface::Focus {
+            seconds: picture.extras.focus.seconds,
+            running: false,
+            started: false,
+        },
         Layer::Sign(sign) => Surface::Notice(sign),
         Layer::Alert(alert) => Surface::Alert(alert),
         Layer::Welcome(welcome) => Surface::Welcome(welcome),

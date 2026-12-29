@@ -116,7 +116,8 @@ export const strings = {
     tripleTap: 'Three quick taps',
     tripleTapDetail: 'Tickle your device.',
     hold: 'Hold',
-    holdDetail: 'On a Needs you alert, hold to be reminded in 10 minutes.',
+    holdDetail:
+      'On a Needs you alert, hold to be reminded in 10 minutes. On Focus, hold to stop the timer and reset it to 25:00.',
     doubleTapDetail: {
       usage: 'Show the next account.',
       clock: 'Show the date.',
