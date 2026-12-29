@@ -96,7 +96,7 @@ export default function SupportPage(): ReactElement {
       title: 'What the status lights mean',
       body: (
         <>
-          <p>A badge on the screen shows what Kivori knows about the action.</p>
+          <p>When an action reports its status, a badge on the screen shows what Kivori knows.</p>
           <dl className="mt-3 divide-y divide-border">
             {LIGHTS.map(([light, meaning]) => (
               <div key={light} className="grid gap-1 py-3 sm:grid-cols-[2fr_3fr] sm:gap-6">
