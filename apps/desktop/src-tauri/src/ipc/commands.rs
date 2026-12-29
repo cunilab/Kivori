@@ -931,6 +931,23 @@ pub async fn test_rotate(
     run_test(&app, action).await
 }
 
+/// Turns the knob on screen: moves the volume its binding names by `detents` steps and leaves it
+/// there (all builds). Any other binding is refused, so this can never press a key. The outcome is
+/// returned only to this invocation.
+///
+/// # Errors
+/// Returns an error string for a binding or a turn that is refused, or an unavailable device
+/// runtime.
+#[tauri::command]
+pub async fn turn_volume(
+    app: State<'_, AppState>,
+    rotate: crate::config::RotateSpec,
+    detents: i8,
+) -> Result<dto::DeskActionDto, String> {
+    let action = crate::config::resolve::resolve_turn(&rotate, detents).map_err(str::to_string)?;
+    run_test(&app, action).await
+}
+
 async fn run_test(
     app: &AppState,
     action: crate::desk::Action,

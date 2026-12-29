@@ -2,8 +2,13 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectionFixture } from '@/test/connection';
-import { FLASH_FAILURES, type ConnectionStatusDto, type FirmwareStatusDto } from '@/lib/ipc/types';
-import { failureMessage } from '@/features/device/firmware-copy';
+import {
+  FLASH_FAILURES,
+  type ConnectionStatusDto,
+  type FirmwareStatusDto,
+  type FlashFailure,
+} from '@/lib/ipc/types';
+import { failureMessage, failureTitle } from '@/features/device/firmware-copy';
 import { PlugIn } from '../steps/PlugIn';
 
 const bridge = vi.hoisted(() => ({ get: vi.fn(), restore: vi.fn() }));
@@ -24,6 +29,8 @@ const idle: FirmwareStatusDto = {
   wrongProduct: null,
   restoreChoices: [],
 };
+const failed = (failure: FlashFailure): string =>
+  `${failureTitle(failure, 'Kivori')}. ${failureMessage(failure)}`;
 const incompatible = connectionFixture([], { connection: 'incompatible' });
 const offline = connectionFixture([], { connection: 'disconnected', retryCount: 0 });
 const step = (connection: ConnectionStatusDto = incompatible) => (
@@ -52,7 +59,7 @@ describe('onboarding firmware recovery', () => {
     await confirm(user);
     await observe('Preparing restore.');
     expect(restoreButton()).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Flash firmware' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
     view.rerender(step(offline));
     for (const phase of ['flashing', 'reconnecting'] as const) {
       bridge.get.mockResolvedValue({ ...idle, phase, message: `Restore ${phase}.` });
@@ -61,8 +68,7 @@ describe('onboarding firmware recovery', () => {
     bridge.get.mockResolvedValue({ ...idle, phase: 'succeeded', message: 'Restored.' });
     view.rerender(step(connectionFixture()));
     await waitFor(
-      () =>
-        expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument(),
+      () => expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument(),
       { timeout: 2500 },
     );
     expect(screen.getByText('Your Kivori is connected.')).toBeInTheDocument();
@@ -81,7 +87,7 @@ describe('onboarding firmware recovery', () => {
     await observe('Writing restore.');
     view.rerender(step(offline));
     bridge.get.mockResolvedValue({ ...idle, phase: 'failed', failure: 'portBusy' });
-    await observe(failureMessage('portBusy'));
+    await observe(failed('portBusy'));
     expect(restoreButton()).toBeEnabled();
     await confirm(user);
     expect(bridge.restore).toHaveBeenCalledTimes(2);
@@ -98,7 +104,7 @@ describe('onboarding firmware recovery', () => {
       await waitFor(() => expect(restoreButton()).toBeEnabled());
       await confirm(user);
       view.rerender(step(offline));
-      await observe(failureMessage(failure));
+      await observe(failed(failure));
       expect(restoreButton()).toBeEnabled();
       expect(bridge.restore).toHaveBeenCalledTimes(1);
     },
@@ -181,7 +187,7 @@ describe('onboarding firmware recovery', () => {
     expect(restoreButton()).toBeEnabled();
     view.rerender(step(connectionFixture()));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument();
   });
 
   it('keeps a usable reconnect clear when an older restore request rejects afterwards', async () => {
@@ -200,7 +206,7 @@ describe('onboarding firmware recovery', () => {
     await act(async () => reject(new Error('Late restore rejection.')));
     expect(screen.getByText('Your Kivori is connected.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument();
   });
 
   it('disables restore while status is unavailable, then retries polling', async () => {
@@ -216,7 +222,7 @@ describe('onboarding firmware recovery', () => {
   it('keeps ordinary setup quiet when no recovery is needed', async () => {
     const view = render(step(offline));
     await waitFor(() => expect(bridge.get).toHaveBeenCalled());
-    expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument();
     view.rerender(step(connectionFixture()));
     expect(screen.getByText('Your Kivori is connected.')).toBeInTheDocument();
     expect(

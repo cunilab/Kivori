@@ -15,6 +15,9 @@ const focus = (): void => {
 beforeEach(() => mockResetOnboarding(true));
 afterEach(() => history.replaceState({}, '', '/'));
 
+const no = /has not allowed it yet/;
+const yes = 'macOS allows it, so shortcuts work.';
+
 describe('Settings Accessibility row', () => {
   it('is absent where there is no such permission (Windows)', async () => {
     scenario('connected');
@@ -27,43 +30,43 @@ describe('Settings Accessibility row', () => {
     scenario('mac');
     const user = userEvent.setup();
     render(<AccessibilityStatus />);
-    expect(await screen.findByText('Not allowed')).toBeInTheDocument();
+    expect(await screen.findByText(no)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Allow access' })).toBeInTheDocument();
     expect(screen.queryByText('Still showing as off?')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Open System Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Allow access' }));
     focus();
     expect(await screen.findByText('Still showing as off?')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Reset and ask again' }));
     await waitFor(() =>
       expect(screen.queryByText('Still showing as off?')).not.toBeInTheDocument(),
     );
-    expect(screen.getByText('Not allowed')).toBeInTheDocument();
+    expect(screen.getByText(no)).toBeInTheDocument();
   });
 
   it('says Allowed, without any button, once macOS reports it on', async () => {
     scenario('mac');
     render(<AccessibilityStatus />);
-    await screen.findByText('Not allowed');
+    await screen.findByText(no);
     mockGrantAccessibility();
     focus();
-    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    expect(await screen.findByText(yes)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     mockGrantAccessibility(false);
     focus();
-    expect(await screen.findByText('Not allowed')).toBeInTheDocument();
+    expect(await screen.findByText(no)).toBeInTheDocument();
   });
 
   it('has no axe violations in either state', async () => {
     scenario('mac');
     const { container } = render(<AccessibilityStatus />);
-    await screen.findByText('Not allowed');
+    await screen.findByText(no);
     const run = (): Promise<axe.AxeResults> =>
       axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect((await run()).violations).toEqual([]);
     mockGrantAccessibility();
     focus();
-    await screen.findByText('Allowed');
+    await screen.findByText(yes);
     expect((await run()).violations).toEqual([]);
   });
 });

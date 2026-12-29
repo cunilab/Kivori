@@ -1,15 +1,7 @@
 import type { ReactElement } from 'react';
-import { CircleCheck, ShieldAlert } from 'lucide-react';
-import { Badge } from '@kivori/ui/components/badge';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@kivori/ui/components/card';
+import { Act, Line } from '@/components/kivori/parts';
 import { strings } from '@/lib/i18n/strings';
-import { AccessibilityButtons, StaleNote, useAccessibilityActions } from './AccessibilityActions';
+import { StaleNote, useAccessibilityActions } from './AccessibilityActions';
 import { useAccessibility } from './use-accessibility';
 
 const t = strings.accessibility;
@@ -26,30 +18,18 @@ export function AccessibilityStatus(): ReactElement | null {
   if (state !== 'granted' && state !== 'missing') return null;
   const allowed = state === 'granted';
   return (
-    <Card size="sm" data-testid="accessibility-status" data-state={state}>
-      <CardHeader>
-        <CardTitle>{t.settings.title}</CardTitle>
-        <CardDescription>{t.settings.description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <Badge
-          variant="outline"
-          role="status"
-          className={allowed ? 'text-success' : 'text-warning'}
-        >
-          {allowed ? <CircleCheck aria-hidden="true" /> : <ShieldAlert aria-hidden="true" />}
-          {allowed ? t.settings.allowed : t.settings.notAllowed}
-        </Badge>
-        {allowed ? (
-          <p className="text-sm text-muted-foreground">{t.settings.allowedNote}</p>
-        ) : (
-          <>
-            <p className="text-sm">{t.steps}</p>
-            <AccessibilityButtons actions={actions} />
-            {accessibility.stale ? <StaleNote actions={actions} /> : null}
-          </>
+    <div data-testid="accessibility-status" data-state={state}>
+      <Line
+        title={t.settings.title}
+        hint={<span role="status">{allowed ? t.settings.allowed : t.settings.notAllowed}</span>}
+      >
+        {allowed ? null : (
+          <Act main disabled={actions.busy} onClick={actions.allowAndOpen}>
+            {t.allow}
+          </Act>
         )}
-      </CardContent>
-    </Card>
+      </Line>
+      {!allowed && accessibility.stale ? <StaleNote actions={actions} /> : null}
+    </div>
   );
 }

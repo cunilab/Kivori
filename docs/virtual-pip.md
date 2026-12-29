@@ -397,7 +397,7 @@ device on repository firmware (`just fw-flash`, the product build of
 `firmware/pip`); an unknown build cannot be compared.
 
 Which firmware a unit runs is reported, not guessed: the device and the virtual Pip both send a
-firmware source id (a hash of the committed firmware input files, `BuildInfo`), and the Device page
+firmware source id (a hash of the committed firmware input files, `BuildInfo`), and the device's details
 shows it as "Firmware source". Developer mode warns when it differs from the app's own ("Firmware
 source differs"), and everyone is warned when it was built with uncommitted changes. Identical inputs
 give an identical id, so a unit flashed from another branch or a squash-merged commit with the same

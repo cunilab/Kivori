@@ -1,44 +1,16 @@
-import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { Button } from '@kivori/ui/components/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@kivori/ui/components/card';
-import { isTauri } from '@/lib/ipc';
-
-type Status = 'notApplicable' | 'disabled' | 'starting' | 'enabled' | 'denied' | 'disconnected';
+import { Act, Line } from '@/components/kivori/parts';
+import { useKeyboardShortcuts, type KeyboardShortcuts } from './use-keyboard-shortcuts';
 
 export function KeyboardShortcutsStatus({
   hideWhenEnabled = false,
 }: {
   hideWhenEnabled?: boolean;
 }): React.JSX.Element | null {
-  const [status, setStatus] = useState<Status>('notApplicable');
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    const refresh = (): void => {
-      void invoke<Status>('keyboard_shortcuts_status')
-        .then((value) => {
-          if (active) setStatus(value);
-        })
-        .catch(() => {});
-    };
-    refresh();
-    const timer = setInterval(refresh, 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
+  const { status, enable } = useKeyboardShortcuts();
   if (status === 'notApplicable' || (hideWhenEnabled && status === 'enabled')) return null;
-  const message: Record<Exclude<Status, 'notApplicable'>, string> = {
+  const message: Record<Exclude<KeyboardShortcuts, 'notApplicable'>, string> = {
     disabled:
-      'To use your shortcut controls, enable keyboard access and approve the system prompt.',
+      "Enable keyboard access and approve the system prompt. You'll need to do this again after restarting Kivori.",
     starting: 'Choose Allow in the system prompt to finish setup.',
     enabled: 'Keyboard shortcuts are enabled.',
     denied:
@@ -46,28 +18,17 @@ export function KeyboardShortcutsStatus({
     disconnected: 'Keyboard access is unavailable or was disconnected. You can try again.',
   };
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>Keyboard shortcuts</CardTitle>
-        <CardDescription>{message[status]}</CardDescription>
-      </CardHeader>
-      {status !== 'enabled' && (
-        <CardContent className="space-y-2">
-          <Button
-            size="sm"
-            disabled={status === 'starting'}
-            onClick={() => {
-              setStatus('starting');
-              void invoke('enable_keyboard_shortcuts').catch(() => setStatus('disconnected'));
-            }}
-          >
-            Enable keyboard shortcuts
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            You'll need to enable this again after restarting Kivori.
-          </p>
-        </CardContent>
+    <Line title="Keyboard shortcuts" hint={message[status]}>
+      {status === 'enabled' ? null : (
+        <Act
+          main
+          aria-label="Enable keyboard shortcuts"
+          disabled={status === 'starting'}
+          onClick={enable}
+        >
+          Enable
+        </Act>
       )}
-    </Card>
+    </Line>
   );
 }

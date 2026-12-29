@@ -83,7 +83,7 @@ The extension fails closed unless screen shield, session lock, modal count and s
 
 Chrome and Brave app windows (for example the Teams web app) follow their own app’s profile, not the browser’s. Other Wayland compositors do not support automatic foreground-app profiles through this GNOME extension.
 
-On other Wayland desktops, open **Controls** or **Settings**, select **Enable keyboard shortcuts**, then approve keyboard control in the system dialog. Kivori requests keyboard access only; permission lasts until the app or session ends, so enable it again after a restart. If access is denied or disconnected, use the same button to retry. Shortcuts are suspended in protected contexts.
+On other Wayland desktops, open **Settings**, select **Enable keyboard shortcuts**, then approve keyboard control in the system dialog. Kivori requests keyboard access only; permission lasts until the app or session ends, so enable it again after a restart. If access is denied or disconnected, use the same button to retry. Shortcuts are suspended in protected contexts.
 
 Ubuntu normally enables the AppIndicator extension. On other GNOME installations enable it so
 closing the window leaves a reachable tray icon. If profiles remain on General after the one-time logout, open the Extensions app and check that **Kivori App Profiles** is enabled. The Controls card can enable it again.

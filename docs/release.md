@@ -253,7 +253,7 @@ from its installer; every release after it reaches it by itself.
 **Versions reset (2026-10-12):** before the first release, the app and the firmware restarted at
 0.1.0 and the protocol at 0.1. Boards flashed before the reset speak protocol 1.x; reflash them once
 with `just fw-flash` (or Flash firmware). The app tells such a board to "update the Kivori app" (its
-protocol major is newer than the app's) and never offers the flash by itself; the Device page's
+protocol major is newer than the app's) and never offers the flash by itself; the Updates panel's
 Flash firmware button, after its confirmation, restores it as an incompatible device.
 
 A `v*` tag pushed by hand still works (a hotfix from a branch, for example): bump `version` in
@@ -283,11 +283,11 @@ Once the public key is in the release config and both secrets are set (validatio
 14.10, on a real Windows machine):
 
 1. Release and publish version A (for example 0.2.0) as above, and install it from its draft's
-   installer. Device page: the Updates rows show "Last checked" within 30 seconds of start.
+   installer. Settings: the Updates rows show when it last checked within 30 seconds of start.
 2. Release and publish version B (0.2.1). Restart A, or press "Check now": the tray gains "Update to
    v0.2.1…", and the window shows "Kivori 0.2.1 is ready" with B's notes.
 3. "Install & restart": the download bar, then the installer runs with a progress window only, and
-   Kivori comes back as B (Device page, App version) and reconnects the device.
+   Kivori comes back as B (Settings, Updates) and reconnects the device.
 4. With A installed again: "Skip this version", restart, press "Check now": no offer. Publish C: it is
    offered. "Later" hides an offer until 3 days have passed (or "Check now").
 5. Offline (or with "Check for updates automatically" off and a firewall log): no error, no wait, no

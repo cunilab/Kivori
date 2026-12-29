@@ -1,0 +1,603 @@
+/* The window: the row on top, the list on the left, the desk, and the panel beside it. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.app-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 50px;
+  padding: 0 14px 0 22px;
+}
+.app-top nav {
+  display: flex;
+  gap: 24px;
+}
+.app-top nav button {
+  padding: 6px 0;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.app-top nav button:hover,
+.app-top nav [aria-current] {
+  color: var(--foreground);
+}
+.app-top nav [aria-current] {
+  text-decoration: underline;
+  text-decoration-thickness: 2.5px;
+  text-underline-offset: 7px;
+}
+.app-top__right {
+  display: flex;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.status:hover {
+  color: var(--foreground);
+}
+.status--update {
+  font-weight: 640;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--live);
+}
+.dot[data-tone='wait'] {
+  background: var(--warning);
+}
+.dot[data-tone='off'] {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--input);
+}
+.dot[data-tone='bad'] {
+  background: var(--destructive);
+}
+.app-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  padding: 0 10px 10px 0;
+}
+
+/* Names on the left. */
+.names {
+  flex: none;
+  width: 186px;
+  overflow-y: auto;
+  padding: 4px 10px 10px 12px;
+}
+.names button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 41px;
+  padding: 0 11px;
+  border-radius: 10px;
+  text-align: start;
+  font-size: 16.5px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+.names button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.names button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.names [aria-current='true'],
+.names [aria-current='true']:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.names .dot {
+  margin-inline-start: auto;
+}
+.names [aria-current='true'] .dot {
+  background: #7df2c4;
+}
+.dark .names [aria-current='true'] .dot {
+  background: #0b7a54;
+}
+.names svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.names button.names__more {
+  min-height: 36px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.names__more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.names h2 {
+  padding: 18px 11px 4px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted-foreground);
+}
+.names__none {
+  padding: 9px 11px;
+  color: var(--muted-foreground);
+}
+
+/* The desk. */
+.desk {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--desk);
+  color: var(--desk-ink);
+}
+.desk-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 24px 0;
+  pointer-events: none;
+}
+.desk-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.desk-head :is(button, select, input) {
+  pointer-events: auto;
+}
+.desk-head p {
+  color: var(--desk-mute);
+}
+.desk-head__acts {
+  flex: none;
+  display: flex;
+  gap: 14px;
+}
+.big-title {
+  margin: 0 0 7px -3px;
+  font-size: 54px;
+  font-weight: 640;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  outline: none;
+}
+.desk-head select {
+  display: none;
+}
+.text-act {
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+}
+.text-act:hover:not(:disabled) {
+  text-decoration-thickness: 2.5px;
+}
+.text-act:disabled {
+  opacity: 0.45;
+}
+.desk-head__acts .text-act {
+  min-height: 36px;
+  font-size: 14.5px;
+}
+
+/* The product, live, with the words around it. */
+.live-device {
+  position: absolute;
+  inset: 0;
+}
+.live-device__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  border-radius: 14px;
+  outline-offset: -5px;
+}
+.live-device__flat {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 120px 24px 90px;
+}
+.live-device__flat > * {
+  width: min(100%, 300px);
+}
+.words {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.words > div {
+  position: absolute;
+}
+.words > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.words path {
+  fill: none;
+  stroke: var(--desk-ink);
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+.words__knob {
+  transform: translate(-100%, -50%);
+}
+.words__screen {
+  transform: translateY(-50%);
+}
+.words__key {
+  width: 122px;
+  transform: translateX(-50%);
+}
+.word {
+  display: block;
+  padding: 5px 10px;
+  border-radius: 9px;
+  text-align: start;
+  line-height: 1.2;
+  pointer-events: auto;
+}
+.words__knob .word {
+  margin-inline-start: auto;
+  text-align: end;
+}
+.words__key .word {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: center;
+}
+.word small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--desk-mute);
+}
+.word b {
+  font-size: 17px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.words__key .word + .word {
+  padding-top: 3px;
+}
+.words__key .word + .word > small:first-child {
+  display: inline;
+  margin-inline-end: 4px;
+}
+.words__key .word + .word b {
+  font-size: 14px;
+}
+.word:hover,
+.word[data-lit='true'] {
+  background: var(--desk-press);
+}
+.word[aria-pressed='true'] {
+  background: var(--desk-ink);
+  color: var(--desk);
+}
+.word[aria-pressed='true'] small {
+  color: inherit;
+}
+/* Without the 3D figure the words have nothing to stand beside: they read as a list. */
+.live-device[data-flat] {
+  display: flex;
+  align-items: center;
+  overflow-y: auto;
+}
+.live-device[data-flat] .live-device__flat {
+  flex: 1;
+}
+.live-device[data-flat] .words {
+  position: static;
+  flex: 1;
+  max-width: 300px;
+  padding: 120px 20px 90px 0;
+}
+.live-device[data-flat] .words > div {
+  position: static;
+  width: auto;
+  transform: none;
+}
+.live-device[data-flat] .words > svg {
+  display: none;
+}
+
+.hint {
+  position: absolute;
+  left: 24px;
+  right: 230px;
+  bottom: 17px;
+  font-size: 16px;
+  color: var(--desk-mute);
+  pointer-events: none;
+}
+.hint b {
+  font-weight: 650;
+  color: var(--desk-ink);
+}
+.quiet {
+  position: absolute;
+  z-index: 2;
+  right: 14px;
+  bottom: 12px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 14.5px;
+  white-space: nowrap;
+  color: var(--desk-mute);
+}
+.quiet:hover,
+.quiet[aria-expanded='true'] {
+  background: var(--desk-press);
+}
+.quiet b {
+  font-weight: 650;
+  color: var(--desk-ink);
+  font-variant-numeric: tabular-nums;
+}
+.quiet b:not(:last-child) {
+  margin-inline-end: 8px;
+}
+
+/* The one message. */
+.note {
+  position: absolute;
+  z-index: 2;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 15px 16px 15px 18px;
+  border-radius: 12px;
+  background: #1c1c1d;
+  color: #f4f2ec;
+}
+.note > div:first-child {
+  flex: 1 1 260px;
+}
+.note b {
+  display: block;
+  font-size: 17px;
+  font-weight: 640;
+}
+.note__acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 8px 12px;
+}
+.note .act {
+  box-shadow: inset 0 0 0 1.5px #8a8881;
+}
+.note .act:hover:not(:disabled) {
+  background: rgb(255 255 255 / 10%);
+}
+.note .act[data-main='true'],
+.note .act[data-main='true']:hover:not(:disabled) {
+  background: #7df2c4;
+  color: #0d1512;
+  box-shadow: none;
+}
+.phases {
+  display: flex;
+  gap: 6px;
+  max-width: 440px;
+  margin-top: 9px;
+}
+.phases li {
+  flex: 1;
+  padding-top: 5px;
+  border-top: 4px solid #4a4947;
+  font-size: 13.5px;
+}
+.phases li[data-on='true'] {
+  border-color: #7df2c4;
+}
+.bar {
+  display: block;
+  height: 6px;
+  margin: 8px 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--muted);
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--live);
+  transition: width 0.2s;
+}
+.note .bar {
+  max-width: 440px;
+  background: #4a4947;
+}
+.note .bar > i {
+  background: #7df2c4;
+}
+
+/* Medium windows: the list of names becomes the title itself. */
+@media (width < 980px) {
+  .app-body {
+    padding-inline-start: 10px;
+  }
+  .app-body > .names[data-page='desk'] {
+    display: none;
+  }
+  .desk-head[data-page='desk'] h1 {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .desk-head select {
+    display: block;
+    max-width: 100%;
+    margin-inline-start: -3px;
+    background: none;
+    font-size: 38px;
+    font-weight: 640;
+    line-height: 1.15;
+    letter-spacing: -0.04em;
+  }
+  .desk-head option {
+    font-size: 15px;
+    letter-spacing: 0;
+    color: #111;
+    background: #fff;
+  }
+}
+
+/* Small windows: the words are a list under the figure, and the panel comes up over them. */
+@media (width < 640px) {
+  .app-top {
+    padding: 0 8px 0 16px;
+  }
+  .app-top nav {
+    gap: 17px;
+  }
+  .status {
+    padding: 4px;
+    font-size: 13px;
+  }
+  .desk {
+    overflow-y: auto;
+  }
+  .desk-head {
+    padding: 13px 16px 0;
+  }
+  .desk-head select {
+    font-size: 31px;
+  }
+  .live-device,
+  .live-device[data-flat] {
+    position: relative;
+    inset: auto;
+    display: block;
+    flex: none;
+    overflow: visible;
+    padding-top: 272px;
+  }
+  .live-device__canvas {
+    height: 272px;
+  }
+  .live-device__flat {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 272px;
+    padding: 0 24px;
+  }
+  .live-device__flat > * {
+    width: auto;
+    height: 260px;
+  }
+  .words,
+  .live-device[data-flat] .words {
+    position: static;
+    max-width: none;
+    padding: 0 6px 12px;
+  }
+  .words > svg {
+    display: none;
+  }
+  .words > div {
+    position: static !important;
+    width: auto;
+    transform: none;
+  }
+  .words .word,
+  .words__key .word + .word {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 9px 10px;
+    text-align: start;
+  }
+  .words .word small {
+    font-size: 14.5px;
+  }
+  .words .word b,
+  .words__key .word + .word b {
+    font-size: 16px;
+    text-align: end;
+  }
+  .hint {
+    position: static;
+    order: 3;
+    padding: 0 16px 14px;
+  }
+  .quiet {
+    position: static;
+    order: 3;
+    align-self: flex-start;
+    margin: 0 6px 12px;
+  }
+  .note {
+    position: static;
+    order: -1;
+    margin: 10px 10px 0;
+  }
+  .app-body[data-panel='true'] .desk {
+    overflow: hidden;
+  }
+  .app-body[data-panel='true'] :is(.desk-head, .words, .note, .hint, .quiet) {
+    display: none;
+  }
+  .app-body[data-panel='true'] .live-device {
+    padding-top: 180px;
+  }
+  .app-body[data-panel='true'] :is(.live-device__canvas, .live-device__flat) {
+    height: 180px;
+  }
+}
+
+/* Beside an open panel the desk is narrow: the figure needs the room of the second line. */
+@media (max-width: 1399px) {
+  .app-body[data-panel='true'] .desk-head__use {
+    display: none;
+  }
+}
