@@ -130,7 +130,7 @@ export function turn(state: DemoState, dir: number): Outcome {
       flash: 'unverified',
       say: {
         lead: 'Next tab.',
-        rest: 'In your browser the knob flips tabs. Shortcuts get an amber ?: Kivori sent the keys but cannot see the result.',
+        rest: 'The demo shows an amber question mark. On the device, a shortcut shows a short key pulse because Kivori cannot confirm its effect.',
       },
     };
   }
@@ -154,7 +154,7 @@ export function press(state: DemoState): Outcome {
       flash: 'unverified',
       say: {
         lead: 'Playing.',
-        rest: 'Media keys get an amber ? because apps do not always report back. Kivori never pretends.',
+        rest: 'The demo shows an amber question mark. On the device, media keys show a short key pulse because Kivori cannot confirm their effect.',
       },
     };
   }

@@ -15,7 +15,7 @@ export const kivori: Product = {
   status: 'coming-soon',
   tagline: 'Control the desktop physically. Understand the desktop visually.',
   summary:
-    'A desk buddy you control your computer with: a physical knob and three buttons, and a small screen where the buddy shows what your computer is really doing.',
+    'A desk buddy you control your computer with: a physical knob and three buttons, and a small screen where the buddy shows what Kivori knows.',
   hero: {
     art: device.image ? 'catalog-image' : 'rotary-three-button',
     alt: `Illustration of ${device.model}: a big knob on the left, a square screen and three buttons on the right.`,
@@ -29,7 +29,7 @@ export const kivori: Product = {
     },
     {
       title: 'Honest confirmations',
-      body: 'Every action ends in a badge that says what Kivori actually knows: Confirmed, Started, Unverified or Error. A shortcut is never shown as a success it cannot prove.',
+      body: 'The screen can show Confirmed, Started, Unverified or Error. Shortcuts and media keys show a short key pulse because Kivori cannot confirm their effect.',
       icon: 'shield-check',
     },
     {
@@ -48,13 +48,13 @@ export const kivori: Product = {
       icon: 'smile',
     },
     {
-      title: 'Always recoverable',
-      body: 'Hold the knob for about 10 seconds to restart Kivori even if the app is closed. If an update ever goes wrong, the device can always be restored from the app.',
+      title: 'Restart and recovery',
+      body: 'Hold the knob for about 10 seconds to restart Kivori even if the app is closed. If an update fails or the device will not connect, choose Restore with the BOOT button on the Device page. The app guides you through it.',
       icon: 'life-buoy',
     },
     {
       title: 'Offline by design',
-      body: 'No account, no cloud and no telemetry. Nothing in the app needs the internet, and your settings stay on your computer.',
+      body: 'No account, no cloud and no telemetry. Controls work offline, and your settings stay on your computer. On Windows, the app checks GitHub for updates at startup and daily. You can turn this off. Mac updates are manual.',
       icon: 'wifi-off',
     },
   ],
@@ -91,7 +91,8 @@ export const kivori: Product = {
         { label: 'Desktop app', value: 'Kivori Desktop' },
         {
           label: 'Works with',
-          value: 'Windows 10 and 11 · macOS and Linux beta in validation',
+          value:
+            'Windows 10 and 11 beta · Apple Silicon Mac beta in validation · Linux not available yet',
         },
         { label: 'Privacy', value: 'Works offline, no account, no telemetry' },
       ],
@@ -100,18 +101,18 @@ export const kivori: Product = {
   compatibility: [
     { os: 'Windows', status: 'supported-beta' },
     { os: 'macOS (Apple Silicon)', status: 'beta-pending' },
-    { os: 'Linux (Ubuntu)', status: 'beta-pending' },
+    { os: 'Linux', status: 'later' },
   ],
   faq: [
     {
       question: 'Does Kivori need an account or the internet?',
       answer:
-        'No. Kivori works fully offline with no account, no cloud and no telemetry. Your settings and the activity list stay on your computer.',
+        'Controls work offline without an account. Your settings and Activity stay on your computer. On Windows, optional app update checks contact GitHub. On Mac, app updates are manual.',
     },
     {
       question: 'Which computers does it work with?',
       answer:
-        'Windows 10 and 11. Native Apple Silicon Mac builds are being validated; downloads appear when a build is published. On Mac, app updates are installed manually and per-app volume is unavailable. Linux Ubuntu / Debian builds offer .deb and AppImage downloads when published. Volume and media work on Wayland; keyboard shortcuts and automatic app profiles require X11.',
+        'The beta supports Windows 10 and 11. Apple Silicon Macs are in beta validation. On Mac, you install updates by hand and per-app volume is unavailable. Linux is not available yet.',
     },
     {
       question: 'How does it connect?',
@@ -121,12 +122,12 @@ export const kivori: Product = {
     {
       question: 'How do I know an action really worked?',
       answer:
-        'The screen shows a badge after each action. Green is Confirmed (Kivori read the new state back), blue is Started, amber is Unverified (sent, but the computer cannot confirm it, as with shortcuts and media keys) and red is Error.',
+        'Green is Confirmed, blue is Started, amber is Unverified and red is Error. Shortcuts and media keys show a short key pulse because Kivori cannot confirm their effect.',
     },
     {
       question: 'What if the app crashes or an update fails?',
       answer:
-        'If the app stops, the screen shows Offline within about 4 seconds. Holding the knob for about 10 seconds restarts the device without the app. After a failed update, the app can always restore the device.',
+        'If the app stops, the screen shows Offline within about 4 seconds. Holding the knob for about 10 seconds restarts the device without the app. If an update fails or the device will not connect, choose Restore with the BOOT button on the Device page. The app shows when to hold BOOT while plugging the device back in.',
     },
     {
       question: 'How much is it and when does it ship?',
