@@ -13,7 +13,7 @@ export function TryBand(): ReactElement {
           Try it here.
         </h2>
         <p className="mx-auto mt-5 max-w-[46ch] text-lg text-[#98a69f]">
-          Turn the knob or press a key. The screen shows what happened.
+          Turn the knob or press a key and watch the screen.
         </p>
         <div className="mx-auto mt-12 max-w-[640px] text-left sm:mt-16">
           <KivoriDemo />

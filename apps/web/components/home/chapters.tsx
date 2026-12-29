@@ -77,7 +77,7 @@ const CHAPTERS: readonly Chapter[] = [
   {
     id: 'know',
     title: 'Know.',
-    body: 'Every action ends in a badge that says what Kivori actually knows. A shortcut is never shown as a success it cannot prove.',
+    body: 'The screen can show Confirmed, Started, Unverified or Error. Shortcuts and media keys show a short key pulse because Kivori cannot confirm their effect.',
     image: renders.cutoutBuddy,
     box: SCREEN,
     extra: (

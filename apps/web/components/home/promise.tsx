@@ -17,8 +17,9 @@ export function OfflinePromise(): ReactElement {
           <span className="block">No telemetry.</span>
         </h2>
         <p className="max-w-[40ch] text-lg text-home-graphite lg:pb-3">
-          Nothing in the app needs the internet. Works with Windows 10 and 11; Linux and Apple
-          Silicon Macs are in validation.
+          Controls work offline. On Windows, the app checks GitHub for updates at startup and daily.
+          You can turn this off. Mac updates are manual. The beta supports Windows 10 and 11. Apple
+          Silicon Macs are in beta validation. Linux is not available yet.
         </p>
       </div>
     </section>

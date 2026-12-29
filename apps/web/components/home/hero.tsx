@@ -16,7 +16,7 @@ export function Hero(): ReactElement {
         </h1>
         <p className="mx-auto mt-6 max-w-[44ch] text-lg text-home-graphite sm:text-xl">
           KV-P1 sits beside your keyboard. Turn, press and glance to control your computer, and the
-          little screen shows what really happened.
+          little screen shows what Kivori knows.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link
