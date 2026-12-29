@@ -54,6 +54,6 @@
   ],
   "vars": {
     // Owner-selected public support/privacy address; mailbox delivery is verified before launch.
-    "CONTACT_EMAIL": "andresholivin01@gmail.com",
+    "CONTACT_EMAIL": "cuni.lab.new@gmail.com",
   },
 }
