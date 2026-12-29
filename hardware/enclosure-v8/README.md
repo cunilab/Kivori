@@ -32,7 +32,9 @@ New or changed in v8 (the v7 display items 4, 7 and the display standoffs are re
 8. **Assembly order** (see below) and service: cowl off, lift the board.
 9. **Knob**: owner-approved **4.3 mm** skirt gap (`KNOB_GAP`), **11.0 mm** height (`KNOB_H`), top at z 15.3. The hub and skirt rim are **flush at z 4.3**; the build measures the underside and rejects a protruding hub. The fixed shaft tip is z 7.3, giving **3.0 mm engagement**, all on the D flat. Shaft-tip air remains **1.0 mm**, top thickness **4.5 mm**, and KnobCap peg fit is unchanged. The hub clears the bushing by **8.00 mm at rest / 7.50 pressed**, and the nut by **11.50 mm pressed**. At 0.5 mm travel the knob clears the face by **3.80 mm**, cowl **4.06 mm** (4.16 at rest), and halo **3.20 mm**. Printed top down, its ribs and hub grow from the top, with only the existing **2.00 mm** cap-peg-hole bridges. The previous 5.8 mm gap and protruding hub are superseded; increasing height cannot increase engagement on a fixed shaft.
 
-Reprint from v7: **Carrier** (pillars, cradle and pegs; display wires move 0.7 mm west), **DisplayCowl** (new), **DisplayLip** (new, replaces `DisplayBezel`), **Knob** (flush hub, restored 4.3 mm gap), **Shell** (only the opening in the face, now 40.6 x 28.5 mm: it moves with the display). Reuse from v7: BackPlate, KnobCap, caps, HaloDiffuser, PinFitCoupon.
+Reprint from v7: **Carrier** (pillars, cradle and pegs; display wires move 0.7 mm west), **DisplayCowl** (new), **DisplayLip** (new, replaces `DisplayBezel`), **Knob** (flush hub, restored 4.3 mm gap), **Shell** (only the opening in the face, now 40.6 x 28.5 mm: it moves with the display), **BackPlate** (BOOT access and button markings). Reuse from v7: KnobCap, caps, HaloDiffuser, PinFitCoupon.
+
+If you already have a printed v8, only **BackPlate** (the bottom plate) needs reprinting for BOOT access.
 
 ## Previews
 
@@ -48,7 +50,7 @@ Reprint from v7: **Carrier** (pillars, cradle and pegs; display wires move 0.7 m
 
 The carrier is **2.0 mm** thick, from its unchanged front plane z −10.2 to its back z −12.2, with **no back-side component pockets or groove ramps**. Print it **flat, back side on the bed**, with all pillars and the wire cradle growing upwards. The display seats and glass remain at the same height: pillar dimensions are measured from the unchanged carrier front.
 
-The six west wiring columns, encoder power vias and key-ground via are restored to their original positions from `9b9e2d7`; the PCB-outline DXF is byte-for-byte identical to that revision. Front and back grooves are 0.5 mm deep, with straight back-side wire runs. Pin wrap lengths remain **4.0 mm at the RP2040 front, 1.5 mm behind the keys and 4.0 mm behind the encoder**; the seven small display wire entry bores remain 1.0 mm deep. USB connector, RP2040 board height, encoder position, back plate, screw columns, hooks and reset guide remain fixed.
+The six west wiring columns, encoder power vias and key-ground via are restored to their original positions from `9b9e2d7`; the PCB-outline DXF is byte-for-byte identical to that revision. Front and back grooves are 0.5 mm deep, with straight back-side wire runs. Pin wrap lengths remain **4.0 mm at the RP2040 front, 1.5 mm behind the keys and 4.0 mm behind the encoder**; the seven small display wire entry bores remain 1.0 mm deep. This wiring revision kept the USB connector, RP2040 board height, encoder position, back plate mounting features and reset guide in their original positions.
 
 Relative to `9b9e2d7`, Carrier geometry changes only at the far-east display support: the Ø3.2 pillar with its filleted Ø4.5 foot, plus the associated **0.7 mm trim at the adjacent cradle end** that preserves 0.840 mm clearance. The display seats, pegs, carrier plate and all wiring positions are unchanged.
 
@@ -57,7 +59,7 @@ Relative to `9b9e2d7`, Carrier geometry changes only at the far-east display sup
 - `preview-section-button.png` — side section through the middle button (x 43): keycap on the stem, MX switch, plate and the carrier's seat pocket.
 - `preview-section-switch-clips.png` — close section through the clips (x 43): plate, the hooks in the blind pockets under its underside, the 45° gable at the back of each pocket.
 - `preview-switch-frame.png` — one plate frame close up (the clip pocket).
-- `preview-backplate-pillars.png` — the back plate seen from the face side: four screw columns, ten load pillars, the HW-040 window.
+- `preview-backplate-pillars.png` — the back plate seen from the face side: four screw columns, ten load pillars, the HW-040 window and the two button guides.
 - `preview-section-pillar-key.png` — section at y 12 through the left key: pillar, carrier, switch.
 - `preview-dummy-switch-front.png`, `preview-dummy-switch-iso.png` — the dummy Outemu switch, to compare with the drawing's front view.
 - `preview-closeup-keys.png` (= `-well`) and `preview-closeup-keys-plate.png` — the keys from a seated eye (40° over the desk, from the front) in each `KEY_STYLE`; `preview-exterior-plate.png` is the isometric of the `plate` style.
@@ -94,7 +96,7 @@ Wrap steps (3 turns, tight, tail trimmed; bare wire, so check isolation between 
 
 Wrap room (model values): RP2040 pins 4.0 mm above the carrier (3 turns need 0.9 mm), encoder pins 4.0 mm bare behind the carrier, key pins 1.7 mm behind it (2.85 mm pins, the carrier seat pocket 0.8 mm deep). One 0.9 mm wrap fits on a key pin. Where a ground pin takes two wires, wrap both into that same ring; there is not enough pin standing out for two rings stacked. The ground pin is the one toward the left of the switch as you look at the face (local −3.81, +2.54). The other pin is B1, B2 or B3.
 
-A **1.4 mm reset access hole in the bottom cover** is aligned to the flipped board's RESET button; its internal guide ends 0.6 mm before the modeled button. Use a slender blunt nonconductive probe and press gently. BOOT remains accessible with the case open. Verify alignment and travel with the real board before fitting the cover.
+Two **1.4 mm access holes in the bottom plate**, marked **B** for BOOT and **R** for RESET, align to the buttons on the flipped RP2040-Zero. The internal guides end 0.6 mm before each modeled button. Use a blunt, rigid, nonconductive probe about 1 mm wide. For USB recovery, start with the cable unplugged and the case tilted so you can reach the bottom and the far-side USB port. Gently hold **B** with the probe while plugging in USB, then release when the `RPI-RP2` drive appears. Verify alignment and travel on the assembled unit.
 
 ## Assembly order
 
@@ -119,14 +121,14 @@ The overhang audit samples **every BRep face**, including faces below the previo
 | KnobCap | Top down, X 180° | 0° | 0° | 0 | Assembly position follows knob; export unchanged |
 | HaloDiffuser | Face down, X 180° | 0° | 0° | 0 | None |
 | PinFitCoupon | Flat underside down, X 0° | 0° | 0° | 0 | None |
-| BackPlate | Desk/plinth bottom down, X 7.20° | 45.00° | 82.80° | 2.00 mm | None; supported stepped screw seats retained |
+| BackPlate | Desk/plinth bottom down, X 7.20° | 45.00° | 90.00° | 2.00 mm | None. Check both bores and the recessed B/R marks in the first layers. |
 | Carrier | Flat, back down, X 0° | 12.00° | 90.00° | 5.20 mm | MX plate frame on each key; clip-side lip bridges 5.2 mm |
 | Knob | Top down, X 180° | 45.00° | 90.00° | 2.00 mm | 4.3 mm gap, flush hub, H 11.0 |
 | CapLeft | Top down, X 180° | 22.02° | 90.00° | 0.00 mm | Flat top on the bed; 1u keycap, top 8.8 mm above the face |
 | CapMiddle | Top down, X 180° | 22.02° | 90.00° | 0.00 mm | Flat top on the bed; 1u keycap, top 8.8 mm above the face |
 | CapRight | Top down, X 180° | 22.02° | 90.00° | 0.00 mm | Flat top on the bed; 1u keycap, top 8.8 mm above the face |
 
-The cowl has a 0.6 mm roof (3 layers at 0.20); inspect its pads, pegs and window in the slicer. The lip keeps its 0.4 mm bevel and 103.85 mm² first-layer ring. Print the fit coupon first, then test one keycap, the switch plate, cowl pegs, reset guide and USB plug with the actual hardware.
+The cowl has a 0.6 mm roof (3 layers at 0.20); inspect its pads, pegs and window in the slicer. The lip keeps its 0.4 mm bevel and 103.85 mm² first-layer ring. Print the fit coupon first, then test one keycap, the switch plate, cowl pegs, both button guides and the USB plug with the actual hardware.
 
 **Switch (Outemu, from the owner's drawing).** All numbers are from it unless marked ASSUMED:
 
