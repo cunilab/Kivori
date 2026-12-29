@@ -150,6 +150,7 @@ pub struct UsageDetail {
     pub reset_minute: Option<u16>,
     pub reset_weekday: Option<u8>,
     pub forecast: Forecast,
+    /// Local weekday (1–7), or 0 for Learning while waiting for a fresh reading.
     pub forecast_weekday: Option<u8>,
 }
 

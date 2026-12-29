@@ -176,13 +176,14 @@ impl UsageHistory {
                     .entry(account.id.clone())
                     .or_default()
                     .observe(reset, reading);
-            } else {
+            } else if !account.enabled {
                 self.five_hours.remove(&account.id);
             }
             let Some(window) = headline(usage, now.wall).filter(|_| account.enabled) else {
                 continue;
             };
-            let estimate = match fresh.and_then(|at| observed(window, at, now.wall)) {
+            let observation = fresh.and_then(|at| observed(window, at, now.wall));
+            let estimate = match observation {
                 Some((start, reset, reading)) if window.kind == WindowKind::Weekly => {
                     weekly(start, reading, reset)
                 }
@@ -203,12 +204,20 @@ impl UsageHistory {
             };
             let reset = window.resets_at.and_then(&mut local_parts);
             let (forecast, forecast_weekday) = match estimate {
-                Estimate::Learning => (Forecast::Learning, None),
+                Estimate::Learning => {
+                    // Older firmware ignores this field for Learning. New firmware can show the
+                    // local weekday on which the first full day of the window has passed.
+                    let first_day = observation
+                        .filter(|_| window.kind == WindowKind::Weekly)
+                        .and_then(|(start, _, _)| local_parts(start + DAY))
+                        .and_then(|(_, weekday)| weekday);
+                    (Forecast::Learning, first_day)
+                }
                 Estimate::Lasts => (Forecast::Lasts, None),
                 // The projected time has passed, or would while the device still shows it: nothing to
                 // say until the next reading.
                 Estimate::MayRunOut(at) if at <= now.wall + DEVICE_KEEPS => {
-                    (Forecast::Learning, None)
+                    (Forecast::Learning, Some(0))
                 }
                 Estimate::MayRunOut(at) => local_parts(at)
                     .map_or((Forecast::Unavailable, None), |(minute, weekday)| {
@@ -697,6 +706,44 @@ mod tests {
                     reading: false,
                 },
             }],
+        }
+    }
+
+    #[test]
+    fn an_early_weekly_forecast_names_the_day_it_can_start() {
+        let reset = 14 * DAY;
+        let start = reset - 7 * DAY;
+        let at = start + DAY / 2;
+        let snapshot = usage(WindowKind::Weekly, Some(10_080), at, reset, 10.0);
+        let detail = UsageHistory::default()
+            .details(1, 2, &snapshot, Now { wall: at, up: at }, |when| {
+                let mut local = clock(when)?;
+                local.weekday = (when / DAY % 7) as u8 + 1;
+                Some(local)
+            })
+            .accounts[0];
+        assert_eq!(detail.forecast, Forecast::Learning);
+        assert_eq!(detail.forecast_weekday, Some(2));
+    }
+
+    #[test]
+    fn five_hour_history_after_restart_recovers_with_four_normal_poll_intervals() {
+        let mut history = UsageHistory::default();
+        let reset = DAY + 300 * MINUTE;
+        for minute in [80u64, 85, 90, 95, 100] {
+            let at = DAY + minute * MINUTE;
+            let snapshot = usage(
+                WindowKind::FiveHour,
+                Some(300),
+                at,
+                reset,
+                minute as f64 - 10.0,
+            );
+            let forecast = history
+                .details(1, 2, &snapshot, Now { wall: at, up: at }, clock)
+                .accounts[0]
+                .forecast;
+            assert_eq!(forecast == Forecast::Learning, minute < 100);
         }
     }
 

@@ -542,8 +542,7 @@ fn time_text(total_minute: u16, twelve: bool) -> (String<8>, &'static str) {
 fn time_context(minute: u16, weekday: Option<u8>, twelve: bool) -> String<24> {
     let (time, period) = time_text(minute, twelve);
     let mut text = String::new();
-    if let Some(day) = weekday.filter(|day| (1..=7).contains(day)) {
-        let day = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][usize::from(day - 1)];
+    if let Some(day) = weekday.and_then(weekday_name) {
         let _ = write!(text, "{day} ");
     }
     let _ = text.push_str(&time);
@@ -551,6 +550,12 @@ fn time_context(minute: u16, weekday: Option<u8>, twelve: bool) -> String<24> {
         let _ = write!(text, " {period}");
     }
     text
+}
+
+fn weekday_name(day: u8) -> Option<&'static str> {
+    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        .get(usize::from(day).wrapping_sub(1))
+        .copied()
 }
 
 fn rings(c: &mut Canvas<'_>, picture: &Picture) {
@@ -700,7 +705,22 @@ fn forecast(c: &mut Canvas<'_>, picture: &Picture) {
         }
         Forecast::Learning => {
             expression(c, Face::Wide, 66, 55);
-            label(c, "Still learning", 150, 24, WHITE);
+            label(c, "Too early to tell", 147, 22, WHITE);
+            let mut caption = String::<28>::new();
+            let hint = match (detail.headline, detail.forecast_weekday) {
+                (_, Some(0)) => "Waiting for a new reading",
+                (LimitKind::Week, weekday) => {
+                    if let Some(day) = weekday.and_then(weekday_name) {
+                        let _ = write!(caption, "Check from {day}");
+                        &caption
+                    } else {
+                        "After the first day"
+                    }
+                }
+                (LimitKind::FiveHours, _) => "Needs about 20 min of use",
+                _ => "Waiting for more readings",
+            };
+            label(c, hint, 173, 14, DIM);
         }
         Forecast::Unavailable => {
             expression(c, Face::Sleep, 66, 65);
