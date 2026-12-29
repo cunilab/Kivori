@@ -34,7 +34,7 @@ One tap moves to the next display. Three quick taps tickle Buoy. A double tap ac
 
 In **Touch**, choose what holding your finger does. Quiet mode pauses sounds and pop-ups until you hold again. Microphone mute needs a microphone and working audio service. Lock computer works on Windows and on Linux desktops that support the lock request. The page explains when a choice is unavailable, including Lock computer on macOS.
 
-Music needs a player that shares what is playing with the desktop. Welcome back needs the desktop to report lock and unlock. Buoy gets clock time from the computer.
+Music needs a player that shares what is playing with the desktop. On Windows, the bars follow a small peak level from the default sound output while the Music display is visible and playback is active. Only the level goes over USB. Kivori opens no audio recording stream and saves no audio or peak readings. The bars rest on macOS and Linux. Welcome back needs the desktop to report lock and unlock. Buoy gets clock time from the computer.
 
 ## Alerts and privacy
 
@@ -42,7 +42,7 @@ Alerts can tell you when an agent needs you or finishes, when usage is low, and 
 
 Kivori asks the official Claude Code and Codex programs for usage. Those programs may connect to their own services as usual. Kivori keeps account names, preferences, and alert events on this computer. The screen and its data travel over USB. Kivori does not read your credential files, prompts or replies, or send them anywhere.
 
-If you turn on alerts, Kivori shows the small settings changes it would make. The tools then send local alerts to Kivori. You can turn alerts off in **AI accounts**. Account searches and usage reads pause when Buoy is unplugged.
+If you turn on alerts, Kivori shows the small settings changes it would make. The tools then send local alerts to Kivori. Claude Code questions and plan approvals can raise **Needs you**. Codex 0.180.0 and newer can raise it when their question tool asks you for input. Restart open agent sessions to pick up new alert settings. You can turn alerts off in **AI accounts**. Account searches and usage reads pause when Buoy is unplugged.
 
 ## If something goes wrong
 

@@ -10,7 +10,7 @@ and reports actions it can confirm.
 | Part | RP2040-Zero connection |
 | --- | --- |
 | GC9A01 SCL, SDA | GP2, GP3 (SPI0 at 31.25 MHz) |
-| GC9A01 DC, CS, RST, BLK | GP4, GP5, GP6, GP7 |
+| GC9A01 DC, CS, RST, optional BLK | GP4, GP5, GP6, GP7 |
 | GC9A01 power, ground | 3V3, GND |
 | TTP223 OUT | GP14, momentary active high |
 | TTP223 power, ground | 3V3, GND |
@@ -19,6 +19,7 @@ and reports actions it can confirm.
 
 GP15 supports the bench's single-resistor buzzer wiring. With the four-resistor wiring, leave GP15
 unconnected. The display's color order, inversion and reset sequence follow the bench build.
+The five brightness steps dim the RGB565 pixels on the way to the panel. GP7 keeps the backlight fully on after the first frame. The app's preview stays at full brightness.
 
 ## Build and preview
 
@@ -34,6 +35,11 @@ cargo run --locked -j 3 --target x86_64-pc-windows-msvc --example screens -- tar
 The same host target runs the firmware's unit tests with `cargo test --locked -j 3 --target
 x86_64-pc-windows-msvc`. The repository's `kivori-e2e-host-sim` tests exercise the real serial
 protocol and native desktop session with fake AI readings and focus outcomes.
+
+Firmware 0.1.2 adds optional media feedback at wire minor 9 (`USAGE_MEDIA_V1`). The Windows app
+sends one peak level at most every 50 ms while Music is visible and playing. The board raises
+the bars promptly and eases them back toward rest between samples. Older peers keep the existing
+screen reports, playback control and other displays, with resting bars.
 
 ## Board test checklist
 
@@ -56,9 +62,17 @@ protocol and native desktop session with fake AI readings and focus outcomes.
    only the Buoy image. Check that a regular connection and disconnect do not enter BOOT mode.
 7. Start focus, close and reopen Kivori without losing USB power, and check that the timer carries
    on. Verify the quiet completion chime and the happy face. Confirm that Needs you can interrupt
-   a running timer and other alerts leave it visible.
+   a running timer and other alerts leave it visible. Hold on Focus while running and while paused.
+   Check for “Timer reset” and 25:00, then repeat with Kivori closed.
 8. Compare Music and Computer load with the PC, including stopped media and a long title. Verify
-   the configured Hold action and test a return from lock with a real agent update.
-9. Try the five brightness steps and sound off. Reconnect while a request is waiting and verify
+   that play and pause feedback follows the player. On Windows, try quiet and loud playback and
+   switch the default sound output. Check that the bars rest after pausing. Verify the configured
+   Hold action on another screen and test a return from lock with a real agent update.
+9. Try the five brightness steps on a still screen, including a panel without BLK. Check the
+   lowest step in daylight and in the dark. Reconnect while a request is waiting and verify
    that the saved brightness and volume apply before its alert. Powering up with Kivori closed
    uses firmware defaults until the app reconnects.
+10. View an early weekly or 5-hour forecast. Check for “Too early to tell” and its timing hint.
+11. Ask Claude Code to use its question tool and try approving a plan. In Codex 0.180.0 or newer,
+    use the question tool in Plan mode. Each question should cause one Needs you alert that clears
+    after the tool finishes. Try both with the agent's usual permission settings.
