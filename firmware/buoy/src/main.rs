@@ -9,10 +9,11 @@ use core::cell::RefCell;
 use core::mem::MaybeUninit;
 use critical_section::Mutex;
 use embedded_graphics_core::pixelcolor::{raw::RawU16, Rgb565};
-use embedded_hal::digital::InputPin;
+use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal::pwm::SetDutyCycle;
 use embedded_hal_bus::spi::ExclusiveDevice;
 use kivori_buoy::app::{App, Picture, TouchMotion};
+use kivori_buoy::brightness::Brightness;
 use kivori_buoy::canvas::{Canvas, PIXELS};
 use kivori_buoy::config::{self, BoardPins};
 use kivori_buoy::link::Link;
@@ -47,8 +48,6 @@ const XOSC_HZ: u32 = 12_000_000;
 const TICK: MicrosDurationU32 = MicrosDurationU32::from_ticks(1000);
 /// Time between pictures of a moving screen.
 const FRAME_MS: u64 = 33;
-/// The backlight's PWM period in system clocks: 25 kHz, above hearing.
-const BACKLIGHT_TOP: u16 = 4999;
 const NUDGE_X: u16 = 224;
 const NUDGE_Y: u16 = 112;
 
@@ -71,8 +70,8 @@ impl NudgeCue {
 
 /// The first visible response is one fast tile near the edge. The normal frame supplies the
 /// whole-picture nudge and replaces the tile.
-fn nudge_pixels() -> impl Iterator<Item = Rgb565> {
-    (0..16).flat_map(|y| {
+fn nudge_pixels(brightness: &Brightness) -> impl Iterator<Item = Rgb565> + '_ {
+    (0..16).flat_map(move |y| {
         (0..16).map(move |x| {
             let offset = (y - 7_i32).abs();
             let color = if offset <= 5 && (x - (7 - offset)).abs() <= 1 {
@@ -80,7 +79,7 @@ fn nudge_pixels() -> impl Iterator<Item = Rgb565> {
             } else {
                 0x0020
             };
-            Rgb565::from(RawU16::new(color))
+            Rgb565::from(RawU16::new(brightness.pixel(color, x as usize, y as usize)))
         })
     })
 }
@@ -315,20 +314,12 @@ fn main() -> ! {
 
     // The backlight stays off until the first picture is on the panel.
     let slices = Slices::new(pac.PWM, &mut pac.RESETS);
-    let backlight_duty = |percent: u8| {
-        if config::BACKLIGHT_ON_HIGH {
-            percent
-        } else {
-            100 - percent
-        }
+    let backlight_on = if config::BACKLIGHT_ON_HIGH {
+        PinState::High
+    } else {
+        PinState::Low
     };
-    let mut backlight = slices.pwm3;
-    backlight.set_top(BACKLIGHT_TOP);
-    backlight.enable();
-    let _ = backlight
-        .channel_b
-        .set_duty_cycle_percent(backlight_duty(0));
-    let _backlight_pin = backlight.channel_b.output_to(pins.blk);
+    let mut backlight = pins.blk.into_push_pull_output_in_state(!backlight_on);
 
     let mut single = slices.pwm7;
     single.enable();
@@ -429,7 +420,7 @@ fn main() -> ! {
     let mut drawn_at = 0;
     let mut next_frame = 0;
     let mut lit = false;
-    let mut current_brightness = 0;
+    let mut dim = Brightness::new(5);
     let mut retry_transfer = false;
     let mut nudge_cue = NudgeCue::default();
     loop {
@@ -466,16 +457,14 @@ fn main() -> ! {
             )
         })
         .expect("touch tick is installed");
-        if lit && current_brightness != brightness {
-            let duty = config::BACKLIGHT_STEPS[usize::from(brightness - 1)];
-            let _ = backlight
-                .channel_b
-                .set_duty_cycle_percent(backlight_duty(duty));
-            current_brightness = brightness;
+        let brightness_changed = dim.step() != brightness;
+        if brightness_changed {
+            dim = Brightness::new(brightness);
+            tiles.invalidate_all();
         }
         let redraw =
             drawn != Some(picture) || (screens::is_animated(&picture) && now >= next_frame);
-        if !(redraw || (retry_transfer && now >= next_frame)) {
+        if !(redraw || brightness_changed || (retry_transfer && now >= next_frame)) {
             if !retry_transfer {
                 link.report_screen(&picture, drawn_at, taps, now);
             }
@@ -488,7 +477,13 @@ fn main() -> ! {
             let mut checkpoint = || {
                 nudge_cue.poll(lit, || {
                     display
-                        .set_pixels(NUDGE_X, NUDGE_Y, NUDGE_X + 15, NUDGE_Y + 15, nudge_pixels())
+                        .set_pixels(
+                            NUDGE_X,
+                            NUDGE_Y,
+                            NUDGE_X + 15,
+                            NUDGE_Y + 15,
+                            nudge_pixels(&dim),
+                        )
                         .is_ok()
                 })
             };
@@ -508,24 +503,32 @@ fn main() -> ! {
         retry_transfer = !tiles.changed(pixels, |block: Block| {
             nudge_cue.poll(lit, || {
                 display
-                    .set_pixels(NUDGE_X, NUDGE_Y, NUDGE_X + 15, NUDGE_Y + 15, nudge_pixels())
+                    .set_pixels(
+                        NUDGE_X,
+                        NUDGE_Y,
+                        NUDGE_X + 15,
+                        NUDGE_Y + 15,
+                        nudge_pixels(&dim),
+                    )
                     .is_ok()
             });
             if nudge_cue.wrote_tile && picture.motion != TouchMotion::Nudge {
                 return false;
             }
-            let rows = (block.y0..=block.y1).flat_map(|y| {
+            let dim = &dim;
+            let x0 = usize::from(block.x0);
+            let x1 = usize::from(block.x1);
+            let colors = (block.y0..=block.y1).flat_map(|y| {
                 let row = usize::from(y) * 240;
-                &pixels[row + usize::from(block.x0)..=row + usize::from(block.x1)]
+                pixels[row + x0..=row + x1]
+                    .iter()
+                    .enumerate()
+                    .map(move |(x, &value)| {
+                        Rgb565::from(RawU16::new(dim.pixel(value, x + x0, usize::from(y))))
+                    })
             });
             display
-                .set_pixels(
-                    block.x0,
-                    block.y0,
-                    block.x1,
-                    block.y1,
-                    rows.map(|&value| Rgb565::from(RawU16::new(value))),
-                )
+                .set_pixels(block.x0, block.y0, block.x1, block.y1, colors)
                 .is_ok()
         });
         if core::mem::take(&mut nudge_cue.wrote_tile) {
@@ -536,12 +539,8 @@ fn main() -> ! {
             link.report_screen(&picture, drawn_at, taps, now);
         }
         if !lit && !retry_transfer {
-            let duty = config::BACKLIGHT_STEPS[usize::from(brightness - 1)];
-            let _ = backlight
-                .channel_b
-                .set_duty_cycle_percent(backlight_duty(duty));
+            let _ = backlight.set_state(backlight_on);
             lit = true;
-            current_brightness = brightness;
         }
     }
 }

@@ -7,8 +7,6 @@
 /// limit).
 pub const SPI_HZ: u32 = 31_250_000;
 
-/// Backlight brightness in percent. Too low: a dim picture.
-pub const BACKLIGHT_STEPS: [u8; 5] = [25, 40, 60, 80, 100];
 /// The backlight is on when its pin is high. Wrong: the screen stays dark, though a torch shows a
 /// faint picture. A screen without a BLK pin ignores this.
 pub const BACKLIGHT_ON_HIGH: bool = true;
@@ -24,7 +22,7 @@ pub const ROTATION_DEGREES: u16 = 0;
 pub const MIRRORED: bool = false;
 
 /// The pins, by the names printed on the RP2040-Zero. The types hold each to what the chip can do
-/// on it: GP2 and GP3 are SPI0, GP7 is PWM slice 3, GP15 is PWM slice 7 and GP26 to GP29 are
+/// on it: GP2 and GP3 are SPI0, GP7 drives BLK, GP15 is PWM slice 7 and GP26 to GP29 are
 /// slices 5 and 6.
 #[cfg(feature = "embedded")]
 pub use pins::BoardPins;

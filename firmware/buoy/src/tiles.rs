@@ -41,6 +41,11 @@ impl Tiles {
         self.valid[usize::from(y) / TILE] &= !(1 << (usize::from(x) / TILE));
     }
 
+    /// The panel transfer changed its brightness even if the source pixels stayed the same.
+    pub fn invalidate_all(&mut self) {
+        self.valid.fill(0);
+    }
+
     /// Calls `send` with each changed block; neighbours in one row of tiles come as one block.
     /// The first call sends everything. A failed block stays dirty and returns false for the frame.
     pub fn changed(&mut self, pixels: &[u16], mut send: impl FnMut(Block) -> bool) -> bool {
