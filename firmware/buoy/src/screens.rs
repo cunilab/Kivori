@@ -1010,7 +1010,10 @@ fn control(c: &mut Canvas<'_>, status: ControlStatus) {
         ControlStatus::MediaPlaying => card(c, "Playing", "", "", BLUE),
         ControlStatus::MediaPaused => card(c, "Paused", "", "", BLUE),
         ControlStatus::MediaNoChange => card(c, "Media key sent", "No change seen", "", BLUE),
-        ControlStatus::MediaNoPlayback => card(c, "Media key sent", "No active playback", "", BLUE),
+        ControlStatus::MediaNoPlayback => {
+            card(c, "Media key sent", "No playback reported", "", BLUE)
+        }
+        ControlStatus::MediaNoReply => card(c, "No reply from PC", "", "", AMBER),
         ControlStatus::Unconfirmed => {
             card(c, "Not confirmed", "Check your PC", "", AMBER);
         }

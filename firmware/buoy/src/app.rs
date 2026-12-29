@@ -752,9 +752,14 @@ impl App {
         }) {
             self.alert = None;
         }
-        if self.pending.as_ref().is_some_and(|p| now >= p.deadline) {
+        if let Some(pending) = self.pending.as_ref().filter(|p| now >= p.deadline) {
+            let sign = if matches!(pending.request, Request::Control(ControlKind::PlayPause)) {
+                Sign::Control(ControlStatus::MediaNoReply)
+            } else {
+                Sign::NotConfirmed
+            };
             self.pending = None;
-            self.show(Sign::NotConfirmed, now);
+            self.show(sign, now);
         }
         if self.displays.welcome.is_some_and(|(_, until)| now >= until) {
             self.displays.welcome = None;

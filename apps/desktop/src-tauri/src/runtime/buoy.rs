@@ -65,7 +65,8 @@ fn media_result(
         Some(MediaStatus::Playing | MediaStatus::Paused) if elapsed => {
             Some(ControlStatus::MediaNoChange)
         }
-        _ if elapsed => Some(ControlStatus::MediaNoPlayback),
+        Some(MediaStatus::Stopped) if elapsed => Some(ControlStatus::MediaNoPlayback),
+        None if elapsed => Some(ControlStatus::MediaDispatched),
         _ => None,
     }
 }
@@ -359,9 +360,12 @@ impl BuoyRuntime {
                     media_result(*before, self.platform.media.status(), now >= *until)
                 }
             };
-            if let Some(status) =
-                status.or_else(|| (now >= pending.until).then_some(ControlStatus::Unconfirmed))
-            {
+            let timeout = if pending.request.kind == ControlKind::PlayPause {
+                ControlStatus::MediaNoReply
+            } else {
+                ControlStatus::Unconfirmed
+            };
+            if let Some(status) = status.or_else(|| (now >= pending.until).then_some(timeout)) {
                 let request = pending.request;
                 self.control = None;
                 self.send_control_result(session, link, request, status)?;
@@ -620,6 +624,10 @@ mod tests {
         );
         assert_eq!(
             media_result(playing, None, true),
+            Some(ControlStatus::MediaDispatched)
+        );
+        assert_eq!(
+            media_result(playing, Some(MediaStatus::Stopped), true),
             Some(ControlStatus::MediaNoPlayback)
         );
     }

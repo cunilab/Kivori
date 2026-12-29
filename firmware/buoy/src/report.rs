@@ -17,6 +17,9 @@ pub fn capture(picture: &Picture, drawn_ms: u32, taps: u32, extended: bool) -> O
             running: false,
             started: false,
         },
+        Layer::Sign(Sign::Control(status)) if !extended => {
+            Surface::Notice(Sign::Control(status.for_legacy_media()))
+        }
         Layer::Sign(sign) => Surface::Notice(sign),
         Layer::Alert(alert) => Surface::Alert(alert),
         Layer::Welcome(welcome) => Surface::Welcome(welcome),

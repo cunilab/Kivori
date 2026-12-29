@@ -268,6 +268,7 @@ pub enum ControlStatus {
     MediaPaused,
     MediaNoChange,
     MediaNoPlayback,
+    MediaNoReply,
 }
 
 impl ControlStatus {
@@ -278,6 +279,7 @@ impl ControlStatus {
             | Self::MediaPaused
             | Self::MediaNoChange
             | Self::MediaNoPlayback => Self::MediaDispatched,
+            Self::MediaNoReply => Self::Unconfirmed,
             status => status,
         }
     }
