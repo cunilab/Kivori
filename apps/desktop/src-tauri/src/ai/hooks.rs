@@ -213,7 +213,7 @@ fn unquote(text: &str) -> Option<(String, &str)> {
     }
 }
 
-fn own_guard<'a>(text: &'a str, provider: Provider) -> Option<(String, &'a str, String)> {
+fn own_guard(text: &str, provider: Provider) -> Option<(String, &str, String)> {
     let (prefix, middle, suffix) = if cfg!(windows) {
         (
             "if (Test-Path -LiteralPath ",
