@@ -57,13 +57,20 @@ fn forward_with(
     }
     // Fields that are not named in `HookInput` are skipped without being stored.
     let mut hook: HookInput = serde_json::from_reader(input).ok()?;
-    let event = tool(provider).event(&hook)?;
+    let mut event = tool(provider).event(&hook)?;
     let question_call = match event {
-        AgentEvent::QuestionShown | AgentEvent::QuestionAnswered => {
+        AgentEvent::QuestionShown | AgentEvent::QuestionAnswered if endpoint.question_ids => {
             hook.tool_use_id.take().and_then(QuestionCall::new)
         }
         _ => None,
     };
+    if endpoint.question_ids
+        && event == AgentEvent::QuestionShown
+        && question_call.is_none()
+        && hook.hook_event_name == "PermissionRequest"
+    {
+        event = AgentEvent::QuestionPermission;
+    }
     if !valid_session(&hook.session_id) || !hook.agent_id.as_deref().is_none_or(valid_session) {
         return None;
     }
@@ -140,10 +147,41 @@ mod tests {
     }
 
     #[test]
+    fn an_old_endpoint_gets_question_events_without_new_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(loopback(0)).unwrap();
+        let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        for name in ["PreToolUse", "PermissionRequest", "PostToolUse"] {
+            let hook = serde_json::json!({
+                "hook_event_name": name, "session_id": "s", "tool_name": "AskUserQuestion",
+                "tool_use_id": "call",
+            });
+            assert!(forward(args("claude", &file), &mut input(&hook.to_string()), 42).is_some());
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut sent = String::new();
+            stream.read_to_string(&mut sent).unwrap();
+            assert!(!sent.contains("question_call"), "{sent}");
+            let report: Report = serde_json::from_str(&sent).unwrap();
+            assert_eq!(
+                report.event,
+                if name == "PostToolUse" {
+                    AgentEvent::QuestionAnswered
+                } else {
+                    AgentEvent::QuestionShown
+                }
+            );
+        }
+    }
+
+    #[test]
     fn question_hooks_forward_only_a_bounded_call_id() {
         let dir = tempfile::tempdir().unwrap();
         let listener = TcpListener::bind(loopback(0)).unwrap();
         let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        let mut endpoint: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        endpoint["question_ids"] = true.into();
+        std::fs::write(&file, endpoint.to_string()).unwrap();
         for (provider, tool, end) in [
             ("claude", "AskUserQuestion", "PostToolUseFailure"),
             ("codex", "request_user_input", "PostToolUse"),

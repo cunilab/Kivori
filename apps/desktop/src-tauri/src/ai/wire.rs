@@ -19,6 +19,8 @@ pub struct Endpoint {
     pub token: String,
     #[serde(default)]
     pub capture_origin: bool,
+    #[serde(default)]
+    pub question_ids: bool,
 }
 
 /// One event, sent as one line of JSON.

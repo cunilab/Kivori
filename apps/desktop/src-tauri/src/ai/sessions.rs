@@ -31,6 +31,8 @@ const MAX_REPORTS: usize = 32;
 /// Requests of one session that can wait side by side.
 const MAX_WAITS: usize = 64;
 const MAX_ANSWERED_QUESTIONS: usize = 32;
+/// An unkeyed permission hook can start shortly after the same tool's answer hook.
+const LATE_QUESTION_PERMISSION: u64 = 2_000;
 
 /// What a hook reported, in words no tool owns.
 ///
@@ -60,6 +62,8 @@ pub enum AgentEvent {
     Finished,
     NeedsYou,
     QuestionShown,
+    /// A permission notice for a question when the tool supplies no call id.
+    QuestionPermission,
     /// A form or page of an MCP server waits for the person.
     FormShown,
     /// The tool says again that someone is waiting, without saying who.
@@ -106,6 +110,13 @@ struct Wait {
     news: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AnsweredQuestion {
+    call: QuestionCall,
+    agent: String,
+    at: u64,
+}
+
 /// One report of one agent of a session.
 #[derive(Debug)]
 struct Report {
@@ -148,7 +159,7 @@ pub struct Session {
     main_heard: u64,
     /// The requests that wait for the person. Not empty exactly when `state` is `NeedsYou`.
     waiting: Vec<Wait>,
-    answered: VecDeque<QuestionCall>,
+    answered: VecDeque<AnsweredQuestion>,
     /// Whether anything reported shows it.
     open: bool,
     /// Whether it closed. Only a new prompt opens it again.
@@ -210,11 +221,19 @@ impl Session {
             && report
                 .call
                 .as_ref()
-                .is_some_and(|call| self.answered.contains(call))
+                .is_some_and(|call| self.answered.iter().any(|answer| &answer.call == call))
         {
             // This call already ended. Retire a matching agent's unkeyed permission notice too.
             self.answer_question(&report.agent, report.call.as_ref());
             self.show(report.at, report.heard);
+            return;
+        }
+        if report.event == E::QuestionPermission
+            && self.answered.iter().any(|answer| {
+                answer.agent == report.agent
+                    && report.at.saturating_sub(answer.at) <= LATE_QUESTION_PERMISSION
+            })
+        {
             return;
         }
         if report.shows && !self.open {
@@ -274,7 +293,8 @@ impl Session {
             wait.ask != Ask::Question
                 || match (wait.call.as_ref(), call) {
                     (Some(waiting), Some(call)) => waiting != call,
-                    _ => wait.agent != agent,
+                    (Some(_), None) => true,
+                    (None, _) => wait.agent != agent,
                 }
         });
     }
@@ -295,14 +315,21 @@ impl Session {
         let main = agent.is_empty();
         match event {
             E::NeedsYou => self.wait(Ask::Permission, report),
-            E::QuestionShown => self.wait(Ask::Question, report),
+            E::QuestionShown | E::QuestionPermission => self.wait(Ask::Question, report),
             E::QuestionAnswered => {
                 self.answer_question(agent, call.as_ref());
-                if let Some(call) = call.as_ref().filter(|call| !self.answered.contains(call)) {
+                if let Some(call) = call
+                    .as_ref()
+                    .filter(|call| !self.answered.iter().any(|answer| &answer.call == *call))
+                {
                     if self.answered.len() == MAX_ANSWERED_QUESTIONS {
                         self.answered.pop_front();
                     }
-                    self.answered.push_back(call.clone());
+                    self.answered.push_back(AnsweredQuestion {
+                        call: call.clone(),
+                        agent: agent.clone(),
+                        at,
+                    });
                 }
                 if main {
                     self.answer(Ask::Reminder, "");
@@ -354,7 +381,11 @@ impl Session {
         }
         let next = match event {
             // A request shows that it is at work again.
-            E::Started | E::StillWorking | E::NeedsYou | E::QuestionShown => S::Working,
+            E::Started
+            | E::StillWorking
+            | E::NeedsYou
+            | E::QuestionShown
+            | E::QuestionPermission => S::Working,
             E::Finished => S::Finished,
             E::Interrupted => S::Idle,
             E::Failed => S::Failed,
@@ -759,6 +790,43 @@ mod tests {
             T + 5,
         );
         assert_eq!(state(&sessions), Some(S::Working));
+    }
+
+    #[test]
+    fn a_late_unkeyed_permission_notice_does_not_reopen_an_answered_question() {
+        let call = QuestionCall::new("first".into()).unwrap();
+        let mut sessions = run(&[(E::Started, 0)]);
+        for (at, event, call) in [
+            (1, E::QuestionShown, Some(&call)),
+            (2, E::QuestionAnswered, Some(&call)),
+            (3, E::QuestionPermission, None),
+        ] {
+            sessions.apply_event("a", "s", "helper", (event, call), T + at, T + at);
+        }
+        assert_eq!(state(&sessions), Some(S::Working));
+        sessions.apply("a", "s", "other", E::QuestionPermission, T + 4, T + 4);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        sessions.apply("a", "s", "other", E::QuestionAnswered, T + 5, T + 5);
+        let later = T + 3 + LATE_QUESTION_PERMISSION;
+        sessions.apply("a", "s", "helper", E::QuestionPermission, later, later);
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+    }
+
+    #[test]
+    fn an_unkeyed_answer_leaves_parallel_keyed_questions_waiting() {
+        let first = QuestionCall::new("first".into()).unwrap();
+        let second = QuestionCall::new("second".into()).unwrap();
+        let mut sessions = run(&[(E::Started, 0)]);
+        for (at, event, call) in [
+            (1, E::QuestionShown, Some(&first)),
+            (2, E::QuestionShown, Some(&second)),
+            (3, E::QuestionAnswered, None),
+            (4, E::QuestionAnswered, Some(&first)),
+        ] {
+            sessions.apply_event("a", "s", "", (event, call), T + at, T + at);
+        }
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 2);
     }
 
     #[test]
