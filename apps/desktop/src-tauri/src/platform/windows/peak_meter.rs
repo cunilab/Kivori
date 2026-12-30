@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, Thread};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
@@ -24,35 +24,54 @@ struct State {
 
 pub struct PeakMeter {
     state: Arc<State>,
-    worker: Thread,
+    worker: JoinHandle<()>,
     active_since: Option<Instant>,
 }
 
 impl PeakMeter {
     pub fn start() -> Option<Self> {
+        Self::spawn(|background| {
+            // SAFETY: this thread owns the apartment and releases its COM objects first.
+            if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok() {
+                run(background);
+                unsafe { CoUninitialize() };
+            }
+        })
+    }
+
+    fn spawn(run: impl FnOnce(&State) + Send + 'static) -> Option<Self> {
         let state = Arc::new(State::default());
         let background = Arc::clone(&state);
         let worker = thread::Builder::new()
             .name("kivori-output-peak".into())
-            .spawn(move || {
-                // SAFETY: this thread owns the apartment and releases its COM objects first.
-                if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok() {
-                    run(&background);
-                    unsafe { CoUninitialize() };
-                }
-            })
+            .spawn(move || run(&background))
             .ok()?;
         Some(Self {
             state,
-            worker: worker.thread().clone(),
+            worker,
             active_since: None,
         })
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.worker.is_finished()
+    }
+
+    #[cfg(test)]
+    pub fn finished_for_test() -> Self {
+        let meter = Self::spawn(|_| {}).expect("start fixture");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !meter.is_finished() {
+            assert!(Instant::now() < deadline, "meter fixture did not exit");
+            thread::yield_now();
+        }
+        meter
     }
 
     pub fn set_active(&mut self, active: bool) {
         if self.state.active.swap(active, Ordering::AcqRel) != active {
             self.active_since = active.then(Instant::now);
-            self.worker.unpark();
+            self.worker.thread().unpark();
         }
     }
 
@@ -66,7 +85,7 @@ impl PeakMeter {
 impl Drop for PeakMeter {
     fn drop(&mut self) {
         self.state.stop.store(true, Ordering::Release);
-        self.worker.unpark();
+        self.worker.thread().unpark();
     }
 }
 

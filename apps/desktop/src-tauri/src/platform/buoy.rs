@@ -2,16 +2,26 @@
 
 use kivori_protocol::buoy::LocalTime;
 
+#[cfg(windows)]
+use std::time::{Duration, Instant};
+
 use super::system::SystemProbe;
 
 use crate::ai::wire::AgentOrigin;
 use kivori_protocol::buoy::displays::AgentHost;
 
+#[cfg(windows)]
+use super::windows::peak_meter::PeakMeter;
+
 /// Empty on platforms whose audio integration does not expose a passive output meter.
 #[derive(Default)]
 pub struct OutputMeter {
     #[cfg(windows)]
-    meter: Option<super::windows::peak_meter::PeakMeter>,
+    meter: Option<PeakMeter>,
+    #[cfg(windows)]
+    retry_at: Option<Instant>,
+    #[cfg(windows)]
+    retry_delay: Duration,
 }
 
 impl OutputMeter {
@@ -19,20 +29,71 @@ impl OutputMeter {
 
     pub fn peak(&mut self, wanted: bool) -> Option<u8> {
         #[cfg(windows)]
+        return self.peak_at(wanted, Instant::now(), PeakMeter::start);
+        #[cfg(not(windows))]
         {
-            if wanted && self.meter.is_none() {
-                self.meter = super::windows::peak_meter::PeakMeter::start();
-            }
-            if let Some(meter) = &mut self.meter {
-                meter.set_active(wanted);
-                if wanted {
-                    return meter.latest();
-                }
+            let _ = wanted;
+            None
+        }
+    }
+
+    #[cfg(windows)]
+    fn peak_at(
+        &mut self,
+        wanted: bool,
+        now: Instant,
+        start: impl FnOnce() -> Option<PeakMeter>,
+    ) -> Option<u8> {
+        if self.meter.as_ref().is_some_and(PeakMeter::is_finished) {
+            self.meter = None;
+            self.defer_retry(now);
+        }
+        if wanted && self.meter.is_none() && self.retry_at.is_none_or(|at| now >= at) {
+            self.meter = start();
+            if self.meter.is_none() {
+                self.defer_retry(now);
             }
         }
-        #[cfg(not(windows))]
-        let _ = wanted;
-        None
+        let meter = self.meter.as_mut()?;
+        meter.set_active(wanted);
+        let peak = meter.latest()?;
+        self.retry_at = None;
+        self.retry_delay = Duration::ZERO;
+        Some(peak)
+    }
+
+    #[cfg(windows)]
+    fn defer_retry(&mut self, now: Instant) {
+        self.retry_delay =
+            (self.retry_delay * 2).clamp(Duration::from_secs(1), Duration::from_secs(30));
+        self.retry_at = Some(now + self.retry_delay);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exited_meter_restarts_with_backoff_for_repeated_failures() {
+        let mut output = OutputMeter::default();
+        let now = Instant::now();
+        let second = Duration::from_secs(1);
+        output.peak_at(true, now, || Some(PeakMeter::finished_for_test()));
+        output.peak_at(true, now, || panic!("wait after the worker exits"));
+        assert!(output.meter.is_none());
+        output.peak_at(false, now + second, || panic!("no playback demand"));
+        let mut tried = false;
+        output.peak_at(true, now + second, || {
+            tried = true;
+            None
+        });
+        assert!(tried);
+        output.peak_at(true, now + 2 * second, || panic!("second pause is longer"));
+        output.peak_at(true, now + 3 * second, || {
+            Some(PeakMeter::finished_for_test())
+        });
+        assert!(output.meter.is_some());
     }
 }
 
