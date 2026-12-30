@@ -199,6 +199,7 @@ mod tests {
             session: session.to_string(),
             agent: None,
             event: AgentEvent::Started,
+            question_call: None,
             at: 1,
             origin: None,
         })

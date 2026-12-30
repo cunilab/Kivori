@@ -54,7 +54,7 @@ pub struct HookSpec {
 
 /// The only fields of a hook's input that are ever read. Everything else, prompts and replies
 /// included, is skipped by the parser without being kept.
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct HookInput {
     pub hook_event_name: String,
     pub session_id: String,
@@ -64,6 +64,8 @@ pub struct HookInput {
     pub notification_type: Option<String>,
     #[serde(default)]
     pub tool_name: Option<String>,
+    #[serde(default)]
+    pub tool_use_id: Option<String>,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]

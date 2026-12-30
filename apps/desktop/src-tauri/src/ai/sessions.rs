@@ -7,11 +7,11 @@
 //!
 //! All times here are on the clock of [`super::clock::up_ms`], which nobody can set.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use super::buoy::AgentKey;
 use super::model::SessionState;
-use super::wire::AgentOrigin;
+use super::wire::{AgentOrigin, QuestionCall};
 
 const MINUTE: u64 = 60_000;
 /// A session that says nothing for this long is taken to be gone.
@@ -30,6 +30,7 @@ const MAX_HIDDEN: usize = 64;
 const MAX_REPORTS: usize = 32;
 /// Requests of one session that can wait side by side.
 const MAX_WAITS: usize = 64;
+const MAX_ANSWERED_QUESTIONS: usize = 32;
 
 /// What a hook reported, in words no tool owns.
 ///
@@ -99,6 +100,7 @@ enum Ask {
 struct Wait {
     ask: Ask,
     agent: String,
+    call: Option<QuestionCall>,
     since: u64,
     /// When it was last heard of.
     news: u64,
@@ -111,6 +113,7 @@ struct Report {
     at: u64,
     event: AgentEvent,
     agent: String,
+    call: Option<QuestionCall>,
     /// When Kivori heard it, which the limits count from.
     heard: u64,
     /// Whether it can show a session that shows nothing yet.
@@ -145,6 +148,7 @@ pub struct Session {
     main_heard: u64,
     /// The requests that wait for the person. Not empty exactly when `state` is `NeedsYou`.
     waiting: Vec<Wait>,
+    answered: VecDeque<QuestionCall>,
     /// Whether anything reported shows it.
     open: bool,
     /// Whether it closed. Only a new prompt opens it again.
@@ -166,6 +170,7 @@ impl Session {
             main_since: 0,
             main_heard: 0,
             waiting: Vec::new(),
+            answered: VecDeque::new(),
             open: false,
             closed: false,
         }
@@ -201,6 +206,17 @@ impl Session {
             self.closed = true;
             return;
         }
+        if report.event == E::QuestionShown
+            && report
+                .call
+                .as_ref()
+                .is_some_and(|call| self.answered.contains(call))
+        {
+            // This call already ended. Retire a matching agent's unkeyed permission notice too.
+            self.answer_question(&report.agent, report.call.as_ref());
+            self.show(report.at, report.heard);
+            return;
+        }
         if report.shows && !self.open {
             self.open = true;
             self.state = SessionState::Working;
@@ -211,25 +227,35 @@ impl Session {
                 self.main_heard = report.heard;
             }
         }
-        self.note(&report.agent, report.event, report.at, report.heard);
+        self.note(report);
         self.show(report.at, report.heard);
     }
 
-    fn wait(&mut self, ask: Ask, agent: &str, at: u64, heard: u64) {
+    fn wait(&mut self, ask: Ask, report: &Report) {
+        let call = report.call.as_ref().filter(|_| ask == Ask::Question);
         let room = self.waiting.len() < MAX_WAITS;
-        let known = self
-            .waiting
-            .iter_mut()
-            .find(|wait| wait.ask == ask && wait.agent == agent);
+        let known = self.waiting.iter_mut().find(|wait| {
+            wait.ask == ask
+                && match (wait.call.as_ref(), call) {
+                    (Some(waiting), Some(call)) => waiting == call,
+                    _ => wait.agent == report.agent,
+                }
+        });
         match known {
-            // Asked again: still the same wait.
-            Some(wait) => wait.news = wait.news.max(heard),
+            Some(wait) => {
+                // A PermissionRequest can report the question without a tool id.
+                if wait.call.is_none() {
+                    wait.call = call.cloned();
+                }
+                wait.news = wait.news.max(report.heard);
+            }
             // The ones that wait longest are the ones shown.
             None if room => self.waiting.push(Wait {
                 ask,
-                agent: agent.to_string(),
-                since: at,
-                news: heard,
+                agent: report.agent.clone(),
+                call: call.cloned(),
+                since: report.at,
+                news: report.heard,
             }),
             None => {}
         }
@@ -243,29 +269,53 @@ impl Session {
         before != self.waiting.len()
     }
 
+    fn answer_question(&mut self, agent: &str, call: Option<&QuestionCall>) {
+        self.waiting.retain(|wait| {
+            wait.ask != Ask::Question
+                || match (wait.call.as_ref(), call) {
+                    (Some(waiting), Some(call)) => waiting != call,
+                    _ => wait.agent != agent,
+                }
+        });
+    }
+
     /// Takes one agent's news into the waits and into the main agent's own state.
-    fn note(&mut self, agent: &str, event: AgentEvent, at: u64, heard: u64) {
+    fn note(&mut self, report: &Report) {
         use AgentEvent as E;
         use SessionState as S;
 
+        let Report {
+            ref agent,
+            event,
+            at,
+            heard,
+            ref call,
+            ..
+        } = *report;
         let main = agent.is_empty();
         match event {
-            E::NeedsYou => self.wait(Ask::Permission, agent, at, heard),
-            E::QuestionShown => self.wait(Ask::Question, agent, at, heard),
+            E::NeedsYou => self.wait(Ask::Permission, report),
+            E::QuestionShown => self.wait(Ask::Question, report),
             E::QuestionAnswered => {
-                self.answer(Ask::Question, agent);
+                self.answer_question(agent, call.as_ref());
+                if let Some(call) = call.as_ref().filter(|call| !self.answered.contains(call)) {
+                    if self.answered.len() == MAX_ANSWERED_QUESTIONS {
+                        self.answered.pop_front();
+                    }
+                    self.answered.push_back(call.clone());
+                }
                 if main {
                     self.answer(Ask::Reminder, "");
                 }
             }
-            E::StillNeedsYou if !main => self.wait(Ask::Permission, agent, at, heard),
+            E::StillNeedsYou if !main => self.wait(Ask::Permission, report),
             // It repeats a request that is already known, or is the only sign of one.
             E::StillNeedsYou => {
                 if self.waiting.iter().all(|wait| wait.ask == Ask::Form) {
-                    self.wait(Ask::Reminder, "", at, heard);
+                    self.wait(Ask::Reminder, report);
                 }
             }
-            E::FormShown => self.wait(Ask::Form, agent, at, heard),
+            E::FormShown => self.wait(Ask::Form, report),
             E::FormAnswered => {
                 self.answer(Ask::Form, agent);
             }
@@ -456,12 +506,25 @@ impl Sessions {
 
     /// Applies one event of one agent (`""` for the main one) that happened at `at`. Returns whether
     /// what a screen shows changed.
+    #[cfg(test)]
     pub fn apply(
         &mut self,
         account_id: &str,
         session_id: &str,
         agent: &str,
         event: AgentEvent,
+        at: u64,
+        now: u64,
+    ) -> bool {
+        self.apply_event(account_id, session_id, agent, (event, None), at, now)
+    }
+
+    pub fn apply_event(
+        &mut self,
+        account_id: &str,
+        session_id: &str,
+        agent: &str,
+        (event, call): (AgentEvent, Option<&QuestionCall>),
         at: u64,
         now: u64,
     ) -> bool {
@@ -481,6 +544,7 @@ impl Sessions {
         track.add(Report {
             at,
             event,
+            call: call.cloned(),
             agent: agent.to_string(),
             heard: now,
             shows: event.shows() && !ended,
@@ -651,6 +715,50 @@ mod tests {
 
     fn state(sessions: &Sessions) -> Option<SessionState> {
         sessions.list().first().map(|s| s.state)
+    }
+
+    #[test]
+    fn question_answers_win_over_later_starts_of_the_same_call() {
+        let call = QuestionCall::new("opaque-call-1".into()).unwrap();
+        for start in [10, 11] {
+            for answer_arrives_first in [true, false] {
+                let mut sessions = run(&[(E::Started, 0)]);
+                let mut events = [(E::QuestionShown, start), (E::QuestionAnswered, 10)];
+                if answer_arrives_first {
+                    events.reverse();
+                }
+                for (event, at) in events {
+                    sessions.apply_event("a", "s", "", (event, Some(&call)), T + at, T + 12);
+                }
+                assert_eq!(state(&sessions), Some(S::Working));
+            }
+        }
+    }
+
+    #[test]
+    fn two_questions_in_one_session_are_answered_individually() {
+        let first = QuestionCall::new("opaque-call-1".into()).unwrap();
+        let second = QuestionCall::new("opaque-call-2".into()).unwrap();
+        let mut sessions = run(&[(E::Started, 0)]);
+        for (at, event, call) in [
+            (1, E::QuestionShown, None), // The same question can also get an unkeyed permission notice.
+            (2, E::QuestionShown, Some(&first)),
+            (3, E::QuestionShown, Some(&second)),
+            (4, E::QuestionAnswered, Some(&first)),
+        ] {
+            sessions.apply_event("a", "s", "", (event, call), T + at, T + at);
+        }
+        assert_eq!(state(&sessions), Some(S::NeedsYou));
+        assert_eq!(sessions.list()[0].since, T + 3);
+        sessions.apply_event(
+            "a",
+            "s",
+            "",
+            (E::QuestionAnswered, Some(&second)),
+            T + 5,
+            T + 5,
+        );
+        assert_eq!(state(&sessions), Some(S::Working));
     }
 
     #[test]

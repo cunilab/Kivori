@@ -12,7 +12,8 @@ use std::time::Duration;
 use super::model::Provider;
 use super::providers::{tool, HookInput, READ_MARKER};
 use super::receiver::loopback;
-use super::wire::{valid_session, Endpoint, Report};
+use super::sessions::AgentEvent;
+use super::wire::{valid_session, Endpoint, QuestionCall, Report};
 
 /// The longest wait for the app, to connect and again to send.
 const WAIT: Duration = Duration::from_millis(250);
@@ -55,8 +56,14 @@ fn forward_with(
         input.consume(BOM.len());
     }
     // Fields that are not named in `HookInput` are skipped without being stored.
-    let hook: HookInput = serde_json::from_reader(input).ok()?;
+    let mut hook: HookInput = serde_json::from_reader(input).ok()?;
     let event = tool(provider).event(&hook)?;
+    let question_call = match event {
+        AgentEvent::QuestionShown | AgentEvent::QuestionAnswered => {
+            hook.tool_use_id.take().and_then(QuestionCall::new)
+        }
+        _ => None,
+    };
     if !valid_session(&hook.session_id) || !hook.agent_id.as_deref().is_none_or(valid_session) {
         return None;
     }
@@ -69,6 +76,7 @@ fn forward_with(
         agent: tool(provider).agent(&hook).map(str::to_string),
         session: hook.session_id,
         event,
+        question_call,
         at,
         origin: endpoint
             .capture_origin
@@ -129,6 +137,39 @@ mod tests {
         assert_eq!(report.agent.as_deref(), Some("a1"));
         assert_eq!(report.event, crate::ai::sessions::AgentEvent::Finished);
         assert_eq!((report.token.as_str(), report.at), ("t", 42));
+    }
+
+    #[test]
+    fn question_hooks_forward_only_a_bounded_call_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(loopback(0)).unwrap();
+        let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        for (provider, tool, end) in [
+            ("claude", "AskUserQuestion", "PostToolUseFailure"),
+            ("codex", "request_user_input", "PostToolUse"),
+        ] {
+            for (name, event) in [
+                ("PreToolUse", AgentEvent::QuestionShown),
+                (end, AgentEvent::QuestionAnswered),
+            ] {
+                for id in ["42 / call".to_string(), "x".repeat(129)] {
+                    let hook = serde_json::json!({
+                        "hook_event_name": name, "session_id": "s", "tool_name": tool,
+                        "tool_use_id": id, "tool_input": PROMPT, "tool_response": PROMPT,
+                    })
+                    .to_string();
+                    assert!(forward(args(provider, &file), &mut input(&hook), 42).is_some());
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut sent = String::new();
+                    stream.read_to_string(&mut sent).unwrap();
+                    assert!(!sent.contains(PROMPT));
+                    let report: Report = serde_json::from_str(&sent).unwrap();
+                    assert_eq!(report.event, event);
+                    assert_eq!(report.question_call, QuestionCall::new(id));
+                    assert!(!format!("{report:?}").contains("42 / call"));
+                }
+            }
+        }
     }
 
     #[test]

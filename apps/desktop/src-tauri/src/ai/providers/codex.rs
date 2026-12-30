@@ -543,6 +543,7 @@ mod tests {
                 session_id: "s".to_string(),
                 agent_id: None,
                 notification_type: None,
+                tool_use_id: None,
                 tool_name: (name == "PreToolUse" && status == Some("question"))
                     .then(|| QUESTION.to_string()),
                 status: status.map(str::to_string),

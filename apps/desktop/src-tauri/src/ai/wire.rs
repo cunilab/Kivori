@@ -33,11 +33,37 @@ pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     pub event: AgentEvent,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question_call: Option<QuestionCall>,
     /// When the forwarder started, which is after the shell that runs it, on the clock of [`super::clock::up_ms`].
     pub at: u64,
     /// Local process identity only. Used for an explicit request to open this session's window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<AgentOrigin>,
+}
+
+/// Identifies one question within a session. Kept in memory and omitted from diagnostics.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct QuestionCall(String);
+
+impl QuestionCall {
+    pub fn new(value: String) -> Option<Self> {
+        (!value.is_empty() && value.len() <= 128).then_some(Self(value))
+    }
+}
+
+impl std::fmt::Debug for QuestionCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("QuestionCall(..)")
+    }
+}
+
+impl<'de> Deserialize<'de> for QuestionCall {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(String::deserialize(deserializer)?)
+            .ok_or_else(|| serde::de::Error::custom("invalid question call id length"))
+    }
 }
 
 pub const MAX_ANCESTRY: usize = 16;

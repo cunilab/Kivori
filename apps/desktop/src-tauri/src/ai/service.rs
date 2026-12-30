@@ -1372,11 +1372,11 @@ impl AiService {
                 return;
             }
             let heard = state.heard.insert(report.account.clone(), now);
-            let changed = state.sessions.apply(
+            let changed = state.sessions.apply_event(
                 &report.account,
                 &report.session,
                 report.agent.as_deref().unwrap_or_default(),
-                report.event,
+                (report.event, report.question_call.as_ref()),
                 report.at,
                 now,
             );
@@ -1920,6 +1920,7 @@ mod tests {
                 session: session.to_string(),
                 agent: None,
                 event,
+                question_call: None,
                 at: self.now().up - late,
                 origin: None,
             });
@@ -2183,6 +2184,7 @@ mod tests {
             session: "s".into(),
             agent: None,
             event: AgentEvent::Started,
+            question_call: None,
             at: setup.now().up,
             origin: None,
         });
