@@ -96,10 +96,13 @@ function Accounts({
   const { accounts } = snapshot;
   const [byHand, setByHand] = useState(false);
   const [attempts, setAttempts] = useState<AlertAttempt[]>([]);
-  // Remove old refusals when the account goes away or its switch changes.
+  // Drop attempts once the account or the operation they belong to is gone.
   const current = attempts.filter((attempt) =>
     accounts.some(
-      ({ id, alertsEnabled }) => id === attempt.id && alertsEnabled === attempt.alertsEnabled,
+      ({ id, alertsEnabled, questionUpdate }) =>
+        id === attempt.id &&
+        alertsEnabled === attempt.alertsEnabled &&
+        (attempt.source !== 'update' || questionUpdate),
     ),
   );
   if (current.length !== attempts.length) setAttempts(current);

@@ -842,6 +842,50 @@ describe('AI accounts', () => {
     expect(installAiHooks).toHaveBeenLastCalledWith('a1', 'mock', true);
   });
 
+  it('drops a refused alert update when the account no longer needs it', async () => {
+    const user = open('?ai=alert-update');
+    const accounts = mockAiSnapshot().accounts;
+    const work = accounts[0];
+    const personal = accounts[2];
+    vi.mocked(installAiHooks)
+      .mockRejectedValueOnce('settingsUnreadable')
+      .mockRejectedValueOnce('settingsChanged');
+    render(<AiPage />);
+    const update = await screen.findByTestId('ai-alerts-update');
+    await user.click(within(update).getByRole('button', { name: 'Update alerts' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Update alerts' }),
+    );
+    expect(await within(update).findByText(/could not be read/)).toBeVisible();
+    expect(await within(update).findByText(/changed since you looked/)).toBeVisible();
+
+    await act(async () => {
+      mockInstallAiHooks(work.id, 'mock', true);
+    });
+    expect(update).not.toHaveTextContent('could not be read');
+    expect(update).toHaveTextContent('changed since you looked');
+    await act(async () => {
+      mockInstallAiHooks(personal.id, 'mock', true);
+    });
+    expect(update).not.toBeInTheDocument();
+  });
+
+  it('clears an obsolete refusal while the alert update review is open', async () => {
+    const user = open('?ai=alert-update');
+    const work = mockAiSnapshot().accounts[0];
+    vi.mocked(previewAiHooks).mockRejectedValueOnce('settingsUnreadable');
+    render(<AiPage />);
+    const update = await screen.findByTestId('ai-alerts-update');
+    await user.click(within(update).getByRole('button', { name: 'Show details' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('could not be read');
+    await act(async () => {
+      mockInstallAiHooks(work.id, 'mock', true);
+    });
+    expect(dialog).not.toHaveTextContent('could not be read');
+    expect(dialog).toHaveTextContent('request_user_input');
+  });
+
   it('keeps the displaced newer copy visible after other files update and after a retry', async () => {
     const user = open('?ai=alert-update');
     const work = mockAiSnapshot().accounts[0];

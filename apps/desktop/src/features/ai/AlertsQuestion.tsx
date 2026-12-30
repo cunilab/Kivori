@@ -59,6 +59,14 @@ export function AlertsQuestion({
   const steps = review?.steps;
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  if (updating && review) {
+    const eligible = review.steps.filter((step) =>
+      accounts.some(({ id }) => id === step.account.id),
+    );
+    if (eligible.length !== review.steps.length) {
+      setReview(eligible.length ? { ...review, steps: eligible } : null);
+    }
+  }
   if (!accounts.length && !problems.length && !review) return null;
   const button = updating ? t.updateAlerts.button : t.turnOn.button;
 
