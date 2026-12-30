@@ -1015,12 +1015,60 @@ fn replace_keeping_backup(target: &Path, new: &Path, backup: &Path) -> io::Resul
     .map_err(io::Error::other)
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 fn replace_keeping_backup(target: &Path, new: &Path, backup: &Path) -> io::Result<()> {
-    fs::set_permissions(new, fs::metadata(target)?.permissions())?;
-    // Keep the file actually displaced. Copying first would miss a save before the rename.
-    fs::rename(target, backup)?;
-    place_new(new, target)
+    replace_keeping_backup_by(
+        target,
+        new,
+        backup,
+        |from, to| fs::hard_link(from, to),
+        |from, to| fs::rename(from, to),
+    )
+}
+
+#[cfg(unix)]
+fn replace_keeping_backup_by(
+    target: &Path,
+    new: &Path,
+    backup: &Path,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let original = fs::symlink_metadata(target)?;
+    if !original.is_file() {
+        return Err(io::Error::other(
+            "the live settings path is no longer a file",
+        ));
+    }
+    let copied = match link(target, backup) {
+        Ok(()) => false,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+        // Some filesystems lack hard links. The live path stays in place during the copy.
+        Err(_) => {
+            copy_new(target, backup)?;
+            true
+        }
+    };
+    let saved = fs::symlink_metadata(backup)?;
+    fs::set_permissions(new, saved.permissions())?;
+    let live = fs::symlink_metadata(target)?;
+    let same_file = |a: &fs::Metadata, b: &fs::Metadata| a.dev() == b.dev() && a.ino() == b.ino();
+    let matches = live.is_file()
+        && saved.is_file()
+        && if copied {
+            same_file(&original, &live) && read_bytes(backup)? == read_bytes(target)?
+        } else {
+            same_file(&saved, &live)
+        };
+    if !matches {
+        return Err(io::Error::other(
+            "the live settings file no longer matches its backup",
+        ));
+    }
+    // Another program can still rename a new file over the live path between this check and ours.
+    publish(new, target)
 }
 
 #[cfg(test)]
@@ -1757,6 +1805,65 @@ mod tests {
         let shown = preview(&target).unwrap();
         install(&target, &shown.fingerprint).unwrap();
         assert_eq!(fs::read_to_string(shown.backup.unwrap()).unwrap(), "{}\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_unix_settings_file_is_still_live_when_its_backup_is_ready() {
+        for can_link in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let target = dir.path().join("settings.json");
+            let staged = stage(&target, b"new").unwrap();
+            let backup = dir.path().join("backup");
+            fs::write(&target, b"old").unwrap();
+
+            replace_keeping_backup_by(
+                &target,
+                &staged,
+                &backup,
+                |from, to| {
+                    if can_link {
+                        fs::hard_link(from, to)
+                    } else {
+                        Err(io::ErrorKind::Unsupported.into())
+                    }
+                },
+                |new, live| {
+                    assert_eq!(fs::read(live).as_deref().ok(), Some(b"old".as_slice()));
+                    assert_eq!(fs::read(&backup)?, b"old");
+                    fs::rename(new, live)?;
+                    assert_eq!(fs::read(live)?, b"new");
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(fs::read(&backup).unwrap(), b"old");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_save_after_linking_the_backup_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("settings.json");
+        let staged = stage(&target, b"Kivori's version").unwrap();
+        let other = stage(&target, b"other program's version").unwrap();
+        let backup = dir.path().join("backup");
+        fs::write(&target, b"old").unwrap();
+
+        let result = replace_keeping_backup_by(
+            &target,
+            &staged,
+            &backup,
+            |from, to| {
+                fs::hard_link(from, to)?;
+                fs::rename(&other, from)
+            },
+            |_, _| panic!("the live settings file changed"),
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"other program's version");
+        assert_eq!(fs::read(&backup).unwrap(), b"old");
     }
 
     #[cfg(unix)]
