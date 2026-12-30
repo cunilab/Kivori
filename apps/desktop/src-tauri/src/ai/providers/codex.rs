@@ -138,10 +138,10 @@ impl Tool for Codex {
     }
 
     fn trust_hooks(&self, context: &ReadContext<'_>) -> HookTrust {
-        let (Some(alerts), Ok(mut run)) = (
-            context.alerts,
-            open(context, HOOK_TIMEOUT.min(context.timeout)),
-        ) else {
+        let Some(alerts) = context.alerts.filter(|alerts| alerts.active()) else {
+            return HookTrust::Needed;
+        };
+        let Ok(mut run) = open(context, HOOK_TIMEOUT.min(context.timeout)) else {
             return HookTrust::Needed;
         };
         check_lines(&mut run, context.work_dir, alerts, true).unwrap_or(HookTrust::Needed)
@@ -295,7 +295,9 @@ fn check_lines(
     alerts: &Alerts,
     trust: bool,
 ) -> Result<HookTrust, UsageProblem> {
-    if trust && hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved) {
+    if !alerts.active()
+        || (trust && hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved))
+    {
         return Ok(HookTrust::Needed);
     }
     let Some(mut lines) = own_lines(&list_hooks(run, LIST, folder)?, alerts) else {
@@ -317,7 +319,24 @@ fn check_lines(
         // Whatever it answers, the list after it is what counts.
         let edit = json!({"keyPath": "hooks.state", "value": new, "mergeStrategy": "upsert"});
         let params = json!({"edits": [edit], "reloadUserConfig": true});
-        let _ = request(run, WRITE, "config/batchWrite", params)?;
+        {
+            // Listening for Codex can be slow. Serialize only the actual settings edit.
+            let _writer = alerts.guard.as_ref().map(|guard| {
+                guard
+                    .writer
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            });
+            if !alerts.active()
+                || hooks::approval(&alerts.target).as_ref() != Some(&alerts.approved)
+            {
+                return Ok(HookTrust::Needed);
+            }
+            let _ = request(run, WRITE, "config/batchWrite", params)?;
+        }
+        if !alerts.active() {
+            return Ok(HookTrust::Needed);
+        }
         match own_lines(&list_hooks(run, LIST_AGAIN, folder)?, alerts) {
             Some(after) => lines = after,
             None => return Ok(HookTrust::Needed),

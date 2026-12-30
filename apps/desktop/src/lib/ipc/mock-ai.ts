@@ -81,7 +81,7 @@ function account(
     hookTrust: null,
     alertsNeedVersion: null,
     hookFile: hookFile(provider, folder),
-    hookProblem: null,
+    questionUpdate: false,
     lastEventAt: null,
     asksAlerts: false,
   };
@@ -157,13 +157,27 @@ function endedSample(now: number): AiSnapshotDto {
   };
 }
 
+/** Two previously enabled accounts on a version that supports the question hook. */
+function alertUpdate(now: number): AiSnapshotDto {
+  const snapshot = sample(now);
+  return {
+    ...snapshot,
+    accounts: snapshot.accounts.map((value) =>
+      value.id === 'a1' || value.id === 'a3'
+        ? { ...value, hooks: 'outdated', questionUpdate: true }
+        : value,
+    ),
+  };
+}
+
 let state: AiSnapshotDto | null = null;
 let nextId = 1;
 const listeners = new Set<(snapshot: AiSnapshotDto) => void>();
 
 function requested(): string | null {
-  if (usageSimulationEnabled()) return 'found';
-  return typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ai');
+  const scenario =
+    typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ai');
+  return scenario ?? (usageSimulationEnabled() ? 'found' : null);
 }
 
 function current(): AiSnapshotDto {
@@ -174,7 +188,9 @@ function current(): AiSnapshotDto {
         ? sample(Date.now())
         : wanted === 'ended'
           ? endedSample(Date.now())
-          : { accounts: [], sessions: [], search: { ...SEARCHED, state: 'never' } };
+          : wanted === 'alert-update'
+            ? alertUpdate(Date.now())
+            : { accounts: [], sessions: [], search: { ...SEARCHED, state: 'never' } };
   }
   return state;
 }
@@ -267,6 +283,7 @@ export function mockUpdateAiAccount(change: AiAccountChange): AiSnapshotDto {
     name,
     usageEnabled: change.usageEnabled,
     alertsEnabled: change.alertsEnabled,
+    questionUpdate: change.alertsEnabled && value.questionUpdate,
     asksAlerts: value.asksAlerts && !change.alertsEnabled,
   }));
 }
@@ -307,22 +324,44 @@ export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
           timeout: 10,
         }
       : { type: 'command', command: script, async: true, timeout: 10 };
+  const hooks = value.questionUpdate
+    ? {
+        PreToolUse: [
+          {
+            matcher:
+              value.provider === 'codex' ? '^request_user_input$' : 'AskUserQuestion|ExitPlanMode',
+            hooks: [handler],
+          },
+        ],
+        Stop: [{ hooks: [handler] }],
+      }
+    : { Stop: [{ hooks: [handler] }] };
   return {
     accountId: id,
     file: value.hookFile,
     backup: `${value.hookFile}.kivori-backup`,
-    lines: JSON.stringify({ hooks: { Stop: [{ hooks: [handler] }] } }, null, 2),
+    lines: JSON.stringify({ hooks }, null, 2),
     fingerprint: 'mock',
   };
 }
 
-export function mockInstallAiHooks(id: string, fingerprint: string): AiSnapshotDto {
+export function mockInstallAiHooks(
+  id: string,
+  fingerprint: string,
+  updating = false,
+): AiSnapshotDto {
+  const value = find(id);
+  if (updating && !value.alertsEnabled) throw new Error('alertsDisabled');
   if (fingerprint !== 'mock') throw new Error('settingsChanged');
+  if (updating && new URLSearchParams(location.search).get('alert-error') === id) {
+    throw new Error(`settingsReplacedNewer:${value.hookFile}.kivori-backup\n${value.hookFile}`);
+  }
   // `?codex=untrusted` plays a Codex that would not trust the lines.
   const refused = new URLSearchParams(window.location.search).get('codex') === 'untrusted';
   return replace(id, (value) => ({
     ...value,
     hooks: 'installed',
+    questionUpdate: false,
     hookTrust: value.provider !== 'codex' ? null : refused ? 'needed' : 'trusted',
     alertsEnabled: true,
     asksAlerts: false,
@@ -334,10 +373,15 @@ export function mockRemoveAiHooks(id: string): AiSnapshotDto {
     ...value,
     hooks: 'notInstalled',
     hookTrust: null,
+    questionUpdate: false,
     alertsEnabled: false,
   }));
 }
 
-export function mockConfirmAiHookRecovery(id: string): AiSnapshotDto {
-  return replace(id, (value) => ({ ...value, hookProblem: null }));
+export function mockRetryAiHookTrust(id: string): AiSnapshotDto {
+  const account = find(id);
+  if (!account.alertsEnabled) throw new Error('alertsDisabled');
+  return account.provider === 'codex'
+    ? replace(id, (value) => ({ ...value, hookTrust: 'trusted' }))
+    : current();
 }

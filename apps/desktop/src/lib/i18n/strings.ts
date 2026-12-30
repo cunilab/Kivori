@@ -285,6 +285,7 @@ export const strings = {
       rename: 'Rename',
       save: 'Save',
       cancel: 'Cancel',
+      close: 'Close',
       remove: 'Remove',
       add: 'Add account',
       addLines: 'Add lines',
@@ -307,7 +308,10 @@ export const strings = {
       unchecked:
         'Alert lines are in place. Kivori has not checked them with Codex since it started.',
       codexTrust: 'Open Codex, type /hooks and trust the Kivori entries.',
-      recheck: 'Kivori checks again with the next usage reading.',
+      recheck: 'Check trust again',
+      rechecking: 'Checking trust…',
+      older: 'Your existing alert lines are still in place.',
+      checkFile: 'Check your settings file',
     },
     add: {
       title: 'Add an account',
@@ -329,8 +333,8 @@ export const strings = {
     },
     lines: {
       updateTitle: 'Update the alert lines?',
-      body: 'Kivori will add these lines to {file}. Everything already there stays.',
-      backup: 'A copy of the file is saved first as {backup}.',
+      body: 'Kivori will write these alert lines to {file} and keep your other settings.',
+      backup: 'A copy of the previous file is kept as {backup}.',
       newFile: 'The file does not exist yet, so Kivori creates it.',
       present: 'The lines are already in {file}.',
       what: 'They report that work started, finished or needs you. They cannot approve, deny or block anything, and do nothing if Kivori is removed.',
@@ -341,11 +345,12 @@ export const strings = {
       body: 'Kivori removes its own lines from {file} and leaves everything else.',
       codex: 'Codex keeps its note that it trusted them, which does nothing without the lines.',
     },
-    recovery: {
-      title: 'Check your settings file',
-      what: 'The settings file is {file}. If it is missing, put the copy there under that name. If it exists, do not copy over it: keep both files and combine them. Then try again.',
-      confirmRepair: 'Use repaired settings',
-      close: 'Close',
+    updateAlerts: {
+      title: 'Question alerts are available',
+      review: 'Update alert lines?',
+      body: 'Your device can also tell you when an agent asks a question or waits for plan approval.',
+      what: 'Kivori will update its alert lines and keep your other settings.',
+      button: 'Update alerts',
     },
     removal: {
       title: 'Remove {account}?',
@@ -368,11 +373,10 @@ export const strings = {
       settingsLinkBroken:
         'The settings file is a link to a file that does not exist, so Kivori left it alone. Restore that file or remove the link.',
       settingsNotRestored:
-        'Kivori could not finish writing your settings file. Your settings from before are in {backup}',
+        'Kivori could not finish writing {file}. Your previous settings are in {backup}. If the settings file is missing, put the copy there. If the file exists, keep both files and combine them before trying again.',
       settingsReplacedNewer:
-        'Check the copy at {backup} for settings another program saved during the alert update',
-      settingsRecoveryPending: 'Save a readable settings file before confirming the repair.',
-      hookUpdateFailed: 'Kivori could not update the alert lines.',
+        'Another program saved changes to {file} during the update. Those changes are in {backup}. Keep both files and compare them before trying again.',
+      alertsDisabled: 'Alerts were turned off for this account.',
       unknownAccount: 'That account no longer exists.',
       deviceDisconnected: 'Connect your device to do this.',
       failed: 'That did not work. Try again.',

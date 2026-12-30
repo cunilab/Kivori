@@ -26,18 +26,14 @@ export function errorText(error: unknown, alertsEnabled = false): string {
   const at = text.indexOf(':');
   const code = at < 0 ? text : text.slice(0, at);
   const detail = at < 0 ? '' : text.slice(at + 1);
+  const [backup = '', file = detail] = detail.split('\n');
   const known = Object.hasOwn(messages, code) ? messages[code] : undefined;
   const message = format(known ?? strings.ai.errors.failed, {
     max: AI_NAME_MAX,
-    backup: detail.split('\n')[0],
-    file: detail,
+    backup,
+    file,
   });
   return alertsEnabled && namesSettingsFile(error)
     ? `${message} ${strings.ai.errors.alertsStillOn}`
     : message;
-}
-
-/** The settings file that could not be put back: the real one, behind any link. */
-export function lostFile(error: unknown): string {
-  return answer(error).split('\n')[1] ?? '';
 }

@@ -12,13 +12,13 @@ use serde::{Deserialize, Serialize};
 
 use super::clock::Now;
 use super::discovery::{self, Around, Candidate};
-use super::hooks::{self, HookError, Target, UpgradeStatus};
+use super::hooks::{self, HookError, Target};
 
 use super::model::{
     Account, HookState, HookTrust, Provider, SessionState, UsageProblem, UsageWindow,
 };
 use super::process::find_program;
-use super::providers::{self, tool, Alerts, ReadContext, Tool, TrustRead, Version};
+use super::providers::{self, tool, Alerts, ReadContext, Tool, TrustGuard, TrustRead, Version};
 use super::receiver::Receiver;
 use super::sessions::{AgentEvent, Sessions};
 use super::store::{default_folder, identity, AccountError, AccountStore};
@@ -128,7 +128,8 @@ pub struct AccountDto {
     /// The oldest version alerts are made for, when the installed one is known to be older.
     pub alerts_need_version: Option<String>,
     pub hook_file: String,
-    pub hook_problem: Option<String>,
+    /// An enabled account has older lines and this version supports question alerts.
+    pub question_update: bool,
     pub last_event_at: Option<u64>,
     /// A search found it and alerts were never turned on: the one question covers it, once no search
     /// is running.
@@ -246,7 +247,7 @@ struct State {
     /// How each account's alert lines stand with its tool, for a tool that asks for trust.
     trust: HashMap<String, HookTrust>,
     /// Moves when lines are trusted or taken out, so an answer from before is not taken.
-    trust_turn: u64,
+    trust_turn: HashMap<String, u64>,
     /// When the timer or a hook last ran.
     seen: u64,
     /// Turns the running clock into the time of day.
@@ -298,9 +299,13 @@ impl State {
         up.saturating_add_signed(self.wall_offset)
     }
 
+    fn trust_turn(&self, id: &str) -> u64 {
+        self.trust_turn.get(id).copied().unwrap_or_default()
+    }
+
     /// What was known of an account's lines no longer holds.
     fn forget_trust(&mut self, id: &str) {
-        self.trust_turn += 1;
+        *self.trust_turn.entry(id.to_string()).or_default() += 1;
         self.trust.remove(id);
     }
 
@@ -356,8 +361,8 @@ struct Shared {
     buoy_revision: std::sync::atomic::AtomicU64,
     /// Held while a snapshot is taken and sent, so that an older one never arrives last.
     publishing: Mutex<()>,
-    /// Serializes manual and automatic settings writes and the associated Codex trust write.
-    hook_writes: Mutex<()>,
+    /// Serializes edits to AI settings, including Codex recording its trust.
+    hook_writes: Arc<Mutex<()>>,
     clock: Box<Clock>,
 }
 
@@ -377,15 +382,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// reserved, or lose what an earlier check said.
 fn or_if_panicked<T>(failed: T, check: impl FnOnce() -> T) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).unwrap_or(failed)
-}
-
-/// An account's lines, as the tool is to know them.
-fn alerts_of(target: Target, approved: hooks::Approval) -> Alerts {
-    Alerts {
-        target,
-        approved,
-        seen: Cell::default(),
-    }
 }
 
 /// Asks the installed tool about one folder.
@@ -502,7 +498,7 @@ impl AiService {
                     versions_at: None,
                     versions_checking: HashSet::new(),
                     trust: HashMap::new(),
-                    trust_turn: 0,
+                    trust_turn: HashMap::new(),
                     seen: now.up,
                     wall_offset: now.wall_offset(),
                     search: Search::default(),
@@ -516,7 +512,7 @@ impl AiService {
                 notify,
                 buoy_revision: std::sync::atomic::AtomicU64::default(),
                 publishing: Mutex::new(()),
-                hook_writes: Mutex::new(()),
+                hook_writes: Arc::default(),
                 clock,
             }),
             receiver: Arc::default(),
@@ -580,7 +576,7 @@ impl AiService {
         state.versions.clear();
         state.versions_at = None;
         state.trust.clear();
-        state.trust_turn += 1;
+        state.trust_turn.clear();
         state.search = Search {
             running: state.search.running,
             ..Search::default()
@@ -684,7 +680,11 @@ impl AiService {
             .iter()
             .map(|account| {
                 let target = self.target(&state, account);
-                let upgrade = state.store.hook_upgrade(&account.id);
+                let hooks = if state.generation.is_some() {
+                    hooks::state(&target)
+                } else {
+                    HookState::NotInstalled
+                };
                 AccountDto {
                     id: account.id.clone(),
                     provider: account.provider,
@@ -693,22 +693,16 @@ impl AiService {
                     usage_enabled: account.usage_enabled,
                     alerts_enabled: account.alerts_enabled,
                     usage: state.usage_dto(account, now),
-                    hooks: if state.generation.is_some() {
-                        hooks::state(&target)
-                    } else {
-                        HookState::NotInstalled
-                    },
-                    hook_trust: state.trust.get(&account.id).copied().or_else(|| {
-                        matches!(upgrade, Some(UpgradeStatus::Trust)).then_some(HookTrust::Needed)
-                    }),
+                    hooks,
+                    hook_trust: state.trust.get(&account.id).copied(),
                     alerts_need_version: tool(account.provider)
                         .minimum_version()
                         .filter(|oldest| target.version.is_some_and(|found| found < *oldest))
                         .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}")),
                     hook_file: text(&target.file),
-                    hook_problem: upgrade
-                        .and_then(UpgradeStatus::reported_problem)
-                        .map(HookError::report),
+                    question_update: account.alerts_enabled
+                        && hooks == HookState::Outdated
+                        && hooks::supports_question_alerts(&target),
                     last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
                     // Not while a search runs: one question for all that it finds.
                     asks_alerts: state.search.running.is_none()
@@ -1107,10 +1101,8 @@ impl AiService {
             if state.generation.is_none() {
                 return;
             }
-            let mut changed = state.store.resume_hook_upgrades();
-            changed |= state.store.clear_resolved_hook_recoveries();
             state.store.retry_save();
-            changed |= state.wake(now.up);
+            let mut changed = state.wake(now.up);
             changed |= state.sessions.expire(now.up);
             if state.wall_offset.abs_diff(now.wall_offset()) >= CLOCK_SET {
                 state.wall_offset = now.wall_offset();
@@ -1173,73 +1165,18 @@ impl AiService {
                     .is_current(generation)
                     .then(|| (service.shared.version)(provider))
                     .flatten();
-                let _writer = lock(&service.shared.hook_writes);
                 let mut state = lock(&service.shared.state);
                 state.versions_checking.remove(&provider);
                 if state.generation != Some(generation) {
                     state.versions_at = None;
                     continue;
                 }
-                changed |= state.store.resume_hook_upgrades();
                 // A check that fails leaves the version unknown: what was found before may be gone.
                 let before = match found {
                     Some(version) => state.versions.insert(provider, version),
                     None => state.versions.remove(&provider),
                 };
                 changed |= before != found;
-                let upgrades: Vec<_> = state
-                    .store
-                    .accounts()
-                    .iter()
-                    .filter(|account| account.provider == provider && account.alerts_enabled)
-                    .map(|account| (service.target(&state, account), account.folder.clone()))
-                    .collect();
-                let mut to_trust = Vec::new();
-                for (target, folder) in upgrades {
-                    if Self::hook_recovery(&state, &target).is_some() {
-                        continue;
-                    }
-                    let id = &target.account_id;
-                    if state.store.hook_upgrade(id).is_none() {
-                        let status = match hooks::upgrade_question_hooks(&target, |write| {
-                            state.store.begin_hook_upgrade(id, write)
-                        }) {
-                            Ok(true) if tool(provider).needs_trust() => Some(UpgradeStatus::Trust),
-                            Ok(true) => None,
-                            Ok(false) => continue,
-                            Err(error) => Some(UpgradeStatus::after_error(error)),
-                        };
-                        state.store.finish_hook_upgrade(id, status);
-                        state.forget_trust(id);
-                        changed = true;
-                    }
-                    if matches!(state.store.hook_upgrade(id), Some(UpgradeStatus::Trust)) {
-                        if let Some(approved) = hooks::approval(&target).filter(|approval| {
-                            approval.lines.iter().any(|line| line.event == "PreToolUse")
-                        }) {
-                            to_trust.push((folder, alerts_of(target, approved)));
-                        }
-                    }
-                }
-                let turn = state.trust_turn;
-                drop(state);
-                for (folder, alerts) in to_trust {
-                    if !service.is_current(generation) {
-                        break;
-                    }
-                    let stands = or_if_panicked(HookTrust::Needed, || {
-                        (service.shared.truster)(provider, folder.as_deref(), &alerts)
-                    });
-                    let mut state = lock(&service.shared.state);
-                    if state.generation == Some(generation) && state.trust_turn == turn {
-                        let id = &alerts.target.account_id;
-                        if stands != HookTrust::Needed {
-                            state.store.finish_hook_upgrade(id, None);
-                        }
-                        state.take_trust(id, stands);
-                        changed = true;
-                    }
-                }
             }
             if changed {
                 service.publish();
@@ -1344,21 +1281,12 @@ impl AiService {
             .iter()
             .find_map(|id| state.store.get(id).filter(|a| a.alerts_enabled))?;
         let target = self.target(&state, account);
-        if Self::hook_recovery(&state, &target).is_some() {
-            return None;
-        }
         let approved = hooks::approval(&target)?;
-        if matches!(
-            state.store.hook_upgrade(&account.id),
-            Some(UpgradeStatus::Trust)
-        ) && !approved.lines.iter().any(|line| line.event == "PreToolUse")
-        {
-            return None;
-        }
+        let turn = state.trust_turn(&account.id);
         Some((
             account.id.clone(),
-            state.trust_turn,
-            alerts_of(target, approved),
+            turn,
+            self.guarded_alerts(target, approved, read.generation, turn),
         ))
     }
 
@@ -1385,7 +1313,7 @@ impl AiService {
                 state.apply(&id, result.clone());
             }
             if let Some((id, turn, stands)) = stands {
-                if turn == state.trust_turn {
+                if turn == state.trust_turn(&id) {
                     match stands {
                         TrustRead::Known(known) => state.take_trust(&id, known),
                         TrustRead::TimedOut => {
@@ -1476,18 +1404,20 @@ impl AiService {
 
     pub fn update(&self, change: &AccountChange) -> Result<Snapshot, AccountError> {
         let read = {
+            let _writer = lock(&self.shared.hook_writes);
             let mut state = lock(&self.shared.state);
-            let before = state
-                .store
-                .get(&change.id)
-                .ok_or(AccountError::Unknown)?
-                .usage_enabled;
+            let account = state.store.get(&change.id).ok_or(AccountError::Unknown)?;
+            let before = account.usage_enabled;
+            let changed_alerts = account.alerts_enabled != change.alerts_enabled;
             state.store.update(
                 &change.id,
                 &change.name,
                 change.usage_enabled,
                 change.alerts_enabled,
             )?;
+            if changed_alerts {
+                state.forget_trust(&change.id);
+            }
             if !change.alerts_enabled {
                 state.sessions.remove_account(&change.id);
             }
@@ -1527,9 +1457,6 @@ impl AiService {
                 .ok_or_else(|| AccountError::Unknown.code().to_string())?
                 .clone();
             let target = self.target(&state, &account);
-            if let Some(error) = Self::hook_recovery(&state, &target) {
-                return Err(error.report());
-            }
             let removed = hooks::remove(&target);
             may_forget(removed, account.alerts_enabled, keep_lines)
                 .map_err(|error| error.report())?;
@@ -1537,7 +1464,8 @@ impl AiService {
             state.sessions.remove_account(id);
             state.usage.remove(id);
             state.heard.remove(id);
-            state.forget_trust(id);
+            state.trust.remove(id);
+            state.trust_turn.remove(id);
         }
         Ok(self.publish())
     }
@@ -1575,9 +1503,6 @@ impl AiService {
     pub fn preview_hooks(&self, id: &str) -> Result<HookPreviewDto, String> {
         let state = lock(&self.shared.state);
         let target = self.account_target(&state, id)?;
-        if let Some(error) = Self::hook_recovery(&state, &target) {
-            return Err(error.report());
-        }
         let preview = hooks::preview(&target).map_err(|error| error.report())?;
         Ok(HookPreviewDto {
             account_id: id.to_string(),
@@ -1588,72 +1513,147 @@ impl AiService {
         })
     }
 
-    /// Adds the lines the person saw and, for a tool that asks for it, has it trust them. The second
-    /// part starts the tool, so this takes a while.
-    pub fn install_hooks(&self, id: &str, fingerprint: &str) -> Result<Snapshot, String> {
-        let _writer = lock(&self.shared.hook_writes);
+    fn guarded_alerts(
+        &self,
+        target: Target,
+        approved: hooks::Approval,
+        generation: u32,
+        turn: u64,
+    ) -> Alerts {
+        let shared = Arc::clone(&self.shared);
+        let id = target.account_id.clone();
+        Alerts {
+            target,
+            approved,
+            seen: Cell::default(),
+            guard: Some(TrustGuard {
+                current: Box::new(move || {
+                    let state = lock(&shared.state);
+                    state.generation == Some(generation)
+                        && state.trust_turn(&id) == turn
+                        && state
+                            .store
+                            .get(&id)
+                            .is_some_and(|account| account.alerts_enabled)
+                }),
+                writer: Arc::clone(&self.shared.hook_writes),
+            }),
+        }
+    }
+
+    /// Adds the lines the person saw and, when needed, asks the tool to trust them.
+    pub fn install_hooks(
+        &self,
+        id: &str,
+        fingerprint: &str,
+        updating: bool,
+    ) -> Result<Snapshot, String> {
         let to_trust = {
+            let _writer = lock(&self.shared.hook_writes);
             let mut state = lock(&self.shared.state);
-            let generation = state
-                .generation
-                .ok_or(AccountError::DeviceDisconnected.code())?;
             let target = self.account_target(&state, id)?;
-            if let Some(error) = Self::hook_recovery(&state, &target) {
-                return Err(error.report());
+            if updating {
+                if !state
+                    .store
+                    .get(id)
+                    .is_some_and(|account| account.alerts_enabled)
+                {
+                    return Err("alertsDisabled".into());
+                }
+                if !hooks::supports_question_alerts(&target) {
+                    return Err(HookError::SettingsChanged.report());
+                }
             }
-            let approved = hooks::install(&target, fingerprint).map_err(|error| error.report())?;
+            let approved = match hooks::install(&target, fingerprint) {
+                Ok(approved) => approved,
+                Err(error) => {
+                    if matches!(
+                        error,
+                        HookError::ReplacedNewer { .. } | HookError::NotRestored { .. }
+                    ) {
+                        state.forget_trust(id);
+                        if tool(target.provider).needs_trust() {
+                            state.take_trust(id, HookTrust::Needed);
+                        }
+                        drop(state);
+                        drop(_writer);
+                        self.publish();
+                    }
+                    return Err(error.report());
+                }
+            };
             state
                 .store
                 .set_alerts(id, true)
                 .map_err(|error| error.code())?;
-            if !matches!(state.store.hook_upgrade(id), Some(UpgradeStatus::Trust)) {
-                state.store.finish_hook_upgrade(id, None);
-            }
             state.forget_trust(id);
-            let folder = state.store.get(id).and_then(|a| a.folder.clone());
-            if approved.is_none() && tool(target.provider).needs_trust() {
-                state.take_trust(id, HookTrust::Needed);
-            }
-            approved.map(|approved| {
-                (
-                    generation,
-                    target.provider,
-                    folder,
-                    alerts_of(target, approved),
-                )
-            })
+            self.prepare_trust(&mut state, target, approved)
         };
-        if let Some((generation, provider, folder, alerts)) =
-            to_trust.filter(|(generation, ..)| self.is_current(*generation))
-        {
-            // Never under the lock: the tool takes its time.
-            let pending_question = matches!(
-                lock(&self.shared.state).store.hook_upgrade(id),
-                Some(UpgradeStatus::Trust)
-            );
-            let stands = if pending_question
-                && !alerts
-                    .approved
-                    .lines
-                    .iter()
-                    .any(|line| line.event == "PreToolUse")
-            {
-                HookTrust::Needed
-            } else {
-                or_if_panicked(HookTrust::Needed, || {
-                    (self.shared.truster)(provider, folder.as_deref(), &alerts)
-                })
-            };
-            let mut state = lock(&self.shared.state);
-            if state.generation == Some(generation) {
-                if stands != HookTrust::Needed {
-                    state.store.finish_hook_upgrade(id, None);
-                }
-                state.trust_turn += 1;
-                state.take_trust(id, stands);
-            }
+        if let Some((folder, alerts, generation, turn)) = to_trust {
+            self.run_trust(folder.as_deref(), &alerts, generation, turn);
         }
         Ok(self.publish())
+    }
+
+    pub fn retry_hook_trust(&self, id: &str) -> Result<Snapshot, String> {
+        let to_trust = {
+            let mut state = lock(&self.shared.state);
+            let target = self.account_target(&state, id)?;
+            if !state
+                .store
+                .get(id)
+                .is_some_and(|account| account.alerts_enabled)
+            {
+                return Err("alertsDisabled".into());
+            }
+            let approved = hooks::approval(&target);
+            state.forget_trust(id);
+            self.prepare_trust(&mut state, target, approved)
+        };
+        if let Some((folder, alerts, generation, turn)) = to_trust {
+            self.run_trust(folder.as_deref(), &alerts, generation, turn);
+        }
+        Ok(self.publish())
+    }
+
+    fn prepare_trust(
+        &self,
+        state: &mut State,
+        target: Target,
+        approved: Option<hooks::Approval>,
+    ) -> Option<(Option<PathBuf>, Alerts, u32, u64)> {
+        if !tool(target.provider).needs_trust() {
+            return None;
+        }
+        let id = &target.account_id;
+        let Some(approved) = approved else {
+            state.take_trust(id, HookTrust::Needed);
+            return None;
+        };
+        let folder = state
+            .store
+            .get(id)
+            .and_then(|account| account.folder.clone());
+        let generation = state.generation?;
+        let turn = state.trust_turn(id);
+        let alerts = self.guarded_alerts(target, approved, generation, turn);
+        Some((folder, alerts, generation, turn))
+    }
+
+    fn run_trust(&self, folder: Option<&Path>, alerts: &Alerts, generation: u32, turn: u64) {
+        if !alerts.active() {
+            return;
+        }
+        let stands = or_if_panicked(HookTrust::Needed, || {
+            (self.shared.truster)(alerts.target.provider, folder, alerts)
+        });
+        let mut state = lock(&self.shared.state);
+        let id = &alerts.target.account_id;
+        if state.generation == Some(generation) && state.trust_turn(id) == turn {
+            // A listing from before this result must not replace it.
+            state.forget_trust(id);
+            state.take_trust(id, stands);
+        }
     }
 
     pub fn remove_hooks(&self, id: &str) -> Result<Snapshot, String> {
@@ -1661,44 +1661,15 @@ impl AiService {
             let _writer = lock(&self.shared.hook_writes);
             let mut state = lock(&self.shared.state);
             let target = self.account_target(&state, id)?;
-            if let Some(error) = Self::hook_recovery(&state, &target) {
-                return Err(error.report());
-            }
             hooks::remove(&target).map_err(|error| error.report())?;
             state
                 .store
                 .set_alerts(id, false)
                 .map_err(|error| error.code())?;
-            state.store.finish_hook_upgrade(id, None);
             state.sessions.remove_account(id);
             state.forget_trust(id);
         }
         Ok(self.publish())
-    }
-
-    /// The person has compared the backup and saved the settings they want to keep.
-    pub fn confirm_hook_recovery(&self, id: &str) -> Result<Snapshot, String> {
-        {
-            let _writer = lock(&self.shared.hook_writes);
-            let mut state = lock(&self.shared.state);
-            self.account_target(&state, id)?;
-            state.store.confirm_hook_recovery(id)?;
-        }
-        Ok(self.publish())
-    }
-
-    fn hook_recovery<'a>(state: &'a State, target: &Target) -> Option<&'a HookError> {
-        if let Some(status @ UpgradeStatus::Recovery { .. }) =
-            state.store.hook_upgrade(&target.account_id)
-        {
-            if let Some(problem) = status.problem() {
-                return Some(problem);
-            }
-        }
-        state
-            .store
-            .hook_problems()
-            .find(|error| hooks::recovery_for(error, target))
     }
 }
 
@@ -1762,6 +1733,7 @@ mod tests {
         /// The folders whose lines the tool will not trust.
         refused: Arc<Mutex<Vec<PathBuf>>>,
         trust_gate: Arc<Mutex<()>>,
+        trust_started: Arc<AtomicUsize>,
         /// What the next usage reads see of the lines they are given.
         read_sees: Arc<Mutex<Option<TrustRead>>>,
         reads: Arc<AtomicUsize>,
@@ -1811,8 +1783,14 @@ mod tests {
         let refusing = Arc::clone(&refused);
         let trust_gate = Arc::new(Mutex::new(()));
         let trust_held = Arc::clone(&trust_gate);
+        let trust_started = Arc::new(AtomicUsize::new(0));
+        let started = Arc::clone(&trust_started);
         let truster: Box<Truster> = Box::new(move |_, folder, alerts| {
+            started.fetch_add(1, Ordering::SeqCst);
             let _held = lock(&trust_held);
+            if !alerts.active() {
+                return HookTrust::Needed;
+            }
             let folder = folder.map(Path::to_path_buf);
             let no = folder.as_ref().is_some_and(|f| lock(&refusing).contains(f));
             let lines = alerts
@@ -1894,6 +1872,7 @@ mod tests {
             trusted,
             refused,
             trust_gate,
+            trust_started,
             read_sees,
             reads,
             told,
@@ -2509,7 +2488,7 @@ mod tests {
         assert!(!file.exists());
         let added = setup
             .service
-            .install_hooks(&work, &preview.fingerprint)
+            .install_hooks(&work, &preview.fingerprint, false)
             .unwrap();
         assert_eq!(added.accounts[0].hooks, HookState::Installed);
         assert!(added.accounts[0].alerts_enabled);
@@ -2521,7 +2500,7 @@ mod tests {
         let preview = setup.service.preview_hooks(&work).unwrap();
         setup
             .service
-            .install_hooks(&work, &preview.fingerprint)
+            .install_hooks(&work, &preview.fingerprint, false)
             .unwrap();
         assert!(setup
             .service
@@ -2535,173 +2514,115 @@ mod tests {
     }
 
     #[test]
-    fn an_interrupted_automatic_replacement_keeps_its_recovery_on_the_account_after_restart() {
+    fn looking_for_a_new_codex_version_offers_questions_without_touching_old_lines() {
         let setup = setup();
+        *lock(&setup.version) = Some((0, 179, 0));
         let id = setup.codex("work", false);
         let target = setup.legacy_codex_hooks(&id);
-        let backup = hooks::preview(&target).unwrap().backup.unwrap();
         let old = std::fs::read(&target.file).unwrap();
-
-        // The process stops after the old file moves aside and before any result can be saved.
-        let mut state = lock(&setup.service.shared.state);
-        assert_eq!(
-            hooks::upgrade_question_hooks(&target, |write| {
-                state.store.begin_hook_upgrade(&id, write)?;
-                std::fs::rename(&target.file, &backup).unwrap();
-                Err(HookError::Failed)
-            }),
-            Err(HookError::Failed)
-        );
-        drop(state);
-
-        let reopened = AiService::new(
-            places(setup.root.path()),
-            Box::new(|_, _, _| panic!("usage is off")),
-            Box::new(|_, _| None),
-            Box::new(|_, _, _| panic!("no file to trust")),
-            Box::new(|_| Some((0, 180, 0))),
-            Box::new(|_| {}),
-            Box::new(Now::read),
-        );
-        let warning = HookError::NotRestored {
-            file: backup.with_file_name(target.file.file_name().unwrap()),
-            backup: backup.clone(),
-        }
-        .report();
-        reopened.tick();
-        wait_for(|| {
-            lock(&reopened.shared.state)
-                .versions
-                .contains_key(&Provider::Codex)
-        });
-        assert_eq!(
-            reopened.snapshot().accounts[0].hook_problem.as_deref(),
-            Some(warning.as_str())
-        );
-        assert!(!target.file.exists());
-        assert_eq!(reopened.preview_hooks(&id).unwrap_err(), warning);
-        assert_eq!(std::fs::read(&backup).unwrap(), old);
-        assert_eq!(
-            reopened.confirm_hook_recovery(&id).unwrap_err(),
-            "settingsRecoveryPending"
-        );
-
-        // Codex may create defaults before the person gets a chance to restore their file.
-        std::fs::write(&target.file, "{}").unwrap();
-        reopened.tick();
-        assert_eq!(reopened.preview_hooks(&id).unwrap_err(), warning);
-        assert_eq!(
-            reopened.snapshot().accounts[0].hook_problem.as_deref(),
-            Some(warning.as_str())
-        );
-
-        std::fs::copy(&backup, &target.file).unwrap();
-        reopened.tick();
-        let restored = reopened.snapshot();
-        assert_eq!(restored.accounts[0].hook_problem, None);
-        assert_eq!(restored.accounts[0].hooks, HookState::Outdated);
-        assert!(reopened.preview_hooks(&id).is_ok());
-    }
-
-    #[test]
-    fn a_confirmed_settings_merge_clears_recovery_across_restarts() {
-        let setup = setup();
-        let id = setup.codex("work", false);
-        let target = setup.legacy_codex_hooks(&id);
-        let backup = hooks::preview(&target).unwrap().backup.unwrap();
-        std::fs::copy(&target.file, &backup).unwrap();
-        let mut merged: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&backup).unwrap()).unwrap();
-        merged["new_setting"] = true.into();
-        let bytes = serde_json::to_vec(&merged).unwrap();
-        std::fs::write(&target.file, &bytes).unwrap();
-        lock(&setup.service.shared.state).store.finish_hook_upgrade(
-            &id,
-            Some(UpgradeStatus::after_error(HookError::NotRestored {
-                file: target.file.clone(),
-                backup,
-            })),
-        );
-        assert!(setup.dto(&id).hook_problem.is_some());
-        let done = setup.service.confirm_hook_recovery(&id).unwrap();
-        assert_eq!(done.accounts[0].hook_problem, None);
-        assert_eq!(std::fs::read(&target.file).unwrap(), bytes);
-        let disk = AccountStore::open(places(setup.root.path()).data.as_deref(), setup.root.path());
-        assert!(disk.hook_upgrade(&id).is_none());
-    }
-
-    #[test]
-    fn an_unreadable_automatic_upgrade_appears_on_the_account() {
-        let setup = setup();
-        let id = setup.codex("work", false);
-        let target = setup.legacy_codex_hooks(&id);
-        std::fs::write(&target.file, "malformed").unwrap();
-        *lock(&setup.version) = target.version;
+        let state = &setup.service.shared.state;
         setup.service.check_versions();
-        wait_for(|| setup.dto(&id).hook_problem.as_deref() == Some("settingsUnreadable"));
-        assert_eq!(std::fs::read_to_string(&target.file).unwrap(), "malformed");
+        wait_for(|| lock(state).versions.get(&Provider::Codex) == Some(&(0, 179, 0)));
+        assert!(!setup.dto(&id).question_update);
+
+        *lock(&setup.version) = Some((0, 180, 0));
+        setup.service.check_versions();
+        wait_for(|| setup.dto(&id).question_update);
+        let preview = setup.service.preview_hooks(&id).unwrap();
+        assert!(preview.lines.contains("request_user_input"));
+        let backup = PathBuf::from(preview.backup.unwrap());
+        assert_eq!(std::fs::read(&target.file).unwrap(), old);
+        assert!(!backup.exists());
+        assert!(lock(&setup.trusted).is_empty());
+
+        setup
+            .service
+            .install_hooks(&id, &preview.fingerprint, true)
+            .unwrap();
+        assert!(!setup.dto(&id).question_update);
+        assert_eq!(setup.dto(&id).hooks, HookState::Installed);
+        assert_eq!(std::fs::read(backup).unwrap(), old);
+        assert_eq!(setup.trust_of(&id), Some(HookTrust::Trusted));
     }
 
     #[test]
-    fn automatic_codex_trust_retries_after_disconnect_and_timeout_with_usage_off() {
+    fn an_update_reviewed_before_alerts_were_disabled_cannot_turn_them_back_on() {
         let setup = setup();
         let id = setup.codex("work", false);
         let target = setup.legacy_codex_hooks(&id);
-        *lock(&setup.version) = target.version;
+        lock(&setup.service.shared.state)
+            .versions
+            .insert(Provider::Codex, (0, 180, 0));
+        let shown = setup.service.preview_hooks(&id).unwrap();
+        setup.service.remove_hooks(&id).unwrap();
+        assert_eq!(
+            setup
+                .service
+                .install_hooks(&id, &shown.fingerprint, true)
+                .unwrap_err(),
+            "alertsDisabled"
+        );
+        assert!(!setup.dto(&id).alerts_enabled);
+        assert!(!std::fs::read_to_string(target.file)
+            .unwrap()
+            .contains(hooks::SUBCOMMAND));
+        assert!(lock(&setup.trusted).is_empty());
+    }
+
+    #[test]
+    fn an_unconfirmed_codex_check_can_retry_with_usage_off_and_never_holds_the_hook_writer() {
+        let setup = setup();
+        std::fs::create_dir(setup.root.path().join("other")).unwrap();
+        let (work, play, other) = (
+            setup.codex("work", false),
+            setup.codex("play", false),
+            setup.codex("other", false),
+        );
+        setup.turn_on(&play);
+        setup.turn_on(&other);
+        lock(&setup.refused).push(setup.root.path().join("work"));
+        setup.turn_on(&work);
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Needed));
+        assert!(!setup.dto(&work).usage_enabled);
+        lock(&setup.refused).clear();
 
         let blocked = lock(&setup.trust_gate);
-        setup.service.check_versions();
-        wait_for(|| {
-            matches!(
-                lock(&setup.service.shared.state).store.hook_upgrade(&id),
-                Some(UpgradeStatus::Trust)
-            )
+        let start = setup.trust_started.load(Ordering::SeqCst);
+        let service = setup.service.clone();
+        let id = work.clone();
+        let retry = std::thread::spawn(move || service.retry_hook_trust(&id).unwrap());
+        wait_for(|| setup.trust_started.load(Ordering::SeqCst) > start);
+        let service = setup.service.clone();
+        let (finished, done) = mpsc::channel();
+        let removal = std::thread::spawn(move || {
+            service.remove_hooks(&play).unwrap();
+            service.remove(&other, false).unwrap();
+            finished.send(()).unwrap();
         });
-        assert_eq!(setup.dto(&id).hooks, HookState::Installed);
-        setup.service.set_demand(None);
+        let removed_while_waiting = done.recv_timeout(WAIT);
         drop(blocked);
-        wait_for(|| setup.service.shared.hook_writes.try_lock().is_ok());
-        let disk = AccountStore::open(places(setup.root.path()).data.as_deref(), setup.root.path());
-        assert!(matches!(disk.hook_upgrade(&id), Some(UpgradeStatus::Trust)));
-        lock(&setup.trusted).clear();
+        removal.join().unwrap();
+        retry.join().unwrap();
+        removed_while_waiting.unwrap();
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Trusted));
 
-        lock(&setup.refused).push(setup.root.path().join("work"));
-        setup.service.set_demand(Some(1));
-        setup.service.check_versions();
-        wait_for(|| lock(&setup.trusted).len() == 1);
-        assert_eq!(setup.trust_of(&id), Some(HookTrust::Needed));
-
-        // A later save changes the question hook. The retry must never ask Codex to trust it.
-        let real = std::fs::read(&target.file).unwrap();
-        let mut changed: serde_json::Value = serde_json::from_slice(&real).unwrap();
-        changed["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = "other command".into();
-        std::fs::write(&target.file, serde_json::to_vec(&changed).unwrap()).unwrap();
-        setup.service.set_demand(Some(2));
-        setup.service.check_versions();
-        wait_for(|| {
-            lock(&setup.service.shared.state)
-                .versions
-                .contains_key(&Provider::Codex)
-        });
-        assert_eq!(setup.dto(&id).hooks, HookState::Outdated);
-        assert_eq!(lock(&setup.trusted).len(), 1);
-
-        std::fs::write(&target.file, real).unwrap();
-        lock(&setup.refused).clear();
-        setup.service.set_demand(Some(3));
-        setup.service.check_versions();
-        wait_for(|| setup.trust_of(&id) == Some(HookTrust::Trusted));
-        assert_eq!(lock(&setup.trusted).len(), 2);
-        assert!(lock(&setup.trusted)
-            .last()
-            .unwrap()
-            .1
-            .iter()
-            .any(|(event, _)| *event == "PreToolUse"));
-        assert!(lock(&setup.service.shared.state)
-            .store
-            .hook_upgrade(&id)
-            .is_none());
+        let blocked = lock(&setup.trust_gate);
+        let start = setup.trust_started.load(Ordering::SeqCst);
+        let service = setup.service.clone();
+        let id = work.clone();
+        let retry = std::thread::spawn(move || service.retry_hook_trust(&id).unwrap());
+        wait_for(|| setup.trust_started.load(Ordering::SeqCst) > start);
+        assert!(setup.service.shared.hook_writes.try_lock().is_ok());
+        setup.service.remove_hooks(&work).unwrap();
+        let trusted_before = lock(&setup.trusted).len();
+        drop(blocked);
+        retry.join().unwrap();
+        assert_eq!(lock(&setup.trusted).len(), trusted_before);
+        assert_eq!(setup.trust_of(&work), None);
+        assert_eq!(
+            setup.service.retry_hook_trust(&work).unwrap_err(),
+            "alertsDisabled"
+        );
     }
 
     fn wait_for(condition: impl Fn() -> bool) {
@@ -2753,7 +2674,7 @@ mod tests {
         fn turn_on(&self, id: &str) -> Snapshot {
             let preview = self.service.preview_hooks(id).unwrap();
             self.service
-                .install_hooks(id, &preview.fingerprint)
+                .install_hooks(id, &preview.fingerprint, false)
                 .unwrap()
         }
 
@@ -3212,7 +3133,7 @@ mod tests {
         assert!(!preview.lines.contains("Interrupt"));
         setup
             .service
-            .install_hooks(&work, &preview.fingerprint)
+            .install_hooks(&work, &preview.fingerprint, false)
             .unwrap();
         until(HookState::Installed);
 
@@ -3222,7 +3143,7 @@ mod tests {
         assert!(preview.lines.contains("Interrupt"));
         setup
             .service
-            .install_hooks(&work, &preview.fingerprint)
+            .install_hooks(&work, &preview.fingerprint, false)
             .unwrap();
         until(HookState::Installed);
 
@@ -3232,7 +3153,7 @@ mod tests {
         let preview = setup.service.preview_hooks(&work).unwrap();
         setup
             .service
-            .install_hooks(&work, &preview.fingerprint)
+            .install_hooks(&work, &preview.fingerprint, false)
             .unwrap();
         until(HookState::Installed);
         let file = setup.root.path().join("work").join("settings.json");
@@ -4002,12 +3923,12 @@ mod tests {
         std::fs::write(a.join("settings.json"), "not json").unwrap();
         computer
             .service
-            .install_hooks(ids[0], &seen[0].fingerprint)
+            .install_hooks(ids[0], &seen[0].fingerprint, false)
             .unwrap();
         assert_eq!(
             computer
                 .service
-                .install_hooks(ids[1], &seen[1].fingerprint)
+                .install_hooks(ids[1], &seen[1].fingerprint, false)
                 .unwrap_err(),
             "settingsUnreadable"
         );

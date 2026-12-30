@@ -11,7 +11,6 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::model::{HookState, Provider};
@@ -62,7 +61,7 @@ pub struct Preview {
     pub fingerprint: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookError {
     SettingsChanged,
     SettingsUnreadable,
@@ -112,120 +111,6 @@ impl HookError {
             }
             other => other.code().to_string(),
         }
-    }
-}
-
-/// Kept in Kivori's account store before replacing an existing settings file.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UpgradeWrite {
-    file: PathBuf,
-    backup: PathBuf,
-    before: u64,
-    staged: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum UpgradeStatus {
-    Writing(UpgradeWrite),
-    Recovery {
-        error: HookError,
-        copy_stamp: Option<u64>,
-    },
-    Review(HookError),
-    Trust,
-}
-
-impl UpgradeStatus {
-    pub fn after_error(error: HookError) -> Self {
-        match &error {
-            HookError::NotRestored { backup, .. } | HookError::ReplacedNewer { backup, .. } => {
-                Self::Recovery {
-                    copy_stamp: read_bytes(backup).ok().map(|bytes| stamp(&bytes)),
-                    error,
-                }
-            }
-            _ => Self::Review(error),
-        }
-    }
-
-    pub fn problem(&self) -> Option<&HookError> {
-        match self {
-            Self::Recovery { error, copy_stamp } => {
-                let (HookError::NotRestored { file, .. } | HookError::ReplacedNewer { file, .. }) =
-                    error
-                else {
-                    return Some(error);
-                };
-                // A tool may create a valid default file when the user's settings disappear.
-                // Clear automatically only if the contents of the saved copy are back in place.
-                let restored = copy_stamp.is_some() && settings_stamp(file) == *copy_stamp;
-                (!restored).then_some(error)
-            }
-            Self::Review(error) => Some(error),
-            Self::Writing(_) | Self::Trust => None,
-        }
-    }
-
-    pub fn reported_problem(&self) -> Option<&HookError> {
-        match self {
-            Self::Recovery { error, .. } | Self::Review(error) => Some(error),
-            Self::Writing(_) | Self::Trust => None,
-        }
-    }
-
-    pub fn can_confirm_repair(&self) -> bool {
-        match self {
-            Self::Recovery {
-                error: HookError::NotRestored { file, .. } | HookError::ReplacedNewer { file, .. },
-                ..
-            } => settings_stamp(file).is_some(),
-            _ => false,
-        }
-    }
-}
-
-impl UpgradeWrite {
-    /// Work out what happened to a replacement interrupted by an app exit or a failed save.
-    pub fn inspect(&self, needs_trust: bool) -> Option<UpgradeStatus> {
-        let file = settings_stamp(&self.file);
-        let backup = read_bytes(&self.backup).ok().map(|bytes| stamp(&bytes));
-        if file == Some(self.staged) && backup == Some(self.before) {
-            return needs_trust.then_some(UpgradeStatus::Trust);
-        }
-        let error = match (file, backup) {
-            (None, Some(_)) => HookError::NotRestored {
-                file: self.file.clone(),
-                backup: self.backup.clone(),
-            },
-            (Some(current), _) if current == self.staged => HookError::ReplacedNewer {
-                file: self.file.clone(),
-                backup: self.backup.clone(),
-            },
-            _ => HookError::SettingsChanged,
-        };
-        Some(UpgradeStatus::after_error(error))
-    }
-}
-
-/// Stable FNV-1a fingerprint to recognise a file across app releases. The live replacement
-/// still compares the complete bytes, and trust independently checks the current hook groups.
-fn stamp(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
-fn settings_stamp(file: &Path) -> Option<u64> {
-    let loaded = load(file).ok()?;
-    loaded.bytes.as_deref().map(stamp)
-}
-
-pub fn recovery_for(error: &HookError, target: &Target) -> bool {
-    match error {
-        HookError::NotRestored { file, .. } | HookError::ReplacedNewer { file, .. } => {
-            *file == resolve(&target.file)
-        }
-        _ => false,
     }
 }
 
@@ -813,20 +698,19 @@ pub fn state(target: &Target) -> HookState {
     state_in(&loaded.document, target)
 }
 
-fn state_in(document: &Value, target: &Target) -> HookState {
-    state_with_specs(document, target, tool(target.provider).hooks().iter())
+pub fn supports_question_alerts(target: &Target) -> bool {
+    tool(target.provider)
+        .hooks()
+        .iter()
+        .any(|spec| spec.event == "PreToolUse" && target.knows(spec))
 }
 
-fn state_with_specs<'a>(
-    document: &Value,
-    target: &Target,
-    specs: impl Iterator<Item = &'a HookSpec>,
-) -> HookState {
+fn state_in(document: &Value, target: &Target) -> HookState {
     let mut found = installed(document, target.provider);
     if found.is_empty() {
         return HookState::NotInstalled;
     }
-    for spec in specs {
+    for spec in tool(target.provider).hooks() {
         let group = group(target, spec);
         // With the version unknown, lines are right with and without a newer event.
         let unsure = spec.since.is_some() && target.version.is_none();
@@ -848,49 +732,12 @@ fn state_with_specs<'a>(
     }
 }
 
-/// Adds question alerts for an account that already consented. Accept only the previous Kivori
-/// layout for this account, including when the desktop executable moved during the update.
-pub fn upgrade_question_hooks(
-    target: &Target,
-    remember: impl FnOnce(UpgradeWrite) -> Result<(), HookError>,
-) -> Result<bool, HookError> {
-    let mut specs = tool(target.provider).hooks().iter();
-    if !specs
-        .clone()
-        .any(|spec| spec.event == "PreToolUse" && target.knows(spec))
-    {
-        return Ok(false);
-    }
-    let loaded = load(&target.file)?;
-    let Some((old_program, account, endpoint)) = installed(&loaded.document, target.provider)
-        .iter()
-        .find(|(event, _)| event == "UserPromptSubmit")
-        .and_then(|(_, group)| own_handler(&group["hooks"][0], target.provider))
-    else {
-        return Ok(false);
-    };
-    if account != target.account_id || Path::new(&endpoint) != target.endpoint {
-        return Ok(false);
-    }
-    let previous = Target {
-        program: old_program.into(),
-        ..target.clone()
-    };
-    let legacy = specs.by_ref().filter(|spec| spec.event != "PreToolUse");
-    if state_with_specs(&loaded.document, &previous, legacy) != HookState::Installed {
-        return Ok(false);
-    }
-    let mut next = loaded.document.clone();
-    renew(&mut next, target, &loaded.path)?;
-    write_with(&target.file, &loaded, &next, remember)?;
-    Ok(true)
-}
-
-fn fingerprint(loaded: &Loaded, lines: &str) -> String {
+fn fingerprint(loaded: &Loaded, lines: &str, backup: Option<&Path>) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     loaded.path.hash(&mut hasher);
     loaded.bytes.hash(&mut hasher);
     lines.hash(&mut hasher);
+    backup.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }
 
@@ -903,15 +750,16 @@ fn lines(target: &Target) -> Result<String, HookError> {
 pub fn preview(target: &Target) -> Result<Preview, HookError> {
     let loaded = load(&target.file)?;
     let lines = lines(target)?;
-    let fingerprint = fingerprint(&loaded, &lines);
     let mut next = loaded.document.clone();
     if state_in(&loaded.document, target) != HookState::Installed {
         // Fail now, not after the person agreed, if the lines cannot be added.
         renew(&mut next, target, &loaded.path)?;
     }
     let writes = next != loaded.document;
+    let backup = (writes && loaded.bytes.is_some()).then(|| backup_path(&loaded.path));
+    let fingerprint = fingerprint(&loaded, &lines, backup.as_deref());
     Ok(Preview {
-        backup: (writes && loaded.bytes.is_some()).then(|| backup_path(&loaded.path)),
+        backup,
         fingerprint,
         file: loaded.path,
         lines: if writes { lines } else { String::new() },
@@ -925,7 +773,8 @@ pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookErro
     if installed && target.provider != Provider::Codex {
         return Ok(None);
     }
-    if fingerprint(&loaded, &lines(target)?) != seen {
+    let backup = (!installed && loaded.bytes.is_some()).then(|| backup_path(&loaded.path));
+    if fingerprint(&loaded, &lines(target)?, backup.as_deref()) != seen {
         return Err(HookError::SettingsChanged);
     }
     if installed {
@@ -934,7 +783,7 @@ pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookErro
     let mut next = loaded.document.clone();
     renew(&mut next, target, &loaded.path)?;
     if next != loaded.document {
-        write(&target.file, &loaded, &next)?;
+        write(&target.file, &loaded, &next, backup.as_deref())?;
     }
     Ok(approved(&next, loaded.path, target))
 }
@@ -950,7 +799,8 @@ pub fn remove(target: &Target) -> Result<(), HookError> {
     }
     let mut next = loaded.document.clone();
     strip(&mut next, target.provider);
-    write(&target.file, &loaded, &next)
+    let backup = backup_path(&loaded.path);
+    write(&target.file, &loaded, &next, Some(&backup))
 }
 
 /// Codex stores the person's trust and off switch at the handler's existing index.
@@ -978,15 +828,11 @@ fn removal_moves_handler(document: &Value) -> bool {
 
 /// Writes `document` in the place of the file that was read from `file`. Nothing is written when
 /// another program has changed that file since.
-fn write(file: &Path, loaded: &Loaded, document: &Value) -> Result<(), HookError> {
-    write_with(file, loaded, document, |_| Ok(()))
-}
-
-fn write_with(
+fn write(
     file: &Path,
     loaded: &Loaded,
     document: &Value,
-    remember: impl FnOnce(UpgradeWrite) -> Result<(), HookError>,
+    backup: Option<&Path>,
 ) -> Result<(), HookError> {
     let mut bytes = serde_json::to_vec_pretty(document).map_err(|_| HookError::Failed)?;
     let original = loaded.bytes.as_deref();
@@ -997,22 +843,15 @@ fn write_with(
         bytes.splice(0..0, BOM.iter().copied());
     }
     let tmp = stage(&loaded.path, &bytes).map_err(|_| HookError::Failed)?;
-    let result = (|| {
-        let backup = original.map(|_| backup_path(&loaded.path));
-        if let (Some(backup), Some(old)) = (&backup, original) {
-            remember(UpgradeWrite {
-                file: loaded.path.clone(),
-                backup: backup.clone(),
-                before: stamp(old),
-                staged: stamp(&bytes),
-            })?;
-        }
-        // Writing the new file took a while. Another program may have saved its own meanwhile.
-        if !unchanged(file, loaded) {
-            return Err(HookError::SettingsChanged);
-        }
-        put(loaded, &tmp, backup.as_deref())
-    })();
+    // Writing the new file took a while. Check the original file and the reviewed copy path.
+    let taken = backup.is_some_and(|path| {
+        !matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
+    });
+    let result = if taken || !unchanged(file, loaded) {
+        Err(HookError::SettingsChanged)
+    } else {
+        put(loaded, &tmp, backup)
+    };
     // Already gone after a success.
     let _ = fs::remove_file(&tmp);
     result
@@ -1260,7 +1099,11 @@ mod tests {
             legacy["hooks"]["PreToolUse"].as_array_mut().unwrap().pop();
             let old_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
             fs::write(&target.file, &old_bytes).unwrap();
-            assert!(upgrade_question_hooks(&target, |_| Ok(())).unwrap());
+            let shown = preview(&target).unwrap();
+            assert!(shown.lines.contains("PreToolUse"));
+            assert_eq!(fs::read(&target.file).unwrap(), old_bytes);
+            assert!(backups(folder.path()).is_empty());
+            install(&target, &shown.fingerprint).unwrap();
             let updated = read(&target.file);
             assert_eq!(
                 updated["hooks"]["PreToolUse"][0],
@@ -1268,7 +1111,7 @@ mod tests {
             );
             assert_eq!(state(&target), HookState::Installed);
             assert_eq!(fs::read(&backups(folder.path())[0]).unwrap(), old_bytes);
-            assert!(!upgrade_question_hooks(&target, |_| Ok(())).unwrap());
+            assert!(preview(&target).unwrap().lines.is_empty());
             if provider == Provider::Codex {
                 let approval = approval(&target).unwrap();
                 let question = approval
@@ -1898,6 +1741,40 @@ mod tests {
     }
 
     #[test]
+    fn review_is_required_again_if_the_proposed_copy_path_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        fs::write(&target.file, "{}\n").unwrap();
+        let shown = preview(&target).unwrap();
+        let first = shown.backup.unwrap();
+        fs::write(&first, "keep me").unwrap();
+        assert_eq!(
+            install(&target, &shown.fingerprint),
+            Err(HookError::SettingsChanged)
+        );
+        assert_eq!(fs::read_to_string(&target.file).unwrap(), "{}\n");
+        assert_eq!(fs::read_to_string(&first).unwrap(), "keep me");
+        let shown = preview(&target).unwrap();
+        install(&target, &shown.fingerprint).unwrap();
+        assert_eq!(fs::read_to_string(shown.backup.unwrap()).unwrap(), "{}\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_displaced_unix_file_itself_becomes_the_copy() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = target(dir.path(), Provider::Claude);
+        fs::write(&target.file, "{}\n").unwrap();
+        let before = fs::metadata(&target.file).unwrap().ino();
+        let shown = preview(&target).unwrap();
+        install(&target, &shown.fingerprint).unwrap();
+        assert_eq!(fs::metadata(shown.backup.unwrap()).unwrap().ino(), before);
+        assert_ne!(fs::metadata(&target.file).unwrap().ino(), before);
+    }
+
+    #[test]
     fn a_file_changed_while_the_new_one_was_written_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
         let target = target(dir.path(), Provider::Claude);
@@ -1910,7 +1787,7 @@ mod tests {
             let loaded = load(&target.file).unwrap();
             fs::write(&target.file, r#"{"theirs":true}"#).unwrap();
             assert_eq!(
-                write(&target.file, &loaded, &ours),
+                write(&target.file, &loaded, &ours, None),
                 Err(HookError::SettingsChanged)
             );
             assert_eq!(read(&target.file), json!({"theirs": true}));
@@ -1948,7 +1825,7 @@ mod tests {
             .unwrap();
         point(&second);
         assert_eq!(
-            write(&file, &loaded, &json!({"ours": true})),
+            write(&file, &loaded, &json!({"ours": true}), None),
             Err(HookError::SettingsChanged)
         );
         for folder in [first, second] {
@@ -1998,7 +1875,7 @@ mod tests {
                 "{before:?}"
             );
             assert_eq!(
-                write(&target.file, &loaded, &json!({"ours": true})),
+                write(&target.file, &loaded, &json!({"ours": true}), None),
                 Err(HookError::SettingsChanged),
                 "{before:?}"
             );

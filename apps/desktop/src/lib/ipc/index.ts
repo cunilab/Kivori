@@ -967,9 +967,13 @@ export function refreshAiUsage(id: string): Promise<AiSnapshotDto> {
   return aiSnapshot('refresh_ai_usage', { id }, (mock) => mock.mockRefreshAiUsage(id));
 }
 
-export function installAiHooks(id: string, fingerprint: string): Promise<AiSnapshotDto> {
-  return aiSnapshot('install_ai_hooks', { id, fingerprint }, (mock) =>
-    mock.mockInstallAiHooks(id, fingerprint),
+export function installAiHooks(
+  id: string,
+  fingerprint: string,
+  updating = false,
+): Promise<AiSnapshotDto> {
+  return aiSnapshot('install_ai_hooks', { id, fingerprint, updating }, (mock) =>
+    mock.mockInstallAiHooks(id, fingerprint, updating),
   );
 }
 
@@ -977,10 +981,8 @@ export function removeAiHooks(id: string): Promise<AiSnapshotDto> {
   return aiSnapshot('remove_ai_hooks', { id }, (mock) => mock.mockRemoveAiHooks(id));
 }
 
-export function confirmAiHookRecovery(id: string): Promise<AiSnapshotDto> {
-  return aiSnapshot('confirm_ai_hook_recovery', { id }, (mock) =>
-    mock.mockConfirmAiHookRecovery(id),
-  );
+export function retryAiHookTrust(id: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('retry_ai_hook_trust', { id }, (mock) => mock.mockRetryAiHookTrust(id));
 }
 
 /** The exact lines installing would add. Changes nothing. */

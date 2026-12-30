@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  confirmAiHookRecovery,
+  retryAiHookTrust,
   getAiSnapshot,
   installAiHooks,
   previewAiHooks,
@@ -29,7 +29,7 @@ vi.mock('../../../lib/ipc', async (original) => {
   const actual = await original<typeof import('../../../lib/ipc')>();
   return {
     ...actual,
-    confirmAiHookRecovery: vi.fn(actual.confirmAiHookRecovery),
+    retryAiHookTrust: vi.fn(actual.retryAiHookTrust),
     getAiSnapshot: vi.fn(actual.getAiSnapshot),
     installAiHooks: vi.fn(actual.installAiHooks),
     previewAiHooks: vi.fn(actual.previewAiHooks),
@@ -150,7 +150,7 @@ describe('AI accounts', () => {
     const codex = await card('Codex · Codex');
     await waitFor(() => expect(codex).toHaveTextContent('Codex has not trusted'));
     expect(codex).toHaveTextContent('Open Codex, type /hooks and trust the Kivori entries.');
-    expect(codex).toHaveTextContent('checks again with the next usage reading');
+    expect(within(codex).getByRole('button', { name: 'Check trust again' })).toBeVisible();
     expect(codex).not.toHaveTextContent('Alerts are on');
     expect(await card('Claude Code · Claude')).toHaveTextContent('Alerts are on.');
     expect(await card('Claude Code · Claude')).not.toHaveTextContent('/hooks');
@@ -762,54 +762,114 @@ describe('AI accounts', () => {
     );
   });
 
-  it('keeps the path of the copy on screen when the settings file could not be put back', async () => {
+  it('keeps both paths on the page until the person closes a replacement warning', async () => {
     vi.mocked(removeAiHooks).mockRejectedValueOnce(
       'settingsNotRestored:C:\\ai\\work\\settings.json.kivori-backup\nD:\\dotfiles\\settings.json',
     );
     const user = open('?ai=sample');
-    render(<AiPage />);
+    const page = render(<AiPage />);
     const work = await card('Claude Code · Work');
     await user.click(within(work).getByRole('switch', { name: 'Alerts: Claude Code · Work' }));
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Turn off' }),
     );
-    const dialog = await screen.findByRole('alertdialog', { name: 'Check your settings file' });
-    expect(dialog).toHaveTextContent(
-      'from before are in C:\\ai\\work\\settings.json.kivori-backup. The settings file is D:\\dotfiles\\settings.json. ',
-    );
-    expect(dialog).toHaveTextContent('If it is missing, put the copy there');
-    expect(dialog).toHaveTextContent('do not copy over it: keep both files and combine them');
-    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent('C:\\ai\\work\\settings.json.kivori-backup');
+    expect(warning).toHaveTextContent('D:\\dotfiles\\settings.json');
+    expect(warning).toHaveTextContent('If the settings file is missing, put the copy there.');
+    page.rerender(<AiPage connected={false} />);
+    expect(warning).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close: Check your settings file' }));
+    expect(warning).not.toBeInTheDocument();
   });
 
-  it('shows both paths from an automatic recovery even when the page is opened again', async () => {
-    const problem =
-      'settingsNotRestored:C:\\ai\\work\\settings.json.kivori-backup\nD:\\dotfiles\\settings.json';
-    const snapshot = {
-      accounts: [account('Work', [], { alertsEnabled: true, hookProblem: problem })],
-      sessions: [],
-      search: DONE,
+  it('checks Codex trust again when usage is off', async () => {
+    const user = open('?ai=sample');
+    const codex = mockAiSnapshot().accounts[2];
+    codex.usageEnabled = false;
+    codex.hookTrust = 'needed';
+    render(<AiPage />);
+    const personal = await card('Codex · Personal');
+    expect(personal).toHaveTextContent('Open Codex, type /hooks and trust the Kivori entries.');
+    await user.click(within(personal).getByRole('button', { name: 'Check trust again' }));
+    expect(retryAiHookTrust).toHaveBeenCalledWith('a3');
+    await waitFor(() => expect(personal).toHaveTextContent('Alerts are on.'));
+    expect(personal).not.toHaveTextContent('/hooks');
+  });
+
+  it('reviews the question update once for eligible accounts and keeps offering failed files', async () => {
+    const user = open('?ai=alert-update');
+    const accounts = mockAiSnapshot().accounts;
+    // An enabled Codex installation whose current version has no question hook.
+    accounts[3].alertsEnabled = true;
+    accounts[3].hooks = 'installed';
+    accounts[3].hookTrust = 'trusted';
+    vi.mocked(previewAiHooks).mockClear();
+    render(<AiPage />);
+    const update = await screen.findByTestId('ai-alerts-update');
+    expect(update).toHaveTextContent('asks a question or waits for plan approval');
+    expect(screen.queryByRole('button', { name: 'Update lines' })).not.toBeInTheDocument();
+    expect(installAiHooks).not.toHaveBeenCalled();
+
+    await user.click(within(update).getByRole('button', { name: 'Show details' }));
+    const details = await screen.findByRole('alertdialog');
+    expect(details.querySelector('details')).toHaveAttribute('open');
+    expect(details).toHaveTextContent('AskUserQuestion|ExitPlanMode');
+    expect(details).toHaveTextContent('request_user_input');
+    expect(details).toHaveTextContent(accounts[0].hookFile + '.kivori-backup');
+    expect(details).toHaveTextContent(accounts[2].hookFile + '.kivori-backup');
+    expect(details).not.toHaveTextContent(accounts[3].hookFile);
+    expect(previewAiHooks).toHaveBeenCalledTimes(2);
+    expect(installAiHooks).not.toHaveBeenCalled();
+    await user.click(within(details).getByRole('button', { name: 'Cancel' }));
+
+    const apply = async (): Promise<void> => {
+      await user.click(within(update).getByRole('button', { name: 'Update alerts' }));
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Update alerts' }));
     };
-    for (const connected of [true, false]) {
-      vi.mocked(getAiSnapshot).mockResolvedValueOnce(snapshot);
-      const user = open();
-      const page = render(<AiPage connected={connected} />);
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'from before are in C:\\ai\\work\\settings.json.kivori-backup. The settings file is D:\\dotfiles\\settings.json.',
+    vi.mocked(installAiHooks).mockRejectedValueOnce('settingsChanged');
+    await apply();
+    expect(await within(update).findByRole('alert')).toHaveTextContent(accounts[0].hookFile);
+    await waitFor(() => expect(mockAiSnapshot().accounts[2].hookTrust).toBe('trusted'));
+    expect(installAiHooks).toHaveBeenNthCalledWith(1, 'a1', 'mock', true);
+    expect(installAiHooks).toHaveBeenNthCalledWith(2, 'a3', 'mock', true);
+    expect(update).toBeVisible();
+
+    await apply();
+    await waitFor(() => expect(update).not.toBeInTheDocument());
+    expect(installAiHooks).toHaveBeenCalledTimes(3);
+    expect(installAiHooks).toHaveBeenLastCalledWith('a1', 'mock', true);
+  });
+
+  it('keeps the displaced newer copy visible after other files update and after a retry', async () => {
+    const user = open('?ai=alert-update');
+    const work = mockAiSnapshot().accounts[0];
+    const copy = work.hookFile + '.kivori-backup';
+    vi.mocked(installAiHooks).mockRejectedValueOnce(
+      `settingsReplacedNewer:${copy}\n${work.hookFile}`,
+    );
+    render(<AiPage />);
+    const update = await screen.findByTestId('ai-alerts-update');
+    const apply = async (): Promise<void> => {
+      await user.click(within(update).getByRole('button', { name: 'Update alerts' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Update alerts',
+        }),
       );
-      if (connected) {
-        expect(screen.getByRole('switch', { name: 'Alerts: Claude Code · Work' })).toHaveAttribute(
-          'aria-disabled',
-          'true',
-        );
-        vi.mocked(confirmAiHookRecovery).mockResolvedValueOnce(snapshot);
-        await user.click(screen.getByRole('button', { name: 'Use repaired settings' }));
-        expect(confirmAiHookRecovery).toHaveBeenCalledWith(snapshot.accounts[0].id);
-      }
-      expect(screen.queryByRole('button', { name: 'Add lines' })).not.toBeInTheDocument();
-      page.unmount();
-    }
+    };
+    await apply();
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent(`saved changes to ${work.hookFile}`);
+    expect(warning).toHaveTextContent(copy);
+    await waitFor(() => expect(mockAiSnapshot().accounts[2].questionUpdate).toBe(false));
+
+    await apply();
+    await waitFor(() => expect(update).not.toBeInTheDocument());
+    expect(warning).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close: Check your settings file' }));
+    expect(warning).not.toBeInTheDocument();
   });
 
   it('says when the installed tool is too old for alerts, whether they are on or not', async () => {

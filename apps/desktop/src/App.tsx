@@ -31,7 +31,7 @@ import {
 } from '@kivori/ui/components/sidebar';
 import { Toaster } from '@kivori/ui/components/sonner';
 import { TooltipProvider } from '@kivori/ui/components/tooltip';
-import { AiPage } from './features/ai/AiPage';
+import { AiPage, useHookWarnings } from './features/ai/AiPage';
 import { ControlsPage } from './features/controls/ControlsPage';
 import { DevicePage } from './features/device/DevicePage';
 import { DisplayPage } from './features/display/DisplayPage';
@@ -203,6 +203,7 @@ function useConnectionToasts(ui: UiConnection): void {
 }
 
 export function App(): ReactElement {
+  const hookWarnings = useHookWarnings();
   const { resolved: resolvedTheme } = useTheme();
   const [requestedPage, setPage] = useState<PageId>('home');
   const connection = useConnectionStatus();
@@ -428,6 +429,7 @@ export function App(): ReactElement {
               <AiPage
                 connected={canReadAiAccounts(connection)}
                 generation={connection?.connectionGeneration}
+                warnings={hookWarnings}
               />
             ) : page === 'displays' ? (
               <DisplaysPage

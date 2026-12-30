@@ -24,19 +24,19 @@ import { Label } from '@kivori/ui/components/label';
 import { Switch } from '@kivori/ui/components/switch';
 import { format, strings } from '@/lib/i18n/strings';
 import {
-  confirmAiHookRecovery,
   installAiHooks,
   previewAiHooks,
   refreshAiUsage,
   removeAiAccount,
   removeAiHooks,
+  retryAiHookTrust,
   updateAiAccount,
 } from '@/lib/ipc';
 import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
-import { AlertDetails, AlertLines, AlertRefusal, HookRecovery } from './AlertDetails';
+import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
 import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
-import { errorText, lostFile, movesAnotherHook, needsRecovery } from './errors';
+import { errorText, movesAnotherHook } from './errors';
 
 const t = strings.ai;
 
@@ -103,26 +103,18 @@ function Alerts({
   busy,
   now,
   onAdd,
-  onRepaired,
+  onCheckTrust,
+  checkingTrust,
 }: {
   account: AiAccountDto;
   busy: boolean;
   now: number;
   onAdd: () => void;
-  onRepaired: () => void;
+  onCheckTrust: () => void;
+  checkingTrust: boolean;
 }): ReactElement | null {
-  const { hooks, hookTrust, alertsEnabled, usageEnabled, lastEventAt, provider } = account;
+  const { hooks, hookTrust, alertsEnabled, lastEventAt, provider, questionUpdate } = account;
   const { alertsNeedVersion } = account;
-  if (needsRecovery(account.hookProblem)) {
-    return (
-      <div className="space-y-2">
-        <HookRecovery problem={account.hookProblem} />
-        <Button size="sm" variant="outline" disabled={busy} onClick={onRepaired}>
-          {t.recovery.confirmRepair}
-        </Button>
-      </div>
-    );
-  }
   // Said before alerts are turned on too.
   const oldTool =
     alertsNeedVersion === null ? null : (
@@ -145,11 +137,17 @@ function Alerts({
     hooks === 'installed'
       ? working()
       : hooks === 'outdated'
-        ? format(t.hooks.outdated, { tool: t.tool[provider] })
+        ? questionUpdate
+          ? t.hooks.older
+          : format(t.hooks.outdated, { tool: t.tool[provider] })
         : hooks === 'unreadable'
           ? t.hooks.unreadable
           : t.hooks.missing;
   const untrusted = alertsEnabled && provider === 'codex' && hookTrust === 'needed';
+  const canCheck =
+    alertsEnabled &&
+    provider === 'codex' &&
+    (untrusted || (hooks === 'installed' && hookTrust === null));
   const heard =
     lastEventAt === null
       ? t.hooks.noEvent
@@ -159,20 +157,16 @@ function Alerts({
   return (
     <div className="space-y-1 text-sm text-muted-foreground">
       {oldTool}
-      {account.hookProblem ? (
-        <p role="alert" className="wrap-anywhere text-destructive">
-          {t.errors.hookUpdateFailed} {errorText(account.hookProblem, alertsEnabled)}
-        </p>
-      ) : null}
       <p>
         {message} {hooks === 'installed' && !untrusted ? heard : null}
       </p>
-      {untrusted ? (
-        <p>
-          {t.hooks.codexTrust} {usageEnabled ? t.hooks.recheck : null}
-        </p>
+      {untrusted ? <p>{t.hooks.codexTrust}</p> : null}
+      {canCheck ? (
+        <Button size="sm" variant="outline" disabled={busy || checkingTrust} onClick={onCheckTrust}>
+          {checkingTrust ? t.hooks.rechecking : t.hooks.recheck}
+        </Button>
       ) : null}
-      {hooks === 'outdated' || hooks === 'notInstalled' ? (
+      {(hooks === 'outdated' && !questionUpdate) || hooks === 'notInstalled' ? (
         <Button size="sm" variant="outline" disabled={busy} onClick={onAdd}>
           {hooks === 'outdated' ? t.actions.updateLines : t.actions.addLines}
         </Button>
@@ -217,12 +211,14 @@ export function AccountCard({
   refusal,
   onTryAlerts,
   onCloseRefusal,
+  onWarning,
 }: {
   account: AiAccountDto;
   now: number;
   refusal: string | null;
   onTryAlerts: () => (message: string) => void;
   onCloseRefusal: () => void;
+  onWarning: (error: unknown) => boolean;
 }): ReactElement {
   const { id, name, provider, folder, usageEnabled, alertsEnabled, hooks, usage } = account;
   const tool = t.tool[provider];
@@ -232,7 +228,7 @@ export function AccountCard({
   const [turningOff, setTurningOff] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removalProblem, setRemovalProblem] = useState<string | null>(null);
-  const [recovery, setRecovery] = useState<{ message: string; file: string } | null>(null);
+  const [checkingTrust, setCheckingTrust] = useState(false);
   const [tested, setTested] = useState(false);
   const [busy, setBusy] = useState(false);
   // Lock before React has rendered the disabled controls.
@@ -244,9 +240,7 @@ export function AccountCard({
     setBusy(true);
     action()
       .catch((error: unknown) => {
-        // Stays until it is read: a passing message would take the copy's path with it.
-        if (needsRecovery(error)) setRecovery({ message: errorText(error), file: lostFile(error) });
-        else say(errorText(error, alertsEnabled));
+        if (!onWarning(error)) say(errorText(error, alertsEnabled));
       })
       .finally(() => {
         running.current = false;
@@ -317,7 +311,7 @@ export function AccountCard({
               id={`${id}-alerts`}
               aria-label={`${t.switches.alerts}: ${title}`}
               checked={alertsEnabled}
-              disabled={busy || needsRecovery(account.hookProblem)}
+              disabled={busy}
               onCheckedChange={(checked) => {
                 if (running.current) return;
                 if (checked) {
@@ -341,7 +335,13 @@ export function AccountCard({
           busy={busy}
           now={now}
           onAdd={showLines}
-          onRepaired={() => run(() => confirmAiHookRecovery(id))}
+          checkingTrust={checkingTrust}
+          onCheckTrust={() => {
+            setCheckingTrust(true);
+            retryAiHookTrust(id)
+              .catch((error: unknown) => toast.error(errorText(error)))
+              .finally(() => setCheckingTrust(false));
+          }}
         />
         {refusal ? <AlertRefusal title={title} message={refusal} onClose={onCloseRefusal} /> : null}
 
@@ -372,7 +372,7 @@ export function AccountCard({
               size="sm"
               variant="ghost"
               aria-label={`${t.actions.remove}: ${title}`}
-              disabled={busy || needsRecovery(account.hookProblem)}
+              disabled={busy}
               onClick={() => setRemoving(true)}
             >
               {t.actions.remove}
@@ -466,20 +466,6 @@ export function AccountCard({
             >
               {t.actions.turnOff}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={recovery !== null} onOpenChange={(open) => !open && setRecovery(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t.recovery.title}</AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere">
-              {recovery?.message}. {format(t.recovery.what, { file: recovery?.file ?? '' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t.recovery.close}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -7,6 +7,7 @@ pub mod codex;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -85,6 +86,18 @@ pub struct Alerts {
     pub approved: super::hooks::Approval,
     /// What a usage read saw. Stays empty if the server did not answer in a known format.
     pub seen: Cell<Option<TrustRead>>,
+    pub guard: Option<TrustGuard>,
+}
+
+pub struct TrustGuard {
+    pub current: Box<dyn Fn() -> bool + Send + Sync>,
+    pub writer: Arc<Mutex<()>>,
+}
+
+impl Alerts {
+    pub fn active(&self) -> bool {
+        self.guard.as_ref().is_none_or(|guard| (guard.current)())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,6 +333,7 @@ mod tests {
             target,
             approved,
             seen: Cell::default(),
+            guard: None,
         }
     }
 
@@ -592,6 +606,31 @@ mod tests {
             );
             assert_eq!(written(root), None, "{field}");
         }
+    }
+
+    #[test]
+    fn codex_skips_the_write_if_the_account_is_disabled_during_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut alerts = alerts(root);
+        let messages = root.to_path_buf();
+        alerts.guard = Some(TrustGuard {
+            current: Box::new(move || {
+                !sent(&messages)
+                    .iter()
+                    .any(|message| message["method"] == "hooks/list")
+            }),
+            writer: Arc::default(),
+        });
+        let list_untrusted = list(10, &listed_lines(&alerts, "untrusted"));
+        assert_eq!(
+            trust(root, &alerts, &[list_untrusted, WRITTEN.into()]),
+            HookTrust::Needed
+        );
+        assert!(sent(root)
+            .iter()
+            .any(|message| message["method"] == "hooks/list"));
+        assert_eq!(written(root), None);
     }
 
     #[test]

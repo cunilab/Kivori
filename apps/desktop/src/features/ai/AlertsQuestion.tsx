@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import {
   AlertDialog,
@@ -16,7 +16,7 @@ import { format, strings } from '@/lib/i18n/strings';
 import { installAiHooks, previewAiHooks } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
 import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
-import { errorText, lostFile, namesSettingsFile, needsRecovery } from './errors';
+import { errorText, namesSettingsFile, needsRecovery } from './errors';
 
 const t = strings.ai;
 
@@ -24,12 +24,11 @@ type Step = { account: AiAccountDto; refuse: (problem: string) => void } & (
   { preview: AiHookPreviewDto } | { problem: string }
 );
 
-const problemOf = (account: AiAccountDto, error: unknown): string => {
-  if (namesSettingsFile(error)) return errorText(error, account.alertsEnabled);
-  const said = format(t.ask.failed, { file: account.hookFile, error: errorText(error) });
-  return needsRecovery(error)
-    ? `${said}. ${format(t.recovery.what, { file: lostFile(error) })}`
-    : said;
+const problemOf = (account: AiAccountDto, error: unknown, file = account.hookFile): string => {
+  const message = errorText(error, account.alertsEnabled);
+  return namesSettingsFile(error) || needsRecovery(error)
+    ? message
+    : format(t.ask.failed, { file, error: message });
 };
 
 async function look(account: AiAccountDto, refuse: Step['refuse']): Promise<Step> {
@@ -40,43 +39,61 @@ async function look(account: AiAccountDto, refuse: Step['refuse']): Promise<Step
   }
 }
 
-/** The one question about alerts for the accounts Kivori found. Nothing changes without the yes. */
+/** One review and confirmation for adding or updating alerts across multiple accounts. */
 export function AlertsQuestion({
   accounts,
   problems,
   onTryAlerts,
   onCloseRefusal,
+  onWarning,
+  updating = false,
 }: {
   accounts: AiAccountDto[];
   problems: { account: AiAccountDto; problem: string }[];
   onTryAlerts: (account: AiAccountDto) => Step['refuse'];
   onCloseRefusal: (id: string) => void;
+  onWarning?: ((error: unknown) => boolean) | undefined;
+  updating?: boolean;
 }): ReactElement | null {
-  const [steps, setSteps] = useState<Step[] | null>(null);
+  const [review, setReview] = useState<{ steps: Step[]; detailsOpen: boolean } | null>(null);
+  const steps = review?.steps;
   const [busy, setBusy] = useState(false);
-  if (!accounts.length && !problems.length) return null;
+  const running = useRef(false);
+  if (!accounts.length && !problems.length && !review) return null;
+  const button = updating ? t.updateAlerts.button : t.turnOn.button;
 
-  const see = (): void => {
+  const see = (detailsOpen: boolean): void => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     void Promise.all(accounts.map((account) => look(account, onTryAlerts(account))))
-      .then(setSteps)
-      .finally(() => setBusy(false));
+      .then((steps) => {
+        for (const step of steps) {
+          if ('problem' in step) step.refuse(step.problem);
+        }
+        setReview({ steps, detailsOpen });
+      })
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
   };
 
   // One file at a time, and a failed one does not stop the others.
   const yes = async (shown: Step[]): Promise<void> => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     for (const step of shown) {
-      if ('problem' in step) {
-        step.refuse(step.problem);
-        continue;
-      }
+      if ('problem' in step) continue;
       try {
-        await installAiHooks(step.account.id, step.preview.fingerprint);
+        if (updating) await installAiHooks(step.account.id, step.preview.fingerprint, true);
+        else await installAiHooks(step.account.id, step.preview.fingerprint);
       } catch (error) {
-        step.refuse(problemOf(step.account, error));
+        if (!onWarning?.(error)) step.refuse(problemOf(step.account, error, step.preview.file));
       }
     }
+    running.current = false;
     setBusy(false);
   };
 
@@ -87,15 +104,24 @@ export function AlertsQuestion({
     format(t.accountTitle, { tool: t.tool[provider], name });
 
   return (
-    <Card size="sm" data-testid="ai-alerts-question">
+    <Card size="sm" data-testid={updating ? 'ai-alerts-update' : 'ai-alerts-question'}>
       <CardContent className="flex flex-col gap-2">
         {accounts.length ? (
           <>
-            <p className="font-medium">{t.ask.question}</p>
-            <p className="text-sm text-muted-foreground">{format(t.ask.accounts, { names })}</p>
-            <Button size="sm" className="self-start" disabled={busy} onClick={see}>
-              {t.turnOn.button}
-            </Button>
+            <p className="font-medium">{updating ? t.updateAlerts.title : t.ask.question}</p>
+            <p className="text-sm text-muted-foreground">
+              {updating ? t.updateAlerts.body : format(t.ask.accounts, { names })}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy} onClick={() => see(false)}>
+                {button}
+              </Button>
+              {updating ? (
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => see(true)}>
+                  {t.turnOn.details}
+                </Button>
+              ) : null}
+            </div>
           </>
         ) : null}
         {problems.map(({ account, problem }) => (
@@ -108,12 +134,13 @@ export function AlertsQuestion({
         ))}
       </CardContent>
 
-      <AlertDialog open={steps !== null} onOpenChange={(open) => !open && setSteps(null)}>
-        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
+      <AlertDialog open={review !== null} onOpenChange={(open) => !open && setReview(null)}>
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <AlertDialogHeader>
-            <AlertDialogTitle>{t.turnOn.title}</AlertDialogTitle>
+            <AlertDialogTitle>{updating ? t.updateAlerts.review : t.turnOn.title}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t.turnOn.what} {codex ? t.turnOn.codex : t.turnOn.safe}
+              {updating ? t.updateAlerts.what : t.turnOn.what}{' '}
+              {codex ? t.turnOn.codex : updating ? null : t.turnOn.safe}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {/* What the person must know before the yes stays in sight. */}
@@ -131,7 +158,7 @@ export function AlertsQuestion({
               </p>
             ),
           )}
-          <AlertDetails>
+          <AlertDetails open={review?.detailsOpen}>
             {steps?.map((step) =>
               'problem' in step ? null : (
                 <section
@@ -163,11 +190,11 @@ export function AlertsQuestion({
               disabled={!ready}
               onClick={() => {
                 const shown = steps;
-                setSteps(null);
+                setReview(null);
                 if (shown) void yes(shown);
               }}
             >
-              {t.turnOn.button}
+              {button}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

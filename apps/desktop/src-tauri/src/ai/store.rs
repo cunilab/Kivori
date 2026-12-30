@@ -1,13 +1,11 @@
 //! The account list, `ai-accounts.json`. It holds names and folder paths, never a secret.
 
-use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::hooks::{HookError, UpgradeStatus, UpgradeWrite};
 use super::model::{Account, Provider, NAME_MAX};
 use super::now_ms;
 
@@ -50,8 +48,6 @@ impl AccountError {
 struct File {
     version: u32,
     accounts: Vec<Account>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    hook_upgrades: HashMap<String, UpgradeStatus>,
     /// The first search for sign-ins has run.
     #[serde(default)]
     searched: bool,
@@ -83,7 +79,7 @@ pub struct AccountStore {
     home: PathBuf,
     /// What is saved.
     file: File,
-    /// A change that is kept here but could not be saved yet.
+    /// A pause or a possible charge that is kept here but could not be saved yet.
     unsaved: bool,
 }
 
@@ -163,15 +159,11 @@ impl AccountStore {
                 store.file.removed = file.removed;
                 store.file.costly = file.costly;
                 store.file.unchecked = file.unchecked;
-                let mut upgrades = file.hook_upgrades;
                 for account in file.accounts.into_iter().take(MAX_ACCOUNTS) {
                     let sound = valid_id(&account.id)
                         && clean_name(&account.name).is_ok()
                         && store.get(&account.id).is_none();
                     if sound {
-                        if let Some(status) = upgrades.remove(&account.id) {
-                            store.file.hook_upgrades.insert(account.id.clone(), status);
-                        }
                         store.file.accounts.push(account);
                     }
                 }
@@ -195,76 +187,6 @@ impl AccountStore {
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Account> {
         self.file.accounts.iter().find(|account| account.id == id)
-    }
-
-    pub fn hook_upgrade(&self, id: &str) -> Option<&UpgradeStatus> {
-        self.file.hook_upgrades.get(id)
-    }
-
-    pub fn hook_problems(&self) -> impl Iterator<Item = &HookError> {
-        self.file
-            .hook_upgrades
-            .values()
-            .filter_map(UpgradeStatus::problem)
-    }
-
-    /// If this cannot be saved, the automatic write must stop before replacing the settings.
-    pub fn begin_hook_upgrade(&mut self, id: &str, write: UpgradeWrite) -> Result<(), HookError> {
-        let mut next = self.file.clone();
-        next.hook_upgrades
-            .insert(id.to_string(), UpgradeStatus::Writing(write));
-        self.save(next).map_err(|_| HookError::Failed)
-    }
-
-    pub fn finish_hook_upgrade(&mut self, id: &str, status: Option<UpgradeStatus>) {
-        if let Some(status) = status {
-            self.file.hook_upgrades.insert(id.to_string(), status);
-        } else if self.file.hook_upgrades.remove(id).is_none() {
-            return;
-        }
-        // The original record is sufficient to recover after a restart if this update fails.
-        self.unsaved = true;
-        self.retry_save();
-    }
-
-    pub fn clear_resolved_hook_recoveries(&mut self) -> bool {
-        let before = self.file.hook_upgrades.len();
-        self.file.hook_upgrades.retain(|_, status| {
-            !matches!(status, UpgradeStatus::Recovery { .. }) || status.problem().is_some()
-        });
-        let changed = before != self.file.hook_upgrades.len();
-        self.unsaved |= changed;
-        changed
-    }
-
-    pub fn confirm_hook_recovery(&mut self, id: &str) -> Result<(), String> {
-        let Some(status @ UpgradeStatus::Recovery { .. }) = self.hook_upgrade(id) else {
-            return Ok(());
-        };
-        if !status.can_confirm_repair() {
-            return Err("settingsRecoveryPending".into());
-        }
-        let mut next = self.file.clone();
-        next.hook_upgrades.remove(id);
-        self.save(next).map_err(|error| error.code().to_string())
-    }
-
-    /// Only used while AI services are active. Opening the account store does not read tool files.
-    pub fn resume_hook_upgrades(&mut self) -> bool {
-        let mut changed = false;
-        for account in &self.file.accounts {
-            if let Some(UpgradeStatus::Writing(write)) = self.file.hook_upgrades.get(&account.id) {
-                let status = write.inspect(account.provider == Provider::Codex);
-                if let Some(status) = status {
-                    self.file.hook_upgrades.insert(account.id.clone(), status);
-                } else {
-                    self.file.hook_upgrades.remove(&account.id);
-                }
-                changed = true;
-            }
-        }
-        self.unsaved |= changed;
-        changed
     }
 
     /// The folder this account's tool actually uses.
@@ -550,7 +472,6 @@ impl AccountStore {
         };
         let mut next = self.file.clone();
         next.accounts.retain(|account| account.id != id);
-        next.hook_upgrades.remove(id);
         next.removed.push(gone);
         self.save(next)
     }
@@ -613,6 +534,25 @@ mod tests {
 
         let again = AccountStore::open(Some(&data), &home);
         assert_eq!(again.accounts(), [work, play]);
+    }
+
+    #[test]
+    fn a_store_from_the_automatic_upgrade_build_loads_and_saves_without_a_journal() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let account = store.add(Provider::Codex, "Work", None).unwrap();
+        let path = data.join(FILE);
+        let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        old["hook_upgrades"][&account.id] = serde_json::json!({
+            "Writing": { "file": "hooks.json", "backup": "hooks.json.kivori-backup", "before": 42, "staged": 43 }
+        });
+        fs::write(&path, old.to_string()).unwrap();
+        let mut reopened = AccountStore::open(Some(&data), &home);
+        assert_eq!(reopened.accounts(), std::slice::from_ref(&account));
+        reopened.set_alerts(&account.id, true).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(written.get("hook_upgrades").is_none());
+        assert_eq!(written["accounts"][0]["alertsEnabled"], true);
     }
 
     #[test]

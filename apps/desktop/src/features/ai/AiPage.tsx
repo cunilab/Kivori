@@ -19,10 +19,10 @@ import { searchAiAccounts } from '@/lib/ipc';
 import { AI_ACCOUNTS_MAX, type AiAccountDto, type AiSnapshotDto } from '@/lib/ipc/types';
 import { AccountCard } from './AccountCard';
 import { AddAccount } from './AddAccount';
-import { HookRecovery } from './AlertDetails';
+import { AlertRefusal } from './AlertDetails';
 import { AlertsQuestion } from './AlertsQuestion';
 import { BuoyPreview } from './BuoyPreview';
-import { errorText } from './errors';
+import { errorText, needsRecovery } from './errors';
 
 const t = strings.ai;
 
@@ -80,11 +80,19 @@ function Search({ snapshot }: { snapshot: AiSnapshotDto }): ReactElement {
 }
 
 type AlertAttempt = Pick<AiAccountDto, 'id' | 'alertsEnabled'> & {
-  source: 'card' | 'question';
+  source: 'card' | 'question' | 'update';
   problem: string | null;
 };
 
-function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): ReactElement {
+function Accounts({
+  snapshot,
+  now,
+  onWarning,
+}: {
+  snapshot: AiSnapshotDto;
+  now: number;
+  onWarning: (error: unknown) => boolean;
+}): ReactElement {
   const { accounts } = snapshot;
   const [byHand, setByHand] = useState(false);
   const [attempts, setAttempts] = useState<AlertAttempt[]>([]);
@@ -122,17 +130,24 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
         </CardHeader>
       </Card>
       <Search snapshot={snapshot} />
-      <AlertsQuestion
-        accounts={accounts.filter((account) => account.asksAlerts)}
-        problems={accounts.flatMap((account) => {
-          const problem = current.find(
-            ({ id, source }) => id === account.id && source === 'question',
-          )?.problem;
-          return problem ? [{ account, problem }] : [];
-        })}
-        onTryAlerts={(account) => beginAttempt(account, 'question')}
-        onCloseRefusal={clearAttempt}
-      />
+      {(['question', 'update'] as const).map((source) => (
+        <AlertsQuestion
+          key={source}
+          updating={source === 'update'}
+          accounts={accounts.filter((account) =>
+            source === 'update' ? account.questionUpdate : account.asksAlerts,
+          )}
+          problems={accounts.flatMap((account) => {
+            const problem = current.find(
+              (attempt) => attempt.id === account.id && attempt.source === source,
+            )?.problem;
+            return problem ? [{ account, problem }] : [];
+          })}
+          onTryAlerts={(account) => beginAttempt(account, source)}
+          onCloseRefusal={clearAttempt}
+          onWarning={onWarning}
+        />
+      ))}
       {accounts.length ? (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {accounts.map((account) => (
@@ -146,6 +161,7 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
               }
               onTryAlerts={() => beginAttempt(account, 'card')}
               onCloseRefusal={() => clearAttempt(account.id)}
+              onWarning={onWarning}
             />
           ))}
         </div>
@@ -183,11 +199,37 @@ function Accounts({ snapshot, now }: { snapshot: AiSnapshotDto; now: number }): 
   );
 }
 
+/** Keep replacement warnings for this app session, even if the account or page is closed. */
+export function useHookWarnings(): {
+  messages: string[];
+  warn: (error: unknown) => boolean;
+  close: (message: string) => void;
+} {
+  const [messages, setMessages] = useState<string[]>([]);
+  return {
+    messages,
+    warn: (error) => {
+      if (!needsRecovery(error)) return false;
+      const message = errorText(error);
+      setMessages((previous) => (previous.includes(message) ? previous : [...previous, message]));
+      return true;
+    },
+    close: (message) => setMessages((previous) => previous.filter((part) => part !== message)),
+  };
+}
+
 /** AI accounts and a preview of the usage and alerts Kivori follows. */
 export function AiPage({
   connected = true,
   generation,
-}: { connected?: boolean; generation?: number | undefined } = {}): ReactElement {
+  warnings,
+}: {
+  connected?: boolean;
+  generation?: number | undefined;
+  warnings?: ReturnType<typeof useHookWarnings>;
+} = {}): ReactElement {
+  const localWarnings = useHookWarnings();
+  const { messages, warn, close } = warnings ?? localWarnings;
   const snapshot = useAiSnapshot();
   const now = useNow();
   const asked = useRef<number | null | undefined>(null);
@@ -203,6 +245,20 @@ export function AiPage({
   }, [connected, generation, searchState]);
   return (
     <Page title={t.title} description={t.description}>
+      {messages.length ? (
+        <Card size="sm">
+          <CardContent className="space-y-2">
+            {messages.map((message) => (
+              <AlertRefusal
+                key={message}
+                title={t.hooks.checkFile}
+                message={message}
+                onClose={() => close(message)}
+              />
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
       {!connected ? (
         <Card>
           <CardHeader>
@@ -212,10 +268,7 @@ export function AiPage({
             <CardContent>
               <ul className="space-y-2 text-sm">
                 {snapshot.accounts.map((account) => (
-                  <li key={account.id}>
-                    {account.name}
-                    <HookRecovery problem={account.hookProblem} />
-                  </li>
+                  <li key={account.id}>{account.name}</li>
                 ))}
               </ul>
             </CardContent>
@@ -230,7 +283,7 @@ export function AiPage({
               value: 'accounts',
               label: t.tabs.accounts,
               Icon: Bot,
-              content: <Accounts snapshot={snapshot} now={now} />,
+              content: <Accounts snapshot={snapshot} now={now} onWarning={warn} />,
             },
             {
               value: 'preview',

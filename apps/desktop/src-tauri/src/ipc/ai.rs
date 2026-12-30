@@ -1,7 +1,6 @@
 //! The AI accounts commands (contracts in `lib/ipc/types.ts`). Errors are fixed codes the webview
-//! translates. None carries a file's contents. Three carry paths: `settingsSharedMatcher` and
-//! `settingsSharedPosition` that of the settings file, and `settingsNotRestored` those of the copy
-//! the person needs and of the settings file it was made from.
+//! translates. None carries a file's contents. Refusals can name the settings file and, when
+//! a replacement overlapped another save or could not be restored, the backup.
 
 use tauri::State;
 
@@ -27,7 +26,7 @@ pub fn add_ai_account(ai: State<'_, AiService>, account: NewAccount) -> Result<S
     ai.add(&account).map_err(code)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_ai_account(
     ai: State<'_, AiService>,
     change: AccountChange,
@@ -35,7 +34,7 @@ pub fn update_ai_account(
     ai.update(&change).map_err(code)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_ai_account(
     ai: State<'_, AiService>,
     id: String,
@@ -60,16 +59,17 @@ pub fn install_ai_hooks(
     ai: State<'_, AiService>,
     id: String,
     fingerprint: String,
+    updating: Option<bool>,
 ) -> Result<Snapshot, String> {
-    ai.install_hooks(&id, &fingerprint)
+    ai.install_hooks(&id, &fingerprint, updating.unwrap_or_default())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_ai_hooks(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
     ai.remove_hooks(&id)
 }
 
 #[tauri::command(async)]
-pub fn confirm_ai_hook_recovery(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
-    ai.confirm_hook_recovery(&id)
+pub fn retry_ai_hook_trust(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
+    ai.retry_hook_trust(&id)
 }
