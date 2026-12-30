@@ -148,7 +148,7 @@ describe('AI accounts', () => {
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Turn on alerts' }));
     const codex = await card('Codex · Codex');
-    await waitFor(() => expect(codex).toHaveTextContent('Codex has not trusted'));
+    await waitFor(() => expect(codex).toHaveTextContent('Codex has not confirmed'));
     expect(codex).toHaveTextContent('Open Codex, type /hooks and trust the Kivori entries.');
     expect(within(codex).getByRole('button', { name: 'Check trust again' })).toBeVisible();
     expect(codex).not.toHaveTextContent('Alerts are on');

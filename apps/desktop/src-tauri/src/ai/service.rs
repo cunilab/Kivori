@@ -1316,9 +1316,7 @@ impl AiService {
                 if turn == state.trust_turn(&id) {
                     match stands {
                         TrustRead::Known(known) => state.take_trust(&id, known),
-                        TrustRead::TimedOut => {
-                            state.trust.remove(&id);
-                        }
+                        TrustRead::TimedOut => state.take_trust(&id, HookTrust::Needed),
                     }
                 }
             }
@@ -2768,7 +2766,7 @@ mod tests {
         *lock(&setup.read_sees) = Some(TrustRead::TimedOut);
         setup.service.refresh(&work).unwrap();
         setup.answer(&work, Ok(window(4.0)));
-        assert_eq!(setup.trust_of(&work), None);
+        assert_eq!(setup.trust_of(&work), Some(HookTrust::Needed));
     }
 
     #[test]

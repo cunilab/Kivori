@@ -304,7 +304,7 @@ export const strings = {
       on: 'Alerts are on.',
       switchedOff:
         'Some Kivori lines are switched off in Codex, so some alerts will not arrive. To get them, type /hooks in Codex and switch them on.',
-      untrusted: 'Alerts are not on yet: Codex has not trusted Kivori’s lines.',
+      untrusted: 'Codex has not confirmed that Kivori’s alert lines are trusted.',
       unchecked:
         'Alert lines are in place. Kivori has not checked them with Codex since it started.',
       codexTrust: 'Open Codex, type /hooks and trust the Kivori entries.',
