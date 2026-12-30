@@ -58,6 +58,17 @@ fn forward_with(
     // Fields that are not named in `HookInput` are skipped without being stored.
     let mut hook: HookInput = serde_json::from_reader(input).ok()?;
     let mut event = tool(provider).event(&hook)?;
+    if !endpoint.question_ids {
+        event = match event {
+            AgentEvent::QuestionPermission => AgentEvent::NeedsYou,
+            AgentEvent::QuestionShown if hook.hook_event_name == "PermissionRequest" => {
+                AgentEvent::NeedsYou
+            }
+            AgentEvent::QuestionAnswered => AgentEvent::Resumed,
+            AgentEvent::QuestionShown => return None,
+            event => event,
+        };
+    }
     let question_call = match event {
         AgentEvent::QuestionShown | AgentEvent::QuestionAnswered if endpoint.question_ids => {
             hook.tool_use_id.take().and_then(QuestionCall::new)
@@ -147,29 +158,67 @@ mod tests {
     }
 
     #[test]
-    fn an_old_endpoint_gets_question_events_without_new_fields() {
+    fn an_old_endpoint_gets_only_events_it_understands() {
+        // Frozen from the receiver before question events were introduced (8c2d208).
+        #[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        enum OldEvent {
+            AgentEnded,
+            Resumed,
+            Recovered,
+            FormAnswered,
+            Failed,
+            Interrupted,
+            StillWorking,
+            Started,
+            Finished,
+            NeedsYou,
+            FormShown,
+            StillNeedsYou,
+            Ended,
+        }
+
         let dir = tempfile::tempdir().unwrap();
         let listener = TcpListener::bind(loopback(0)).unwrap();
         let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
-        for name in ["PreToolUse", "PermissionRequest", "PostToolUse"] {
-            let hook = serde_json::json!({
-                "hook_event_name": name, "session_id": "s", "tool_name": "AskUserQuestion",
+        for (provider, tool, end) in [
+            ("claude", "AskUserQuestion", "PostToolUse"),
+            ("claude", "ExitPlanMode", "PostToolUseFailure"),
+            ("codex", "request_user_input", "PostToolUse"),
+        ] {
+            for (name, expected) in [
+                ("PermissionRequest", OldEvent::NeedsYou),
+                (end, OldEvent::Resumed),
+                ("Stop", OldEvent::Finished),
+            ] {
+                let hook = serde_json::json!({
+                    "hook_event_name": name, "session_id": "s", "tool_name": tool,
+                    "tool_use_id": "call",
+                });
+                assert!(
+                    forward(args(provider, &file), &mut input(&hook.to_string()), 42).is_some()
+                );
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut sent = String::new();
+                stream.read_to_string(&mut sent).unwrap();
+                assert!(!sent.contains("question_call"), "{sent}");
+                let report: serde_json::Value = serde_json::from_str(&sent).unwrap();
+                assert_eq!(
+                    serde_json::from_value::<OldEvent>(report["event"].clone()).unwrap(),
+                    expected
+                );
+            }
+            let pre = serde_json::json!({
+                "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": tool,
                 "tool_use_id": "call",
             });
-            assert!(forward(args("claude", &file), &mut input(&hook.to_string()), 42).is_some());
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut sent = String::new();
-            stream.read_to_string(&mut sent).unwrap();
-            assert!(!sent.contains("question_call"), "{sent}");
-            let report: Report = serde_json::from_str(&sent).unwrap();
-            assert_eq!(
-                report.event,
-                if name == "PostToolUse" {
-                    AgentEvent::QuestionAnswered
-                } else {
-                    AgentEvent::QuestionShown
-                }
-            );
+            assert!(forward_with(
+                args(provider, &file),
+                &mut input(&pre.to_string()),
+                42,
+                |_, _| { panic!("the old receiver has no event for a question starting") }
+            )
+            .is_none());
         }
     }
 
