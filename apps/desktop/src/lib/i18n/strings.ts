@@ -217,8 +217,7 @@ export const strings = {
         'A question written as ordinary text looks like finished work, so it shows as finished.',
       approval:
         'No tool reports that you approved something. “Needs you” stays until the approved tool has finished, which can take minutes.',
-      parallel:
-        'A general permission notice can clear while another request still waits.',
+      parallel: 'A general permission notice can clear while another request still waits.',
       folders: 'Alerts come only from sessions that use an account’s folder.',
       headless:
         'A run without a window can end before “finished” arrives. It then just disappears.',
@@ -345,6 +344,7 @@ export const strings = {
     recovery: {
       title: 'Check your settings file',
       what: 'The settings file is {file}. If it is missing, put the copy there under that name. If it exists, do not copy over it: keep both files and combine them. Then try again.',
+      confirmRepair: 'Use repaired settings',
       close: 'Close',
     },
     removal: {
@@ -371,6 +371,7 @@ export const strings = {
         'Kivori could not finish writing your settings file. Your settings from before are in {backup}',
       settingsReplacedNewer:
         'Check the copy at {backup} for settings another program saved during the alert update',
+      settingsRecoveryPending: 'Save a readable settings file before confirming the repair.',
       hookUpdateFailed: 'Kivori could not update the alert lines.',
       unknownAccount: 'That account no longer exists.',
       deviceDisconnected: 'Connect your device to do this.',

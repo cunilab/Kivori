@@ -708,10 +708,6 @@ impl AiService {
                     hook_file: text(&target.file),
                     hook_problem: upgrade
                         .and_then(UpgradeStatus::reported_problem)
-                        .or_else(|| {
-                            state.generation?;
-                            Self::hook_recovery(&state, &target)
-                        })
                         .map(HookError::report),
                     last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
                     // Not while a search runs: one question for all that it finds.
@@ -1680,6 +1676,17 @@ impl AiService {
         Ok(self.publish())
     }
 
+    /// The person has compared the backup and saved the settings they want to keep.
+    pub fn confirm_hook_recovery(&self, id: &str) -> Result<Snapshot, String> {
+        {
+            let _writer = lock(&self.shared.hook_writes);
+            let mut state = lock(&self.shared.state);
+            self.account_target(&state, id)?;
+            state.store.confirm_hook_recovery(id)?;
+        }
+        Ok(self.publish())
+    }
+
     fn hook_recovery<'a>(state: &'a State, target: &Target) -> Option<&'a HookError> {
         if let Some(status @ UpgradeStatus::Recovery { .. }) =
             state.store.hook_upgrade(&target.account_id)
@@ -2574,6 +2581,19 @@ mod tests {
         assert!(!target.file.exists());
         assert_eq!(reopened.preview_hooks(&id).unwrap_err(), warning);
         assert_eq!(std::fs::read(&backup).unwrap(), old);
+        assert_eq!(
+            reopened.confirm_hook_recovery(&id).unwrap_err(),
+            "settingsRecoveryPending"
+        );
+
+        // Codex may create defaults before the person gets a chance to restore their file.
+        std::fs::write(&target.file, "{}").unwrap();
+        reopened.tick();
+        assert_eq!(reopened.preview_hooks(&id).unwrap_err(), warning);
+        assert_eq!(
+            reopened.snapshot().accounts[0].hook_problem.as_deref(),
+            Some(warning.as_str())
+        );
 
         std::fs::copy(&backup, &target.file).unwrap();
         reopened.tick();
@@ -2581,6 +2601,33 @@ mod tests {
         assert_eq!(restored.accounts[0].hook_problem, None);
         assert_eq!(restored.accounts[0].hooks, HookState::Outdated);
         assert!(reopened.preview_hooks(&id).is_ok());
+    }
+
+    #[test]
+    fn a_confirmed_settings_merge_clears_recovery_across_restarts() {
+        let setup = setup();
+        let id = setup.codex("work", false);
+        let target = setup.legacy_codex_hooks(&id);
+        let backup = hooks::preview(&target).unwrap().backup.unwrap();
+        std::fs::copy(&target.file, &backup).unwrap();
+        let mut merged: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&backup).unwrap()).unwrap();
+        merged["new_setting"] = true.into();
+        let bytes = serde_json::to_vec(&merged).unwrap();
+        std::fs::write(&target.file, &bytes).unwrap();
+        lock(&setup.service.shared.state).store.finish_hook_upgrade(
+            &id,
+            Some(UpgradeStatus::after_error(HookError::NotRestored {
+                file: target.file.clone(),
+                backup,
+            })),
+        );
+        assert!(setup.dto(&id).hook_problem.is_some());
+        let done = setup.service.confirm_hook_recovery(&id).unwrap();
+        assert_eq!(done.accounts[0].hook_problem, None);
+        assert_eq!(std::fs::read(&target.file).unwrap(), bytes);
+        let disk = AccountStore::open(places(setup.root.path()).data.as_deref(), setup.root.path());
+        assert!(disk.hook_upgrade(&id).is_none());
     }
 
     #[test]

@@ -237,6 +237,18 @@ impl AccountStore {
         changed
     }
 
+    pub fn confirm_hook_recovery(&mut self, id: &str) -> Result<(), String> {
+        let Some(status @ UpgradeStatus::Recovery { .. }) = self.hook_upgrade(id) else {
+            return Ok(());
+        };
+        if !status.can_confirm_repair() {
+            return Err("settingsRecoveryPending".into());
+        }
+        let mut next = self.file.clone();
+        next.hook_upgrades.remove(id);
+        self.save(next).map_err(|error| error.code().to_string())
+    }
+
     /// Only used while AI services are active. Opening the account store does not read tool files.
     pub fn resume_hook_upgrades(&mut self) -> bool {
         let mut changed = false;

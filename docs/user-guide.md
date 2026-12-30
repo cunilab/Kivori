@@ -287,8 +287,8 @@ Kivori updates existing alert lines for question alerts when Buoy connects. Rest
 sessions to pick up the change. If an automatic update needs your help, the account shows what
 happened. If you see **Check your settings file**, the page shows the settings file and the copy.
 If the settings file is missing, put the copy there under that name. If it exists, keep both and
-combine them. The notice stays after restarting Kivori. Kivori waits for your repair before it
-writes to that file again.
+combine them, then choose **Use repaired settings** in Kivori. The notice stays after restarting
+Kivori. Kivori waits for your repair before it writes to that file again.
 
 **What Kivori changes in Codex.** Codex runs a hook only once it is trusted, so Kivori has Codex
 trust its lines for you. It asks the installed `codex app-server` which hooks it sees and verifies

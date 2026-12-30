@@ -977,6 +977,12 @@ export function removeAiHooks(id: string): Promise<AiSnapshotDto> {
   return aiSnapshot('remove_ai_hooks', { id }, (mock) => mock.mockRemoveAiHooks(id));
 }
 
+export function confirmAiHookRecovery(id: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('confirm_ai_hook_recovery', { id }, (mock) =>
+    mock.mockConfirmAiHookRecovery(id),
+  );
+}
+
 /** The exact lines installing would add. Changes nothing. */
 export async function previewAiHooks(id: string): Promise<AiHookPreviewDto> {
   if (isTauri()) return parseAiHookPreview(await invoke<unknown>('preview_ai_hooks', { id }));

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  confirmAiHookRecovery,
   getAiSnapshot,
   installAiHooks,
   previewAiHooks,
@@ -28,6 +29,7 @@ vi.mock('../../../lib/ipc', async (original) => {
   const actual = await original<typeof import('../../../lib/ipc')>();
   return {
     ...actual,
+    confirmAiHookRecovery: vi.fn(actual.confirmAiHookRecovery),
     getAiSnapshot: vi.fn(actual.getAiSnapshot),
     installAiHooks: vi.fn(actual.installAiHooks),
     previewAiHooks: vi.fn(actual.previewAiHooks),
@@ -791,7 +793,7 @@ describe('AI accounts', () => {
     };
     for (const connected of [true, false]) {
       vi.mocked(getAiSnapshot).mockResolvedValueOnce(snapshot);
-      open();
+      const user = open();
       const page = render(<AiPage connected={connected} />);
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'from before are in C:\\ai\\work\\settings.json.kivori-backup. The settings file is D:\\dotfiles\\settings.json.',
@@ -801,6 +803,9 @@ describe('AI accounts', () => {
           'aria-disabled',
           'true',
         );
+        vi.mocked(confirmAiHookRecovery).mockResolvedValueOnce(snapshot);
+        await user.click(screen.getByRole('button', { name: 'Use repaired settings' }));
+        expect(confirmAiHookRecovery).toHaveBeenCalledWith(snapshot.accounts[0].id);
       }
       expect(screen.queryByRole('button', { name: 'Add lines' })).not.toBeInTheDocument();
       page.unmount();

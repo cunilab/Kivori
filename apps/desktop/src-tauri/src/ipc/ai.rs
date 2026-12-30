@@ -68,3 +68,8 @@ pub fn install_ai_hooks(
 pub fn remove_ai_hooks(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
     ai.remove_hooks(&id)
 }
+
+#[tauri::command(async)]
+pub fn confirm_ai_hook_recovery(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
+    ai.confirm_hook_recovery(&id)
+}

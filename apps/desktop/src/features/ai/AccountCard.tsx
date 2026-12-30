@@ -24,6 +24,7 @@ import { Label } from '@kivori/ui/components/label';
 import { Switch } from '@kivori/ui/components/switch';
 import { format, strings } from '@/lib/i18n/strings';
 import {
+  confirmAiHookRecovery,
   installAiHooks,
   previewAiHooks,
   refreshAiUsage,
@@ -102,16 +103,25 @@ function Alerts({
   busy,
   now,
   onAdd,
+  onRepaired,
 }: {
   account: AiAccountDto;
   busy: boolean;
   now: number;
   onAdd: () => void;
+  onRepaired: () => void;
 }): ReactElement | null {
   const { hooks, hookTrust, alertsEnabled, usageEnabled, lastEventAt, provider } = account;
   const { alertsNeedVersion } = account;
   if (needsRecovery(account.hookProblem)) {
-    return <HookRecovery problem={account.hookProblem} />;
+    return (
+      <div className="space-y-2">
+        <HookRecovery problem={account.hookProblem} />
+        <Button size="sm" variant="outline" disabled={busy} onClick={onRepaired}>
+          {t.recovery.confirmRepair}
+        </Button>
+      </div>
+    );
   }
   // Said before alerts are turned on too.
   const oldTool =
@@ -326,7 +336,13 @@ export function AccountCard({
           <p className="text-sm text-muted-foreground">{t.usage.cost}</p>
         ) : null}
 
-        <Alerts account={account} busy={busy} now={now} onAdd={showLines} />
+        <Alerts
+          account={account}
+          busy={busy}
+          now={now}
+          onAdd={showLines}
+          onRepaired={() => run(() => confirmAiHookRecovery(id))}
+        />
         {refusal ? <AlertRefusal title={title} message={refusal} onClose={onCloseRefusal} /> : null}
 
         {renaming === null ? (

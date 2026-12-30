@@ -129,7 +129,7 @@ pub enum UpgradeStatus {
     Writing(UpgradeWrite),
     Recovery {
         error: HookError,
-        current: Option<u64>,
+        copy_stamp: Option<u64>,
     },
     Review(HookError),
     Trust,
@@ -138,9 +138,9 @@ pub enum UpgradeStatus {
 impl UpgradeStatus {
     pub fn after_error(error: HookError) -> Self {
         match &error {
-            HookError::NotRestored { file, .. } | HookError::ReplacedNewer { file, .. } => {
+            HookError::NotRestored { backup, .. } | HookError::ReplacedNewer { backup, .. } => {
                 Self::Recovery {
-                    current: settings_stamp(file),
+                    copy_stamp: read_bytes(backup).ok().map(|bytes| stamp(&bytes)),
                     error,
                 }
             }
@@ -150,15 +150,16 @@ impl UpgradeStatus {
 
     pub fn problem(&self) -> Option<&HookError> {
         match self {
-            Self::Recovery { error, current } => {
+            Self::Recovery { error, copy_stamp } => {
                 let (HookError::NotRestored { file, .. } | HookError::ReplacedNewer { file, .. }) =
                     error
                 else {
                     return Some(error);
                 };
-                // A saved, readable file with different contents is the person's recovery.
-                let saved = settings_stamp(file);
-                (saved.is_none() || &saved == current).then_some(error)
+                // A tool may create a valid default file when the user's settings disappear.
+                // Clear automatically only if the contents of the saved copy are back in place.
+                let restored = copy_stamp.is_some() && settings_stamp(file) == *copy_stamp;
+                (!restored).then_some(error)
             }
             Self::Review(error) => Some(error),
             Self::Writing(_) | Self::Trust => None,
@@ -169,6 +170,16 @@ impl UpgradeStatus {
         match self {
             Self::Recovery { error, .. } | Self::Review(error) => Some(error),
             Self::Writing(_) | Self::Trust => None,
+        }
+    }
+
+    pub fn can_confirm_repair(&self) -> bool {
+        match self {
+            Self::Recovery {
+                error: HookError::NotRestored { file, .. } | HookError::ReplacedNewer { file, .. },
+                ..
+            } => settings_stamp(file).is_some(),
+            _ => false,
         }
     }
 }

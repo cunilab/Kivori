@@ -337,3 +337,7 @@ export function mockRemoveAiHooks(id: string): AiSnapshotDto {
     alertsEnabled: false,
   }));
 }
+
+export function mockConfirmAiHookRecovery(id: string): AiSnapshotDto {
+  return replace(id, (value) => ({ ...value, hookProblem: null }));
+}
