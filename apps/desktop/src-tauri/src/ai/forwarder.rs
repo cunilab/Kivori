@@ -188,6 +188,7 @@ mod tests {
         ] {
             for (name, event) in [
                 ("PreToolUse", AgentEvent::QuestionShown),
+                ("PermissionRequest", AgentEvent::QuestionShown),
                 (end, AgentEvent::QuestionAnswered),
             ] {
                 for id in ["42 / call".to_string(), "x".repeat(129)] {
@@ -202,8 +203,14 @@ mod tests {
                     stream.read_to_string(&mut sent).unwrap();
                     assert!(!sent.contains(PROMPT));
                     let report: Report = serde_json::from_str(&sent).unwrap();
-                    assert_eq!(report.event, event);
-                    assert_eq!(report.question_call, QuestionCall::new(id));
+                    let call = QuestionCall::new(id);
+                    let expected = if name == "PermissionRequest" && call.is_none() {
+                        AgentEvent::QuestionPermission
+                    } else {
+                        event
+                    };
+                    assert_eq!(report.event, expected);
+                    assert_eq!(report.question_call, call);
                     assert!(!format!("{report:?}").contains("42 / call"));
                 }
             }

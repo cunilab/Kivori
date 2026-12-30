@@ -42,12 +42,12 @@ Alerts can tell you when an agent needs you or finishes, when usage is low, and 
 
 Kivori asks the official Claude Code and Codex programs for usage. Those programs may connect to their own services as usual. Kivori keeps account names, preferences, and alert events on this computer. The screen and its data travel over USB. Kivori does not read your credential files, prompts or replies, or send them anywhere.
 
-If you turn on alerts, Kivori shows the small settings changes it would make. The tools then send local alerts to Kivori. Claude Code questions and plan approvals can raise **Needs you**. Codex 0.180.0 and newer can raise it when their question tool asks you for input. Restart open agent sessions to pick up new alert settings. You can turn alerts off in **AI accounts**. Account searches and usage reads pause when Buoy is unplugged.
+Kivori never changes Claude Code or Codex settings by itself. **Turn on alerts** and **Update alerts** let you review and confirm the changes in **AI accounts**. **Show details** lists the settings files, alert lines and copies. Existing alerts keep working while you decide whether to update. Claude Code questions and plan approvals can raise **Needs you**. Codex 0.180.0 and newer can raise it when its question tool asks you for input. Restart open agent sessions after updating the lines. You can turn alerts off in **AI accounts**. Account searches and usage reads pause when Buoy is unplugged.
 
 ## If something goes wrong
 
 - **The device does not connect.** Try a USB cable that carries data and plug it directly into the computer. On Linux, use the USB access help in **Device** if Kivori cannot open it.
 - **The Home picture is unavailable.** Check the USB connection and open **Device** to see if the app offers a firmware update. Older firmware can still show its displays without sending a picture back.
 - **Usage or time is missing.** Open Kivori and check that the computer is awake. In **AI accounts**, use **Look again** or check the account’s last reading. Old numbers are marked as such.
-- **Alerts do not arrive.** Check **AI accounts** for an explanation. Codex may ask you to trust the alert lines in Codex itself.
+- **Alerts do not arrive.** Check **AI accounts** for an explanation. If Codex cannot confirm trust, open `/hooks` in Codex, then use **Check trust again** in Kivori.
 - **The update failed.** Open **Device** → **Firmware** → **Restore with the BOOT button** and follow the steps. Connect only the device you want to restore. If asked, match the model or the picture on the chooser. Use **I’m not sure** if you cannot identify the device.

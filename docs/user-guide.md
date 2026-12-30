@@ -276,19 +276,22 @@ you confirm. If one file fails, the page names it and continues with the other a
 also has its own **Alerts** switch. The page shows whether alerts are on, whether a check or update
 is needed, or whether the installed tool is too old. The last event only shows that one hook ran.
 
-Kivori saves a copy of each file before it changes it. Your other hooks and your status line stay.
+Kivori keeps a copy of each file it replaces. Your other hooks and your status line stay.
 The lines only report that work started, finished or needs you: they cannot approve, deny or block
 anything, and do nothing while Kivori is closed. Turning alerts off, or removing the account, takes
 out Kivori's lines only. If Kivori cannot read a settings file, you can still remove the account, but
 its lines then stay in that file. They still start Kivori's program, and Kivori ignores what they
 report. Take them out by hand once you have repaired the file.
 
-Kivori updates existing alert lines for question alerts when Buoy connects. Restart open agent
-sessions to pick up the change. If an automatic update needs your help, the account shows what
-happened. If you see **Check your settings file**, the page shows the settings file and the copy.
-If the settings file is missing, put the copy there under that name. If it exists, keep both and
-combine them, then choose **Use repaired settings** in Kivori. The notice stays after restarting
-Kivori. Kivori waits for your repair before it writes to that file again.
+Kivori never changes Claude Code or Codex settings by itself. If you already use alerts, **AI
+accounts** offers **Update alerts** so Buoy can also tell when an agent asks a question or waits for
+plan approval. **Show details** opens the review with the file, the lines and the copy for each
+account. Existing alerts keep working while you decide. Confirm once to update all listed accounts.
+Codex needs version 0.180.0 or newer for question alerts. Restart open agent sessions after updating.
+
+If the page warns about a replacement, it shows the settings file and the copy. If the file is
+missing, put the copy back under the settings file name. If the file exists, keep both and compare
+or combine them. The warning stays on the page until you close it.
 
 **What Kivori changes in Codex.** Codex runs a hook only once it is trusted, so Kivori has Codex
 trust its lines for you. It asks the installed `codex app-server` which hooks it sees and verifies
@@ -297,12 +300,10 @@ only its own enabled lines and checks the result. Codex records this in its own 
 
 - Codex keeps the trust and off settings for existing hooks during an update. A Kivori line you
   switched off in Codex stays off, and the account says that some alerts will not arrive.
-- If Codex cannot confirm trust, the account shows how to check it. Open Codex, type `/hooks` and
-  trust the Kivori entries you want to run.
-- While **Read usage** is on, each reading also checks that Codex still trusts the lines. If an
-  automatic update could not confirm trust, Kivori checks the alert lines again on the next Buoy
-  connection and retries the trust check even with **Read usage** off. If checking trust during a
-  usage reading takes too long, the page still shows the usage numbers.
+- If Codex cannot confirm trust, open Codex, type `/hooks` and trust the Kivori entries you want to
+  run. Use **Check trust again** in the account to retry, even with **Read usage** off.
+- While **Read usage** is on, each reading also checks that Codex still trusts the lines. The page
+  still shows the usage numbers if that check takes too long.
 - After you turn alerts off, Codex still keeps its note that it trusted the lines. Without the lines
   the note does nothing.
 - Codex remembers each hook's position. Kivori updates its lines in place. If a hook shares a group
@@ -319,10 +320,8 @@ only its own enabled lines and checks the result. Codex records this in its own 
 - Alerts need Claude Code 2.1.78 or newer. With an older one the page says so, failed turns are not
   reported, and it may warn about lines it does not know.
 - Claude Code reports an interrupted turn only from version 2.1.335. Kivori leaves that line out for
-  older versions, which would warn about it, and offers **Update lines** after you upgrade or
-  downgrade.
-- If Kivori is moved or reinstalled elsewhere, the page says the lines no longer match; choose
-  **Update lines**.
+  older versions. After you change tool versions or move Kivori, use the update button offered in
+  **AI accounts** to review the lines for your current setup.
 
 **What Kivori cannot tell.**
 
