@@ -34,7 +34,7 @@ use serde_json::Value;
 use crate::platform::{MediaObserver, NowPlaying};
 
 type View = (Option<MediaStatus>, Option<NowPlaying>);
-type Shared = Arc<Mutex<View>>;
+type Shared = Arc<Mutex<(View, Instant)>>;
 
 const UNKNOWN: View = (None, None);
 pub(super) const PERL: &str = "/usr/bin/perl";
@@ -134,7 +134,7 @@ pub struct MacMediaObserver {
 
 impl MacMediaObserver {
     pub fn new() -> Self {
-        let shared: Shared = Arc::new(Mutex::new(UNKNOWN));
+        let shared: Shared = Arc::new(Mutex::new((UNKNOWN, Instant::now())));
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_shared, thread_stop) = (Arc::clone(&shared), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
@@ -150,7 +150,7 @@ impl MacMediaObserver {
     }
 
     fn view(&self) -> View {
-        self.shared.lock().expect("media view mutex").clone()
+        self.shared.lock().expect("media view mutex").0.clone()
     }
 }
 
@@ -176,10 +176,14 @@ impl MediaObserver for MacMediaObserver {
     fn now_playing(&self) -> Option<NowPlaying> {
         self.view().1
     }
+    fn status_reading(&self) -> Option<(MediaStatus, Instant)> {
+        let (view, at) = &*self.shared.lock().expect("media view mutex");
+        view.0.map(|status| (status, *at))
+    }
 }
 
-fn publish(shared: &Shared, view: View) {
-    *shared.lock().expect("media view mutex") = view;
+fn publish(shared: &Shared, view: View, at: Instant) {
+    *shared.lock().expect("media view mutex") = (view, at);
 }
 
 fn media_thread(shared: &Shared, stop: &AtomicBool) {
@@ -199,6 +203,7 @@ fn media_thread(shared: &Shared, stop: &AtomicBool) {
         let retry_at = Instant::now() + backoff;
         backoff = (backoff * 2).min(MAX_BACKOFF);
         while Instant::now() < retry_at {
+            let at = Instant::now();
             // No player running: nothing to ask, and no AppleScript runs at all.
             let players = running_players();
             let view = if players.is_empty() {
@@ -212,7 +217,7 @@ fn media_thread(shared: &Shared, stop: &AtomicBool) {
                 .filter(|(ok, _)| *ok)
                 .map_or(UNKNOWN, |(_, out)| fallback_view(&parse_players(&out)))
             };
-            publish(shared, view);
+            publish(shared, view, at);
             if !sleep_unless_stopped(POLL, stop) {
                 return;
             }
@@ -291,11 +296,15 @@ fn run_adapter(dir: &Path, shared: &Shared, stop: &AtomicBool) -> Duration {
 
     tracing::info!("now-playing adapter streaming");
     let started = Instant::now();
+    let mut observed_at = started;
     let mut tracker = AdapterTracker::default();
     while !stop.load(Ordering::SeqCst) {
         match rx.recv_timeout(SLICE) {
             Ok(Ok(line)) => match parse_adapter_line(&line) {
-                Ok(Some(event)) => tracker.observe(event, Instant::now()),
+                Ok(Some(event)) => {
+                    observed_at = Instant::now();
+                    tracker.observe(event, observed_at);
+                }
                 Ok(None) => {}
                 Err(()) => break,
             },
@@ -303,12 +312,12 @@ fn run_adapter(dir: &Path, shared: &Shared, stop: &AtomicBool) -> Duration {
             // Exited (EOF) or non-UTF-8 output.
             Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => break,
         }
-        publish(shared, tracker.view(Instant::now()));
+        publish(shared, tracker.view(Instant::now()), observed_at);
     }
     // Terminating the child closes its stdout, which ends the reader.
     drop(child);
     let _ = reader.join();
-    publish(shared, UNKNOWN);
+    publish(shared, UNKNOWN, Instant::now());
     started.elapsed()
 }
 

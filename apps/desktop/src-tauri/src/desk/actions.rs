@@ -339,7 +339,7 @@ pub fn execute(action: &Action, platform: &Platform) -> Outcome {
 pub enum BuoyOutcome {
     Ready(kivori_protocol::buoy::displays::ControlStatus),
     WaitForLock,
-    WaitForMedia(Option<kivori_model::desk::MediaStatus>),
+    WaitForMedia(Option<kivori_model::desk::MediaStatus>, Instant),
 }
 
 /// Runs a display control under the same session guard and input rules as other desk actions.
@@ -377,7 +377,7 @@ pub fn execute_buoy(
     );
     let status = match (kind, outcome.kind) {
         (ControlKind::PlayPause, FeedbackKind::Triggered) => {
-            return BuoyOutcome::WaitForMedia(before)
+            return BuoyOutcome::WaitForMedia(before, Instant::now());
         }
         (ControlKind::Microphone, FeedbackKind::StateConfirmed) => {
             match platform

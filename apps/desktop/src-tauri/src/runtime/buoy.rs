@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 use kivori_model::desk::MediaStatus;
 use kivori_protocol::buoy::displays::{
@@ -29,6 +30,7 @@ const WELCOME_MS: u64 = 5_000;
 const CONTROL_MS: u64 = 2_300;
 const MEDIA_CONFIRM_MS: u64 = 1_400;
 const PEAK_SEND_MS: u64 = 50;
+const PEAK_PLAYBACK_FRESH: Duration = Duration::from_secs(2);
 const SCREEN_FRESH_MS: u64 = 750;
 
 fn query<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
@@ -50,15 +52,20 @@ enum ControlPhase {
     Lock,
     Media {
         before: Option<MediaStatus>,
+        sent_at: Instant,
         until: u64,
     },
 }
 
 fn media_result(
     before: Option<MediaStatus>,
-    observed: Option<MediaStatus>,
+    reading: Option<(MediaStatus, Instant)>,
+    sent_at: Instant,
     elapsed: bool,
 ) -> Option<ControlStatus> {
+    let observed = reading
+        .filter(|(_, at)| *at > sent_at)
+        .map(|(status, _)| status);
     match observed {
         Some(MediaStatus::Playing) if before != observed => Some(ControlStatus::MediaPlaying),
         Some(MediaStatus::Paused) if before != observed => Some(ControlStatus::MediaPaused),
@@ -227,7 +234,13 @@ impl BuoyRuntime {
             && self.music_visible.is_some_and(|(nonce, at)| {
                 self.nonce == Some(nonce) && now.saturating_sub(at) < SCREEN_FRESH_MS
             })
-            && self.platform.media.status() == Some(MediaStatus::Playing);
+            && self
+                .platform
+                .media
+                .status_reading()
+                .is_some_and(|(status, at)| {
+                    status == MediaStatus::Playing && at.elapsed() < PEAK_PLAYBACK_FRESH
+                });
         let peak = self.meter.peak(wanted);
         if let Some(peak) = peak.filter(|_| now >= self.peak_at) {
             self.peak_at = now + PEAK_SEND_MS;
@@ -345,20 +358,35 @@ impl BuoyRuntime {
                         pending.phase = ControlPhase::Lock;
                         locked.then_some(ControlStatus::Locked)
                     }
-                    Some(BuoyOutcome::WaitForMedia(before)) if session.supports_usage_media() => {
+                    Some(BuoyOutcome::WaitForMedia(before, sent_at))
+                        if session.supports_usage_media() =>
+                    {
                         pending.phase = ControlPhase::Media {
                             before,
+                            sent_at,
                             until: (now + MEDIA_CONFIRM_MS).min(pending.until),
                         };
-                        media_result(before, self.platform.media.status(), now >= pending.until)
+                        media_result(
+                            before,
+                            self.platform.media.status_reading(),
+                            sent_at,
+                            now >= pending.until,
+                        )
                     }
-                    Some(BuoyOutcome::WaitForMedia(_)) => Some(ControlStatus::MediaDispatched),
+                    Some(BuoyOutcome::WaitForMedia(..)) => Some(ControlStatus::MediaDispatched),
                     None => None,
                 },
                 ControlPhase::Lock => locked.then_some(ControlStatus::Locked),
-                ControlPhase::Media { before, until } => {
-                    media_result(*before, self.platform.media.status(), now >= *until)
-                }
+                ControlPhase::Media {
+                    before,
+                    sent_at,
+                    until,
+                } => media_result(
+                    *before,
+                    self.platform.media.status_reading(),
+                    *sent_at,
+                    now >= *until,
+                ),
             };
             let timeout = if pending.request.kind == ControlKind::PlayPause {
                 ControlStatus::MediaNoReply
@@ -607,29 +635,46 @@ mod tests {
 
     #[test]
     fn playback_feedback_requires_an_observed_state_and_waits_for_changes() {
+        let sent_at = Instant::now();
+        let fresh = |status| Some((status, sent_at + Duration::from_millis(1)));
         let playing = Some(MediaStatus::Playing);
         let paused = Some(MediaStatus::Paused);
-        assert_eq!(media_result(playing, playing, false), None);
         assert_eq!(
-            media_result(playing, paused, false),
+            media_result(playing, fresh(MediaStatus::Playing), sent_at, false),
+            None
+        );
+        assert_eq!(
+            media_result(playing, fresh(MediaStatus::Paused), sent_at, false),
             Some(ControlStatus::MediaPaused)
         );
         assert_eq!(
-            media_result(paused, playing, false),
+            media_result(paused, fresh(MediaStatus::Playing), sent_at, false),
             Some(ControlStatus::MediaPlaying)
         );
         assert_eq!(
-            media_result(playing, playing, true),
+            media_result(playing, fresh(MediaStatus::Playing), sent_at, true),
             Some(ControlStatus::MediaNoChange)
         );
         assert_eq!(
-            media_result(playing, None, true),
+            media_result(playing, None, sent_at, true),
             Some(ControlStatus::MediaDispatched)
         );
         assert_eq!(
-            media_result(playing, Some(MediaStatus::Stopped), true),
+            media_result(playing, fresh(MediaStatus::Stopped), sent_at, true),
             Some(ControlStatus::MediaNoPlayback)
         );
+        for stale in [
+            MediaStatus::Playing,
+            MediaStatus::Paused,
+            MediaStatus::Stopped,
+        ] {
+            let old = Some((stale, sent_at - Duration::from_millis(1)));
+            assert_eq!(media_result(playing, old, sent_at, false), None);
+            assert_eq!(
+                media_result(playing, old, sent_at, true),
+                Some(ControlStatus::MediaDispatched)
+            );
+        }
     }
 
     /// A port that holds what the board has sent and the app has not read yet.

@@ -72,8 +72,13 @@ impl Drop for WindowsMediaObserver {
 
 impl MediaObserver for WindowsMediaObserver {
     fn status(&self) -> Option<MediaStatus> {
+        self.status_reading().map(|(status, _)| status)
+    }
+    fn status_reading(&self) -> Option<(MediaStatus, Instant)> {
         let (view, read_at) = &*self.status.lock().expect("media status mutex");
-        view.0.filter(|_| read_at.elapsed() < STALE)
+        view.0
+            .filter(|_| read_at.elapsed() < STALE)
+            .map(|status| (status, *read_at))
     }
     fn now_playing(&self) -> Option<NowPlaying> {
         self.snapshot().1

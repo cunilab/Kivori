@@ -342,6 +342,10 @@ pub struct NowPlaying {
 /// it is shown as unknown, never guessed.
 pub trait MediaObserver: Send + Sync {
     fn status(&self) -> Option<MediaStatus>;
+    /// Playback state and when the query began or the notification arrived.
+    fn status_reading(&self) -> Option<(MediaStatus, std::time::Instant)> {
+        None
+    }
     /// Title and artist of what is playing, when observable. Never blocks (observers cache).
     fn now_playing(&self) -> Option<NowPlaying> {
         None
@@ -397,6 +401,17 @@ impl DemandMedia {
 }
 
 impl MediaObserver for DemandMedia {
+    fn status_reading(&self) -> Option<(MediaStatus, std::time::Instant)> {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .and_then(|observer| observer.status_reading())
+    }
+
     fn status(&self) -> Option<MediaStatus> {
         if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
