@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use kivori_model::desk::MediaStatus;
 use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
@@ -129,32 +130,61 @@ fn map_now_playing(status: Option<MediaStatus>, title: &str, artist: &str) -> Op
     })
 }
 
-/// One poll. `Err` = a WinRT call failed (unknown).
-fn poll(manager: &Manager, prev: Option<MediaStatus>) -> windows::core::Result<(View, bool)> {
+/// Reads playback before requesting track properties, which can take much longer.
+fn playback(
+    manager: &Manager,
+    prev: Option<MediaStatus>,
+) -> windows::core::Result<(Option<MediaStatus>, bool, Option<Session>)> {
     let session = match manager.GetCurrentSession() {
         Ok(session) => session,
         // No current session: windows-rs turns the null object into an *empty* error (code
         // S_OK, windows-core `Type::from_abi`). That is "nothing is playing"; any other error is
         // a real failure and stays unknown.
         Err(error) if error.code() == windows::core::HRESULT(0) => {
-            return Ok(((Some(MediaStatus::Stopped), None), true))
+            return Ok((Some(MediaStatus::Stopped), true, None))
         }
         Err(error) => return Err(error),
     };
     let playback = session.GetPlaybackInfo()?.PlaybackStatus()?;
     let status = map_playback(playback, prev);
     let confirmed = playback != PlaybackStatus::Opened && playback != PlaybackStatus::Changing;
-    // Properties can fail while a player is still loading its track: the status stays known and
-    // only the title is unknown, so this failure does not reset the manager.
-    let now = session
+    Ok((status, confirmed, session.into()))
+}
+
+fn metadata(session: &Session, status: Option<MediaStatus>) -> Option<NowPlaying> {
+    if !matches!(status, Some(MediaStatus::Playing | MediaStatus::Paused)) {
+        return None;
+    }
+    session
         .TryGetMediaPropertiesAsync()
         .and_then(|op| op.join())
         .and_then(|props| Ok((props.Title()?, props.Artist()?)))
         .ok()
         .and_then(|(title, artist)| {
             map_now_playing(status, &title.to_string_lossy(), &artist.to_string_lossy())
-        });
-    Ok(((status, now), confirmed))
+        })
+}
+
+fn publish_poll(
+    shared: &Shared,
+    status: Option<MediaStatus>,
+    confirmed: bool,
+    at: Instant,
+    read_metadata: impl FnOnce() -> Option<NowPlaying>,
+) {
+    {
+        let mut reading = shared.lock().expect("media status mutex");
+        reading.view.0 = status;
+        if !matches!(status, Some(MediaStatus::Playing | MediaStatus::Paused)) {
+            reading.view.1 = None;
+        }
+        reading.at = at;
+        if confirmed || status.is_none() {
+            reading.playback_at = status.map(|_| at);
+        }
+    }
+    let now = read_metadata();
+    shared.lock().expect("media status mutex").view.1 = now;
 }
 
 fn media_thread(shared: &Shared, stop: &AtomicBool) {
@@ -176,27 +206,23 @@ fn poll_loop(shared: &Shared, stop: &AtomicBool) {
         if manager.is_none() {
             manager = Manager::RequestAsync().and_then(|op| op.join()).ok();
         }
-        let (prev, previous_at) = {
-            let reading = shared.lock().expect("media status mutex");
-            (reading.view.0, reading.playback_at)
-        };
-        let (view, playback_at) = match manager.as_ref().map(|m| poll(m, prev)) {
-            Some(Ok((view, true))) => (view, Some(read_at)),
-            Some(Ok((view, false))) => (view, previous_at),
-            Some(Err(_)) => {
+        let prev = shared.lock().expect("media status mutex").view.0;
+        match manager.as_ref().map(|m| playback(m, prev)) {
+            Some(Ok((status, confirmed, session))) => {
+                publish_poll(shared, status, confirmed, read_at, || {
+                    session
+                        .as_ref()
+                        .and_then(|session| metadata(session, status))
+                });
+            }
+            _ => {
                 // Drop the manager so the next tick re-requests a fresh one.
                 manager = None;
-                ((None, None), None)
+                publish_poll(shared, None, false, read_at, || None);
             }
-            None => ((None, None), None),
-        };
-        *shared.lock().expect("media status mutex") = Reading {
-            view,
-            at: read_at,
-            playback_at,
-        };
+        }
 
-        std::thread::park_timeout(POLL);
+        std::thread::park_timeout(POLL.saturating_sub(read_at.elapsed()));
     }
 }
 
@@ -262,6 +288,34 @@ mod tests {
         let transient = read(Duration::ZERO, STALE);
         assert_eq!(transient.snapshot(), song);
         assert_eq!(transient.status_reading(), None);
+    }
+
+    #[test]
+    fn slow_properties_cannot_hold_back_a_confirmed_playback_reading() {
+        let read_at = Instant::now();
+        let observer = WindowsMediaObserver {
+            status: Arc::new(Mutex::new(Reading {
+                view: (Some(MediaStatus::Paused), None),
+                at: read_at - STALE,
+                playback_at: Some(read_at - STALE),
+            })),
+            stop: Arc::default(),
+            thread: None,
+        };
+        publish_poll(
+            &observer.status,
+            Some(MediaStatus::Playing),
+            true,
+            read_at,
+            || {
+                assert_eq!(
+                    observer.status_reading(),
+                    Some((MediaStatus::Playing, read_at))
+                );
+                map_now_playing(Some(MediaStatus::Playing), "Track", "Artist")
+            },
+        );
+        assert_eq!(observer.now_playing().unwrap().title, "Track");
     }
 
     #[test]
