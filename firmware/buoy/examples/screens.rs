@@ -427,12 +427,17 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
             picture.extras.detail.reset_minute = None;
         }
         if forecast == Forecast::Learning {
+            shots.push(("estimate-learning-five-hours", picture));
+            let mut recovering = picture;
+            recovering.extras.detail.forecast_weekday = Some(0);
+            shots.push(("estimate-learning-new-reading", recovering));
+            let mut other = picture;
+            other.extras.detail.headline = LimitKind::Other;
+            shots.push(("estimate-learning-more-readings", other));
+            picture.extras.detail.headline = LimitKind::Week;
+            picture.usage.accounts[0].headline = picture.usage.accounts[0].week;
+            shots.push(("estimate-learning-first-day", picture));
             picture.extras.detail.forecast_weekday = Some(4);
-            let mut five_hours = picture;
-            five_hours.extras.detail.headline = LimitKind::FiveHours;
-            five_hours.extras.detail.forecast_weekday = None;
-            five_hours.usage.accounts[0].headline = five_hours.usage.accounts[0].five_hours;
-            shots.push(("estimate-learning-five-hours", five_hours));
         }
         shots.push((name, picture));
     }
@@ -518,7 +523,7 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
             MediaState::Playing,
             "Harbour Lights",
             "Example Band",
-            58,
+            63,
         ),
         (
             "music-paused",
@@ -550,6 +555,25 @@ fn part_two(mut main: Picture) -> Vec<(&'static str, Picture)> {
         });
         picture.extras.music_level = level;
         shots.push((name, picture));
+    }
+    for (name, status) in [
+        ("music-key-sent", ControlStatus::MediaDispatched),
+        ("music-result-playing", ControlStatus::MediaPlaying),
+        ("music-result-paused", ControlStatus::MediaPaused),
+        ("music-no-change", ControlStatus::MediaNoChange),
+        ("music-no-playback", ControlStatus::MediaNoPlayback),
+        ("music-no-reply", ControlStatus::MediaNoReply),
+        ("music-unconfirmed", ControlStatus::Unconfirmed),
+        ("music-unavailable", ControlStatus::Unavailable),
+    ] {
+        shots.push((
+            name,
+            Picture {
+                screen: Screen::Music,
+                sign: Some(Sign::Control(status)),
+                ..main
+            },
+        ));
     }
     for (name, memory, cpu, ram, high) in [
         ("processor", false, Some(41), Some(68), false),
@@ -670,7 +694,9 @@ fn main() -> std::io::Result<()> {
         .1;
     for (name, step) in [
         ("brightness-1", 1),
+        ("brightness-2", 2),
         ("brightness-3", 3),
+        ("brightness-4", 4),
         ("brightness-5", 5),
     ] {
         shots.push((name, render_at_brightness(steady, 420, step)));
