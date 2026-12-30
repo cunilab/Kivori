@@ -135,7 +135,7 @@ export function AlertsQuestion({
       </CardContent>
 
       <AlertDialog open={review !== null} onOpenChange={(open) => !open && setReview(null)}>
-        <AlertDialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto data-[size=default]:sm:max-w-lg">
           <AlertDialogHeader>
             <AlertDialogTitle>{updating ? t.updateAlerts.review : t.turnOn.title}</AlertDialogTitle>
             <AlertDialogDescription>
