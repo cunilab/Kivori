@@ -281,9 +281,14 @@ The lines only report that work started, finished or needs you: they cannot appr
 anything, and do nothing while Kivori is closed. Turning alerts off, or removing the account, takes
 out Kivori's lines only. If Kivori cannot read a settings file, you can still remove the account, but
 its lines then stay in that file. They still start Kivori's program, and Kivori ignores what they
-report. Take them out by hand once you have repaired the file. If Kivori cannot finish writing a
-settings file and cannot put the old one back, it shows where the copy is; copy that file over your
-settings file if they are gone.
+report. Take them out by hand once you have repaired the file.
+
+Kivori updates existing alert lines for question alerts when Buoy connects. Restart open agent
+sessions to pick up the change. If an automatic update needs your help, the account shows what
+happened. If you see **Check your settings file**, the page shows the settings file and the copy.
+If the settings file is missing, put the copy there under that name. If it exists, keep both and
+combine them. The notice stays after restarting Kivori. Kivori waits for your repair before it
+writes to that file again.
 
 **What Kivori changes in Codex.** Codex runs a hook only once it is trusted, so Kivori has Codex
 trust its lines for you. It asks the installed `codex app-server` which hooks it sees and verifies
@@ -294,10 +299,10 @@ only its own enabled lines and checks the result. Codex records this in its own 
   switched off in Codex stays off, and the account says that some alerts will not arrive.
 - If Codex cannot confirm trust, the account shows how to check it. Open Codex, type `/hooks` and
   trust the Kivori entries you want to run.
-- While **Read usage** is on, each reading also checks that Codex still trusts the lines. With it
-  off, Kivori checks only when you turn alerts on or update the lines, and after a restart it says
-  that it has not checked. If checking trust takes too long, Kivori shows the usage numbers and
-  leaves trust unknown.
+- While **Read usage** is on, each reading also checks that Codex still trusts the lines. If an
+  automatic update could not confirm trust, Kivori checks the alert lines again on the next Buoy
+  connection and retries the trust check even with **Read usage** off. If checking trust during a
+  usage reading takes too long, the page still shows the usage numbers.
 - After you turn alerts off, Codex still keeps its note that it trusted the lines. Without the lines
   the note does nothing.
 - Codex remembers each hook's position. Kivori updates its lines in place. If a hook shares a group
@@ -324,8 +329,8 @@ only its own enabled lines and checks the result. Codex records this in its own 
 - A question written as ordinary text looks like finished work.
 - No tool reports that you approved something. "Needs you" stays until the approved tool has finished,
   which can take minutes.
-- When one agent runs several tools at once, or Codex uses subagents, "needs you" can go away while
-  another request still waits.
+- Kivori can track several interactive questions separately when the tool identifies each call.
+  General permission notices can clear while another request still waits.
 - Claude Code reports some prompts only as a general reminder, so "needs you" can stay until the turn
   ends. After an interrupted or failed turn, a request nobody answered goes after 30 minutes.
 - Alerts come only from sessions that use an account's folder.

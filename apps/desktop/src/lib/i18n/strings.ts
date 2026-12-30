@@ -218,7 +218,7 @@ export const strings = {
       approval:
         'No tool reports that you approved something. “Needs you” stays until the approved tool has finished, which can take minutes.',
       parallel:
-        'When one agent runs several tools at once, or Codex uses subagents, “needs you” can go away while another request still waits.',
+        'A general permission notice can clear while another request still waits.',
       folders: 'Alerts come only from sessions that use an account’s folder.',
       headless:
         'A run without a window can end before “finished” arrives. It then just disappears.',
@@ -369,6 +369,9 @@ export const strings = {
         'The settings file is a link to a file that does not exist, so Kivori left it alone. Restore that file or remove the link.',
       settingsNotRestored:
         'Kivori could not finish writing your settings file. Your settings from before are in {backup}',
+      settingsReplacedNewer:
+        'Check the copy at {backup} for settings another program saved during the alert update',
+      hookUpdateFailed: 'Kivori could not update the alert lines.',
       unknownAccount: 'That account no longer exists.',
       deviceDisconnected: 'Connect your device to do this.',
       failed: 'That did not work. Try again.',

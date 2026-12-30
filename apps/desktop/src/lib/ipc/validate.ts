@@ -923,6 +923,8 @@ function aiAccount(raw: unknown): AiAccountDto {
     alertsNeedVersion:
       r.alertsNeedVersion === null ? null : text('needed version', r.alertsNeedVersion, 32),
     hookFile: text('hook file', r.hookFile, MAX_AI_PATH),
+    hookProblem:
+      r.hookProblem === null ? null : text('hook problem', r.hookProblem, 2 * MAX_AI_PATH + 64),
     lastEventAt: timeOrNull('event time', r.lastEventAt),
     asksAlerts: bool('alerts question', r.asksAlerts),
   };

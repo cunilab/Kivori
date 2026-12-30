@@ -32,7 +32,7 @@ import {
   updateAiAccount,
 } from '@/lib/ipc';
 import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
-import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
+import { AlertDetails, AlertLines, AlertRefusal, HookRecovery } from './AlertDetails';
 import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
 import { errorText, lostFile, movesAnotherHook, needsRecovery } from './errors';
@@ -110,6 +110,9 @@ function Alerts({
 }): ReactElement | null {
   const { hooks, hookTrust, alertsEnabled, usageEnabled, lastEventAt, provider } = account;
   const { alertsNeedVersion } = account;
+  if (needsRecovery(account.hookProblem)) {
+    return <HookRecovery problem={account.hookProblem} />;
+  }
   // Said before alerts are turned on too.
   const oldTool =
     alertsNeedVersion === null ? null : (
@@ -146,6 +149,11 @@ function Alerts({
   return (
     <div className="space-y-1 text-sm text-muted-foreground">
       {oldTool}
+      {account.hookProblem ? (
+        <p role="alert" className="wrap-anywhere text-destructive">
+          {t.errors.hookUpdateFailed} {errorText(account.hookProblem, alertsEnabled)}
+        </p>
+      ) : null}
       <p>
         {message} {hooks === 'installed' && !untrusted ? heard : null}
       </p>
@@ -299,7 +307,7 @@ export function AccountCard({
               id={`${id}-alerts`}
               aria-label={`${t.switches.alerts}: ${title}`}
               checked={alertsEnabled}
-              disabled={busy}
+              disabled={busy || needsRecovery(account.hookProblem)}
               onCheckedChange={(checked) => {
                 if (running.current) return;
                 if (checked) {
@@ -348,7 +356,7 @@ export function AccountCard({
               size="sm"
               variant="ghost"
               aria-label={`${t.actions.remove}: ${title}`}
-              disabled={busy}
+              disabled={busy || needsRecovery(account.hookProblem)}
               onClick={() => setRemoving(true)}
             >
               {t.actions.remove}

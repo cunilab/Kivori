@@ -19,6 +19,7 @@ import { searchAiAccounts } from '@/lib/ipc';
 import { AI_ACCOUNTS_MAX, type AiAccountDto, type AiSnapshotDto } from '@/lib/ipc/types';
 import { AccountCard } from './AccountCard';
 import { AddAccount } from './AddAccount';
+import { HookRecovery } from './AlertDetails';
 import { AlertsQuestion } from './AlertsQuestion';
 import { BuoyPreview } from './BuoyPreview';
 import { errorText } from './errors';
@@ -211,7 +212,10 @@ export function AiPage({
             <CardContent>
               <ul className="space-y-2 text-sm">
                 {snapshot.accounts.map((account) => (
-                  <li key={account.id}>{account.name}</li>
+                  <li key={account.id}>
+                    {account.name}
+                    <HookRecovery problem={account.hookProblem} />
+                  </li>
                 ))}
               </ul>
             </CardContent>

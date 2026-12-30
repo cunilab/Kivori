@@ -81,6 +81,7 @@ function account(
     hookTrust: null,
     alertsNeedVersion: null,
     hookFile: hookFile(provider, folder),
+    hookProblem: null,
     lastEventAt: null,
     asksAlerts: false,
   };

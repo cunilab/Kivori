@@ -8,7 +8,8 @@ const answer = (error: unknown): string =>
 
 /** The settings file could not be put back, so the person has something to do. */
 export function needsRecovery(error: unknown): boolean {
-  return answer(error).startsWith('settingsNotRestored:');
+  const text = answer(error);
+  return text.startsWith('settingsNotRestored:') || text.startsWith('settingsReplacedNewer:');
 }
 
 export function namesSettingsFile(error: unknown): boolean {

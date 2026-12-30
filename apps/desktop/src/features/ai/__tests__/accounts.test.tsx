@@ -781,6 +781,32 @@ describe('AI accounts', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 
+  it('shows both paths from an automatic recovery even when the page is opened again', async () => {
+    const problem =
+      'settingsNotRestored:C:\\ai\\work\\settings.json.kivori-backup\nD:\\dotfiles\\settings.json';
+    const snapshot = {
+      accounts: [account('Work', [], { alertsEnabled: true, hookProblem: problem })],
+      sessions: [],
+      search: DONE,
+    };
+    for (const connected of [true, false]) {
+      vi.mocked(getAiSnapshot).mockResolvedValueOnce(snapshot);
+      open();
+      const page = render(<AiPage connected={connected} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'from before are in C:\\ai\\work\\settings.json.kivori-backup. The settings file is D:\\dotfiles\\settings.json.',
+      );
+      if (connected) {
+        expect(screen.getByRole('switch', { name: 'Alerts: Claude Code · Work' })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+      }
+      expect(screen.queryByRole('button', { name: 'Add lines' })).not.toBeInTheDocument();
+      page.unmount();
+    }
+  });
+
   it('says when the installed tool is too old for alerts, whether they are on or not', async () => {
     const old = { alertsNeedVersion: '2.1.78' };
     vi.mocked(getAiSnapshot).mockResolvedValueOnce({

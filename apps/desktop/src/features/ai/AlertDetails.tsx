@@ -2,8 +2,21 @@ import type { ReactElement, ReactNode } from 'react';
 import { Button } from '@kivori/ui/components/button';
 import { format, strings } from '@/lib/i18n/strings';
 import type { AiHookPreviewDto } from '@/lib/ipc/types';
+import { errorText, lostFile, needsRecovery } from './errors';
 
 const t = strings.ai;
+
+export function HookRecovery({ problem }: { problem: string | null }): ReactElement | null {
+  if (!needsRecovery(problem)) return null;
+  return (
+    <div role="alert" className="space-y-1 text-sm wrap-anywhere text-destructive">
+      <p className="font-medium">{t.recovery.title}</p>
+      <p>
+        {errorText(problem)}. {format(t.recovery.what, { file: lostFile(problem) })}
+      </p>
+    </div>
+  );
+}
 
 export function AlertRefusal({
   title,

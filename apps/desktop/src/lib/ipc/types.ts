@@ -1014,6 +1014,7 @@ export interface AiAccountDto {
   alertsNeedVersion: string | null;
   /** The settings file the alert lines live in. */
   hookFile: string;
+  hookProblem: string | null;
   lastEventAt: number | null;
   /** A search found it and alerts were never turned on: the one question covers it. */
   asksAlerts: boolean;
