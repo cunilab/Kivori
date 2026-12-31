@@ -1,7 +1,5 @@
 //! OS observations and requests used by the extra displays.
 
-use kivori_protocol::buoy::LocalTime;
-
 #[cfg(windows)]
 use std::time::{Duration, Instant};
 
