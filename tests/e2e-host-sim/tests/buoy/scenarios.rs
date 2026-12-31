@@ -1,14 +1,16 @@
 //! Buoy acceptance over the real framed link, with deterministic clocks and fake OS actions.
 
 use super::{ConnectionManager, HostEnd, ManagerEvent, Orchestrator, Session, SessionConfig, Wire};
-use kivori_buoy::app::{App, LinkState, Screen, Sign, TouchMotion};
+use kivori_buoy::app::{App, Layer, LinkState, Screen, Sign, TouchMotion};
 use kivori_buoy::link::Link;
 use kivori_buoy::melody::Buzz;
-use kivori_desktop::ai::buoy::displays::UsageHistory;
+use kivori_desktop::ai::buoy::displays::{Absence, UsageHistory};
 use kivori_desktop::ai::buoy::{AgentKey, AgentReading, Host, Reading, Snapshot, TestAlert};
 use kivori_desktop::ai::clock::Now;
 use kivori_desktop::ai::model::{Provider, SessionState, UsageWindow, WindowKind};
 use kivori_desktop::ai::service::UsageDto;
+use kivori_desktop::ai::sessions::{AgentEvent, Sessions};
+use kivori_desktop::ai::wire::QuestionCall;
 use kivori_desktop::device::nonce::FixedNonceSource;
 use kivori_model::desk::ClockTime;
 use kivori_model::{Capabilities, ProtocolVersion};
@@ -16,7 +18,7 @@ use kivori_protocol::buoy::displays::{
     ClockFace, ControlKind, ControlResult, ControlStatus, Display, DisplaySettings, Hold, Load,
     Media, MediaState, MediaText, Preferences, UsageFace, Welcome,
 };
-use kivori_protocol::buoy::{AlertKind, LocalTime, ResultKind};
+use kivori_protocol::buoy::{Action, ActionKind, AlertKind, LocalTime, ResultKind};
 use kivori_protocol::{ByeReason, Message, PROTOCOL_MAJOR};
 
 struct Rig {
@@ -35,6 +37,7 @@ struct Rig {
     lose_requests: bool,
     lose_renewals: bool,
     test_receipt: Option<u64>,
+    deferred_actions: Option<Vec<Action>>,
     tones: Vec<Buzz>,
     controls: Vec<ControlKind>,
     history: UsageHistory,
@@ -61,6 +64,7 @@ impl Rig {
             lose_requests: false,
             lose_renewals: false,
             test_receipt: None,
+            deferred_actions: None,
             tones: Vec::new(),
             controls: Vec::new(),
             history: UsageHistory::default(),
@@ -124,19 +128,10 @@ impl Rig {
                 )
                 .unwrap();
             for action in self.session.take_buoy_actions() {
-                if let Some(receipt) = self.host.test_receipt(action) {
-                    self.test_receipt = Some(receipt);
-                }
-                let result = self.host.action(action, self.now + self.host_offset, || {
-                    self.opened += 1;
-                    Some(self.open_result)
-                });
-                if let Some(result) = result {
-                    if !std::mem::take(&mut self.lose_result) {
-                        self.session
-                            .send_buoy(&mut HostEnd(&mut self.wire), &Message::BuoyResult(result))
-                            .unwrap();
-                    }
+                if let Some(deferred) = self.deferred_actions.as_mut() {
+                    deferred.push(action);
+                } else {
+                    self.handle_action(action);
                 }
             }
             for (control, _) in self.session.take_buoy_controls() {
@@ -162,6 +157,23 @@ impl Rig {
             }
         }
         panic!("wire never drained");
+    }
+
+    fn handle_action(&mut self, action: Action) {
+        if let Some(receipt) = self.host.test_receipt(action) {
+            self.test_receipt = Some(receipt);
+        }
+        let result = self.host.action(action, self.now + self.host_offset, || {
+            self.opened += 1;
+            Some(self.open_result)
+        });
+        if let Some(result) = result {
+            if !std::mem::take(&mut self.lose_result) {
+                self.session
+                    .send_buoy(&mut HostEnd(&mut self.wire), &Message::BuoyResult(result))
+                    .unwrap();
+            }
+        }
     }
 
     fn send(&mut self, message: Message) {
@@ -477,6 +489,118 @@ fn test_alert_plays_the_usual_melody_and_receipt_also_arrives_in_quiet() {
         rig.publish(&snapshot, 6_100);
         assert!(rig.picture().alert.is_none());
         assert_eq!(rig.picture().screen, screen);
+    }
+}
+
+#[test]
+fn a_real_alert_stays_visible_after_a_tap_or_hold_on_the_test() {
+    for hold in [false, true] {
+        let mut rig = Rig::part_one();
+        rig.connect();
+        let mut snapshot = sample_data();
+        snapshot.test = Some(TestAlert {
+            id: 7,
+            account: "host-a".into(),
+        });
+        rig.publish(&snapshot, 0);
+        let test_alert = rig.picture().alert.unwrap();
+
+        rig.deferred_actions = Some(Vec::new());
+        if hold {
+            rig.sample(true, 1_002);
+            rig.sample(false, 42);
+        } else {
+            rig.tap();
+            rig.sample(false, 212);
+        }
+        let actions = rig.deferred_actions.take().unwrap();
+        assert!(actions.iter().any(|action| {
+            action.kind
+                == if hold {
+                    ActionKind::Later(test_alert.id)
+                } else {
+                    ActionKind::OpenAlert(test_alert.id)
+                }
+        }));
+        let (early, late): (Vec<_>, Vec<_>) = actions
+            .into_iter()
+            .partition(|&action| rig.host.action_before_refresh(action));
+        for action in early {
+            rig.handle_action(action);
+        }
+        snapshot.test = None;
+        snapshot.sessions[0].state = SessionState::NeedsYou;
+        snapshot.sessions[0].since = rig.now;
+        rig.publish(&snapshot, rig.now);
+        for action in late {
+            rig.handle_action(action);
+        }
+        rig.exchange();
+        let Layer::Alert(alert) = rig.picture().layer() else {
+            panic!("the real alert was covered after a test gesture, hold={hold}");
+        };
+        assert_eq!(alert.kind, AlertKind::NeedsYou);
+        assert_ne!(alert.id, test_alert.id);
+    }
+}
+
+#[test]
+fn an_abandoned_question_leaves_room_for_a_different_agents_alert() {
+    for (event, expected) in [
+        (AgentEvent::NeedsYou, AlertKind::NeedsYou),
+        (AgentEvent::Finished, AlertKind::Finished),
+    ] {
+        let mut rig = Rig::part_one();
+        rig.connect();
+        let mut snapshot = sample_data();
+        let mut sessions = Sessions::default();
+        let call = QuestionCall::new("abandoned".into()).unwrap();
+        let account = "host-a";
+        let deadline = 30 * 60_000 + 1;
+        let publish = |rig: &mut Rig, snapshot: &mut Snapshot, sessions: &Sessions| {
+            snapshot.sessions = sessions
+                .list()
+                .iter()
+                .map(|session| AgentReading {
+                    key: AgentKey {
+                        account: session.account_id.clone(),
+                        session: session.id.clone(),
+                    },
+                    state: session.state,
+                    since: session.since,
+                    started_at: session.started_at,
+                })
+                .collect();
+            rig.publish(snapshot, 0);
+        };
+
+        sessions.apply_event(
+            account,
+            "dead",
+            "",
+            (AgentEvent::AsyncQuestionShown, Some(&call)),
+            0,
+            0,
+        );
+        sessions.apply_event(account, "dead", "", (AgentEvent::Finished, None), 1, 1);
+        publish(&mut rig, &mut snapshot, &sessions);
+        assert_eq!(rig.picture().alert.unwrap().kind, AlertKind::NeedsYou);
+
+        let mut absence = Absence::default();
+        absence.lock(2);
+        rig.host_offset = deadline;
+        sessions.expire(deadline);
+        publish(&mut rig, &mut snapshot, &sessions);
+        assert!(
+            rig.picture().alert.is_none(),
+            "expiration must send only a clear"
+        );
+        assert_eq!(rig.picture().agents.unwrap().total, 0);
+        assert!(absence.unlock(deadline, &snapshot).is_none());
+
+        sessions.apply_event(account, "live", "", (event, None), deadline, deadline);
+        publish(&mut rig, &mut snapshot, &sessions);
+        assert_eq!(rig.picture().alert.unwrap().kind, expected);
     }
 }
 
