@@ -969,14 +969,10 @@ export function refreshAiUsage(id: string): Promise<AiSnapshotDto> {
   return aiSnapshot('refresh_ai_usage', { id }, (mock) => mock.mockRefreshAiUsage(id));
 }
 
-/** Tests just the current link to Buoy. */
+/** Tests the current device link. */
 export async function testAiAlert(id: string): Promise<AiTestAlertResult> {
   if (isTauri()) return parseAiTestAlertResult(await invoke<unknown>('test_ai_alert', { id }));
-  if (import.meta.env.DEV) {
-    const mock = await devMock();
-    const connected = mock.mockConnectionStatus().capabilities.includes('buoyLinkV1');
-    return mock.mockTestAiAlert(id, connected);
-  }
+  if (import.meta.env.DEV) return (await devMock()).mockTestAiAlert(id, usageSimulationEnabled());
   return unavailable();
 }
 

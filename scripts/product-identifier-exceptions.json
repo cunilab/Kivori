@@ -697,7 +697,6 @@
   {
     "symbol": "BuoyScreen",
     "paths": [
-      "apps/desktop/src/features/ai/AccountCard.tsx",
       "apps/desktop/src/features/ai/BuoyPreview.tsx",
       "apps/desktop/src/features/ai/BuoyScreen.tsx"
     ],
@@ -829,7 +828,7 @@
   },
   {
     "symbol": "getBuoySettings",
-    "paths": ["apps/desktop/src/lib/ipc/index.ts"],
+    "paths": ["apps/desktop/src/features/ai/AccountCard.tsx", "apps/desktop/src/lib/ipc/index.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
@@ -1018,6 +1017,36 @@
     "text": "tabs: { accounts: 'Accounts', preview: 'Buoy preview' },",
     "count": 1,
     "reason": "Product-facing copy for the usage preview."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "help: 'Test alert checks the link from Kivori to Buoy. It does not check the agent’s alert lines.',",
+    "count": 1,
+    "reason": "Explains the device link tested from an AI account card."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "received: 'Buoy received the test.',",
+    "count": 1,
+    "reason": "Reports a device receipt for a test alert."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "disconnected: 'Buoy is not connected.',",
+    "count": 1,
+    "reason": "Reports the device connection for a test alert."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "notReceived: 'Buoy did not confirm the test.',",
+    "count": 1,
+    "reason": "Reports a missing device receipt for a test alert."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "leaveQuiet: 'Hold Buoy to leave Quiet mode.',",
+    "count": 1,
+    "reason": "Explains the device gesture that exits Quiet mode."
   },
   {
     "path": "apps/desktop/src/lib/i18n/strings.ts",

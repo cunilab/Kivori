@@ -63,6 +63,7 @@ import type {
   AiHookPreviewDto,
   AiSessionDto,
   AiSnapshotDto,
+  AiTestAlertResult,
   AiUsageDto,
   AiWindowDto,
   MicDto,
@@ -868,7 +869,7 @@ export function isActivityEvent(raw: unknown): raw is ActivityEventDto {
 const MAX_AI_PATH = 32 * 1024;
 const MAX_AI_LINES = 64 * 1024;
 
-export function parseAiTestAlertResult(value: unknown) {
+export function parseAiTestAlertResult(value: unknown): AiTestAlertResult {
   return oneOf('AI test alert result', AI_TEST_ALERT_RESULTS, value);
 }
 

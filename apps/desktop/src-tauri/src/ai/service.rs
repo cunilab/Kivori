@@ -691,14 +691,14 @@ impl AiService {
     fn publish(&self) -> Snapshot {
         // Wake the native reader as soon as in-memory state changes. The webview snapshot
         // also checks hook files and can take longer.
-        self.refresh_buoy();
+        self.update_device_revision();
         let _turn = lock(&self.shared.publishing);
         let snapshot = self.snapshot();
         (self.shared.notify)(&snapshot);
         snapshot
     }
 
-    fn refresh_buoy(&self) {
+    fn update_device_revision(&self) {
         self.shared
             .buoy_revision
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -858,7 +858,7 @@ impl AiService {
         match receipt.recv_timeout(TEST_ALERT_RECEIPT) {
             Ok(result) => result,
             Err(_) => {
-                self.finish_test_alert(id, false);
+                self.cancel_unconfirmed_test_alert(id);
                 receipt.try_recv().unwrap_or(TestAlertResult::NotReceived)
             }
         }
@@ -897,11 +897,23 @@ impl AiService {
             until: now + TEST_ALERT_MS,
             receipt: Some(sender),
         });
-        self.refresh_buoy();
+        self.update_device_revision();
         Ok((id, receipt))
     }
 
-    /// A receipt says the device took the frame. Its screen and buzzer are local to Buoy.
+    fn cancel_unconfirmed_test_alert(&self, id: u64) {
+        let mut state = lock(&self.shared.state);
+        if state
+            .test_alert
+            .as_ref()
+            .is_some_and(|test| test.request.id == id && test.receipt.is_some())
+        {
+            state.cancel_test_alert(TestAlertResult::NotReceived);
+            self.update_device_revision();
+        }
+    }
+
+    /// A receipt confirms delivery of the frame to the device.
     pub fn finish_test_alert(&self, id: u64, received: bool) {
         let now = (self.shared.clock)().up;
         let mut state = lock(&self.shared.state);
@@ -918,7 +930,7 @@ impl AiService {
             }
         } else if !received {
             state.cancel_test_alert(TestAlertResult::NotReceived);
-            self.refresh_buoy();
+            self.update_device_revision();
         }
     }
 
@@ -2795,6 +2807,7 @@ mod tests {
         setup.service.finish_test_alert(test, true);
         host.action(action, setup.now().up, || None);
         assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::Received);
+        setup.service.cancel_unconfirmed_test_alert(test);
         setup.pass(TEST_ALERT_MS - 1);
         assert_eq!(refresh(&mut host), Some(alert));
         setup.pass(1);
