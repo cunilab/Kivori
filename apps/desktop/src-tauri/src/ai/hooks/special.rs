@@ -171,11 +171,7 @@ pub(super) fn remove(target: &Target) -> Result<(), HookError> {
             })
         };
     }
-    fs::remove_file(held).map_err(|_| HookError::Failed)?;
-    if let Some(directory) = loaded.path.parent() {
-        let _ = fs::remove_dir(directory);
-    }
-    Ok(())
+    fs::remove_file(held).map_err(|_| HookError::Failed)
 }
 
 #[cfg(test)]
@@ -208,6 +204,9 @@ fn a_plugin_updates_and_removes_only_the_file_kivori_wrote() {
     let backup = review.backup.unwrap();
     install(&target, &review.fingerprint).unwrap();
     assert_eq!(fs::read(backup).unwrap(), original);
+    let neighbor = target.file.with_file_name("notes.txt");
+    fs::write(&neighbor, "personal").unwrap();
     remove(&target).unwrap();
-    assert!(!target.file.parent().unwrap().exists());
+    assert!(!target.file.exists());
+    assert_eq!(fs::read_to_string(neighbor).unwrap(), "personal");
 }
