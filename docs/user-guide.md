@@ -250,7 +250,7 @@ when you ask.
 **Add by hand.** For any other folder, or one the page says it could not check, choose **Add by
 hand**, pick the tool, give it a short name and choose the folder. Two accounts of one tool need two
 folders. Sign in with the tool's own steps, which the page shows; Kivori never sees or stores your
-password. **Test** reads the usage now.
+password. The **Read usage again** button refreshes the usage when **Read usage** is on.
 
 **Usage.** With **Read usage** on, Kivori reads each account every few minutes and after an agent
 finishes. The screens show the percentage **left**: green above 20, amber at 20 or less, red at 5 or
@@ -282,6 +282,11 @@ anything, and do nothing while Kivori is closed. Turning alerts off, or removing
 out Kivori's lines only. If Kivori cannot read a settings file, you can still remove the account, but
 its lines then stay in that file. They still start Kivori's program, and Kivori ignores what they
 report. Take them out by hand once you have repaired the file.
+
+With alerts on, choose **Test alert** on an account to send a five-second **Needs you** alert to
+Buoy. The app reports when Buoy confirms receipt. Quiet mode can hide and silence the alert, and
+real alerts take priority. The test checks the connection from Kivori to Buoy. The **Buoy preview**
+tab shows the sample screens.
 
 Kivori never changes Claude Code or Codex settings by itself. If you already use alerts, **AI
 accounts** offers **Update alerts** so Buoy can also tell when an agent asks a question or waits for
