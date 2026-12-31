@@ -57,7 +57,7 @@ host-tested; the hardware checks are still open (see [Status](#status)).
   round desk device it previews, is not available yet. See the [user
   guide](docs/user-guide.md#ai-accounts-and-the-buoy-preview).
 - Core features work offline. Kivori's own network use is the update check; if usage reading is on,
-  the official Claude Code and Codex programs also contact their own services.
+  the official Claude Code, Codex, Antigravity CLI and OpenCode programs may contact their own services.
 
 ## Status
 

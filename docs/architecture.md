@@ -692,7 +692,7 @@ On a normal launch the main window stays hidden and `setup` starts a watcher thr
 
 ### AI accounts and agent alerts (ADR-0020)
 
-The desktop app follows Claude Code and Codex accounts and previews their readings. A connected Buoy uses the same in-memory observations through its own device capability.
+The desktop app follows Claude Code, Codex, Antigravity CLI and OpenCode accounts and previews their readings. A connected Buoy uses the same in-memory observations through its own device capability.
 
 - Native code (`src/ai/`): `store.rs` (the account list), `discovery.rs` (the fixed list of folders that can hold a sign-in), `providers/` (one file per tool: how usage is read, which hook lines it needs and what they mean), `process.rs` (running a tool with a time limit), `sessions.rs` (state per account and session), `hooks.rs` (adding and removing lines), `receiver.rs` and `forwarder.rs` (the local link), `clock.rs` (time), `service.rs` (the whole, and the `ai://snapshot` event).
 - Finding accounts: the webview calls `search_ai_accounts` when the AI accounts page opens, where only the very first search runs, and for "Look again". Nothing is looked at before. The search and the account reads share one reservation per tool and real folder (`service.rs`). The folders, what counts as signed in and the one alerts question are in ADR-0020.
@@ -720,7 +720,7 @@ Protocol minor 6 appends six `kivori_protocol::buoy` messages. `BuoyUsage` (tag 
 Core function needs no internet, cloud, CDN, telemetry or licence check. Discovery, handshake, reconnect, rendering, Device Studio, state control, the activity log and app launch all work offline.
 
 - No first-party crate may depend on a network client. Firmware, shared crates and the webview never get network access.
-- Looking for AI accounts and reading their usage (nothing before the AI accounts page is first opened, and reading per account) runs the official Claude Code or Codex program, which contacts its own company's service (ADR-0020). Kivori makes no request itself.
+- Looking for AI accounts and reading usage runs the official program for each tool. That program may contact its own service (ADR-0020). The app starts this work when the AI accounts page first opens.
 - Agent alerts travel between two Kivori processes over 127.0.0.1 and never leave the computer. `src/ai/receiver.rs` and `src/ai/forwarder.rs` are the only files outside the updater that may use a TCP socket.
 - The webview loads no remote scripts, styles, fonts, images, fetches or sockets (localhost in dev is the exception).
 - No telemetry, and no startup wait on the network.

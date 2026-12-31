@@ -6,7 +6,7 @@ Buoy (model KV-B1) is the Kivori with a round screen and one touch sensor.
 
 1. Open Kivori and connect Buoy with a USB data cable. Setup opens when Kivori first sees Buoy.
 2. Check the firmware. If Kivori offers an update, keep Buoy plugged in until it reconnects.
-3. Kivori looks for signed-in Claude Code and Codex accounts. To get alerts, read the prompt and confirm **Turn on alerts**. You can still see usage if you skip alerts.
+3. Kivori looks for Claude Code, Codex, Antigravity CLI and OpenCode. To get alerts, read the prompt and confirm **Turn on alerts**. You can still see usage if you skip alerts.
 4. Choose the first display. Pick AI usage and clock faces by clicking their pictures. Tap Buoy once when asked, then go to **Home**.
 
 You can skip any step. The same choices are in **Device**, **AI accounts**, **Displays** and **Touch**. To reopen the walkthrough, go to **Settings** → **Run setup again**.
@@ -42,9 +42,15 @@ Alerts can tell you when an agent needs you or finishes, when usage is low, and 
 
 In **AI accounts**, turn on alerts for an account and choose **Test alert** to send a five-second **Needs you** alert. Buoy uses its regular alert sound and volume. Quiet mode hides and silences it. When **Hold** is set to **Quiet mode**, hold Buoy to leave Quiet mode. The app can confirm receipt. A real alert takes priority over the test. This checks the link from Kivori to Buoy. To refresh usage, choose **Read usage again** beside the usage switch.
 
-Kivori asks the official Claude Code and Codex programs for usage. Those programs may connect to their own services as usual. Kivori keeps account names, preferences, and alert events on this computer. The screen and its data travel over USB. Kivori does not read your credential files, prompts or replies, or send them anywhere.
+Kivori asks the official Claude Code, Codex, Antigravity CLI and OpenCode programs for usage. Those programs may connect to their own services. Kivori keeps account names, preferences and alert events on this computer. Buoy gets its readings over USB. Kivori does not read your credential files, prompts or replies.
 
-Kivori never changes Claude Code or Codex settings by itself. **Turn on alerts** and **Update alerts** let you review and confirm the changes in **AI accounts**. **Show details** lists the settings files, alert lines and copies. Existing alerts keep working while you decide whether to update. Claude Code questions and plan approvals can raise **Needs you**. Codex 0.180.0 and newer can raise it for blocking and asynchronous questions. An asynchronous question stays on **Needs you** even after Codex finishes the turn. Sending a message in that session, including an answer, interrupting it or closing it clears the alert. A skipped or unanswered question clears after 30 minutes without news from that session. Restart open agent sessions after updating the lines. You can turn alerts off in **AI accounts**. Account searches and usage reads pause when Buoy is unplugged.
+**Turn on alerts** and **Update alerts** let you review and confirm the changes in **AI accounts**. **Show details** lists each file, the changes and any backup. Antigravity CLI uses a named hook entry and OpenCode uses a plugin file. Restart open agent sessions after updating alerts. You can turn them off in **AI accounts**. Account searches and usage reads pause when Buoy is unplugged.
+
+Claude Code questions and plan approvals can raise **Needs you**. Codex 0.180.0 and newer can raise it for blocking and asynchronous questions. An asynchronous question stays on **Needs you** after the turn ends. Sending a message in the session, interrupting it or closing it clears the alert. A skipped or unanswered question clears after 30 minutes without news.
+
+Antigravity CLI groups each quota by model. Buoy shows the tightest limit and can show when the agent is working, asks a question or finishes. Permission waits are not shown. If the CLI stops sending updates, a Working session goes quiet after 60 minutes and a question after 12 hours.
+
+OpenCode shows agent work, questions, permissions and failed turns. Permission replies and question replies or cancellations clear their waits. When OpenCode has no plan limit to show, Buoy 0.1.3 shows **No limit** and today's tokens. Buoy 0.1.2 shows an unknown usage reading for that account, with its agent activity still visible. OpenCode Go and Console plan readings are shown as usage percentages.
 
 ## If something goes wrong
 

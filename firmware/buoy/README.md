@@ -41,6 +41,11 @@ sends one peak level at most every 50 ms while Music is visible and playing. The
 the bars promptly and eases them back toward rest between samples. Older peers keep the existing
 screen reports, playback control and other displays, with resting bars.
 
+Firmware 0.1.3 adds OpenCode token readings at wire minor 10 (`USAGE_TOKENS_V1`).
+When the app has tokens and no quota reading, the usage display shows **No limit** and today's
+token count. Firmware 0.1.2 receives an unknown usage reading for that account and still shows its
+agent activity.
+
 ## Board test checklist
 
 1. Hold BOOT while connecting the Buoy board. Copy the Buoy UF2 to `RPI-RP2`. After reboot, check

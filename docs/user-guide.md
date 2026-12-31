@@ -230,16 +230,16 @@ BOOT is the pinhole in the base labelled BOOT; a paperclip reaches it.
 
 ## AI accounts and the Buoy preview
 
-The **AI accounts** page follows your Claude Code and Codex accounts and shows on screen what Buoy,
+The **AI accounts** page follows Claude Code, Codex, Antigravity CLI and OpenCode and shows what Buoy,
 a separate round desk device, will show. Buoy itself is not available yet. Kivori does not touch any
 AI tool until you open this page.
 
-**Your accounts.** The first time you open the page, Kivori looks for Claude Code and Codex on this
-computer and adds each account whose sign-in the official program confirms, as Claude, Codex, Claude
-2 and so on. You can rename them. It looks in each tool's own folder, in the folder named by
-`CLAUDE_CONFIG_DIR` or `CODEX_HOME` if Kivori was started with one, and in the account folders of the
-Orca app. It never opens a sign-in file: it asks the official program. The question about alerts
-comes when the search is done. An account you remove stays removed.
+**Your accounts.** The first time you open the page, Kivori checks for the official programs and
+their folders. For Claude Code and Codex, it asks the tool to confirm each sign-in. It also checks
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and known Orca account folders. Antigravity CLI and OpenCode each
+have one account. OpenCode uses `OPENCODE_CONFIG_DIR` or its usual XDG folders when set. You can
+rename the accounts, and an account you remove stays removed. The question about alerts comes at
+the end of the search. Kivori never opens a sign-in file.
 
 A folder Kivori could not check is named on the page, also after you restart it, and **Look again**
 tries it again. It also tries an account again that only could not be saved. A possible charge is
@@ -248,14 +248,19 @@ saved, the page names the folder separately and **Look again** leaves it out. Th
 when you ask.
 
 **Add by hand.** For any other folder, or one the page says it could not check, choose **Add by
-hand**, pick the tool, give it a short name and choose the folder. Two accounts of one tool need two
-folders. Sign in with the tool's own steps, which the page shows; Kivori never sees or stores your
+hand**, pick the tool, give it a short name and choose its folder if offered. To follow another
+Claude Code or Codex account, use its own folder. Sign in with the tool's own steps. Kivori never sees or stores your
 password. The **Read usage again** button refreshes the usage when **Read usage** is on.
 
 **Usage.** With **Read usage** on, Kivori reads each account every few minutes and after an agent
 finishes. The screens show the percentage **left**: green above 20, amber at 20 or less, red at 5 or
 less. Numbers that are old are marked, and a limit whose reset time has passed shows as out of date
 until the next reading. **Use next** only suggests an account; Kivori never switches for you.
+
+Antigravity CLI shows each model group's percentage left and reset time. The lowest percentage is
+the main reading. OpenCode shows **No limit** and today's tokens when it has no plan limit to show.
+The app lists cache reads and writes separately. OpenCode Go shows 5-hour, weekly and monthly
+percentages, and OpenCode Console shows the percentage of the budget spent and its reset time.
 
 A reading normally costs nothing. Kivori checks that after every reading, and caps a Claude Code
 reading at 0.01 USD, which is Claude Code's own estimate. A new account starts with **Read usage**
@@ -288,7 +293,11 @@ Buoy. The app reports when Buoy confirms receipt. Quiet mode can hide and silenc
 real alerts take priority. The test checks the connection from Kivori to Buoy. The **Buoy preview**
 tab shows the sample screens.
 
-Kivori never changes Claude Code or Codex settings by itself. If you already use alerts, **AI
+Kivori adds a named entry for Antigravity CLI and a plugin file for OpenCode. **Show details**
+shows both kinds. Turning alerts off removes the entry or plugin that Kivori installed. If Kivori
+moves, use **Update alerts** on the affected account.
+
+If you already use Claude Code or Codex alerts, **AI
 accounts** offers **Update alerts** so Buoy can also tell when an agent asks a question or waits for
 plan approval. **Show details** opens the review with the file, the lines and the copy for each
 account. Existing alerts keep working while you decide. Confirm once to update all listed accounts.
@@ -346,9 +355,13 @@ only its own enabled lines and checks the result. Codex records this in its own 
   ends. After an interrupted or failed turn, a request nobody answered goes after 30 minutes.
 - Alerts come only from sessions that use an account's folder.
 - A run without a window can end before "finished" arrives. It then just disappears.
+- Antigravity CLI shows questions, working turns and finishes. Permission waits are not shown.
+  A session that stops reporting goes quiet after 60 minutes of Working or 12 hours of Needs you.
+- OpenCode shows failed turns and keeps a permission or question wait until the corresponding
+  reply, cancellation or session end clears it.
 
-**What goes online.** Looking for accounts and reading usage run the official Claude Code or Codex
-program on your computer, and that program contacts its own company's service. Turn **Read usage**
+**What goes online.** Looking for accounts and reading usage run the official Claude Code, Codex,
+Antigravity CLI and OpenCode programs. Those programs may contact their own services. Turn **Read usage**
 off to stop the readings. Kivori sends nothing online itself, and alerts never leave your computer.
 Kivori stores the account names, folder paths and usage settings; it never stores your sign-in,
 prompts or replies.
@@ -368,7 +381,7 @@ package manager, or delete the AppImage; configuration remains in your user data
 
 Kivori has no telemetry, no Kivori account and no cloud. The controls and the screen work without
 the internet. What can go online: the app update check, and, if you turn on **Read usage** for an AI
-account, the official Claude Code or Codex program contacting its own company's service. Your
+account, the official AI program may contact its own service. Your
 settings and the session activity list stay on your computer.
 
 Knob Hold alone has no action and no hold ring. Existing knob-Hold bindings are ignored. Double press and the middle button's Hold keep their old behaviour unless you bind them to something else: view switching, and mic mute. Your pinned profile list stays available in the picker.
