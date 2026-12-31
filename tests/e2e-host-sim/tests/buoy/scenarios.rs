@@ -5,7 +5,7 @@ use kivori_buoy::app::{App, LinkState, Screen, Sign, TouchMotion};
 use kivori_buoy::link::Link;
 use kivori_buoy::melody::Buzz;
 use kivori_desktop::ai::buoy::displays::UsageHistory;
-use kivori_desktop::ai::buoy::{AgentKey, AgentReading, Host, Reading, Snapshot};
+use kivori_desktop::ai::buoy::{AgentKey, AgentReading, Host, Reading, Snapshot, TestAlert};
 use kivori_desktop::ai::clock::Now;
 use kivori_desktop::ai::model::{Provider, SessionState, UsageWindow, WindowKind};
 use kivori_desktop::ai::service::UsageDto;
@@ -34,6 +34,7 @@ struct Rig {
     lose_result: bool,
     lose_requests: bool,
     lose_renewals: bool,
+    test_receipt: Option<u64>,
     tones: Vec<Buzz>,
     controls: Vec<ControlKind>,
     history: UsageHistory,
@@ -59,6 +60,7 @@ impl Rig {
             lose_result: false,
             lose_requests: false,
             lose_renewals: false,
+            test_receipt: None,
             tones: Vec::new(),
             controls: Vec::new(),
             history: UsageHistory::default(),
@@ -122,6 +124,9 @@ impl Rig {
                 )
                 .unwrap();
             for action in self.session.take_buoy_actions() {
+                if let Some(receipt) = self.host.test_receipt(action) {
+                    self.test_receipt = Some(receipt);
+                }
                 let result = self.host.action(action, self.now + self.host_offset, || {
                     self.opened += 1;
                     Some(self.open_result)
@@ -402,6 +407,7 @@ fn sample_data() -> Snapshot {
         reading: false,
     };
     Snapshot {
+        test: None,
         accounts: vec![
             Reading {
                 id: "host-a".into(),
@@ -427,6 +433,50 @@ fn sample_data() -> Snapshot {
             since: 0,
             started_at: Some(0),
         }],
+    }
+}
+
+#[test]
+fn test_alert_plays_the_usual_melody_and_receipt_also_arrives_in_quiet() {
+    for quiet in [false, true] {
+        let mut rig = Rig::part_one();
+        rig.connect();
+        let mut snapshot = sample_data();
+        rig.publish(&snapshot, 0);
+        let screen = rig.picture().screen;
+        if quiet {
+            rig.sample(true, 1_002);
+            rig.sample(false, 42);
+            assert_eq!(rig.picture().sign, Some(Sign::Quiet));
+        }
+        rig.tones.clear();
+        snapshot.test = Some(TestAlert {
+            id: 7,
+            account: "host-a".into(),
+        });
+        rig.publish(&snapshot, 1_100);
+        rig.sample(false, 1);
+        assert_eq!(rig.test_receipt, Some(7));
+        assert_eq!(rig.picture().agents.unwrap().total, 1);
+        let alert = rig.picture().alert;
+        assert_eq!(
+            alert.map(|item| item.kind),
+            (!quiet).then_some(AlertKind::NeedsYou)
+        );
+        assert_eq!(rig.tones.contains(&Buzz::Tone(3136)), !quiet);
+
+        rig.sample(false, 999);
+        rig.tones.clear();
+        for second in 1..5 {
+            rig.publish(&snapshot, 1_100 + second * 1_000);
+            assert_eq!(rig.picture().alert, alert);
+            rig.sample(false, 1_000);
+        }
+        assert!(!rig.tones.iter().any(|tone| matches!(tone, Buzz::Tone(_))));
+        snapshot.test = None;
+        rig.publish(&snapshot, 6_100);
+        assert!(rig.picture().alert.is_none());
+        assert_eq!(rig.picture().screen, screen);
     }
 }
 
