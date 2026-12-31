@@ -11,6 +11,7 @@ import type {
   AiProvider,
   AiSearchDto,
   AiSnapshotDto,
+  AiTestAlertResult,
   AiUsageDto,
 } from './types';
 import { AI_NAME_MAX } from './types';
@@ -297,6 +298,13 @@ export function mockRemoveAiAccount(id: string, keepLines: boolean): AiSnapshotD
     accounts: snapshot.accounts.filter((value) => value.id !== id),
     sessions: snapshot.sessions.filter((value) => value.accountId !== id),
   });
+}
+
+export function mockTestAiAlert(id: string, connected: boolean): AiTestAlertResult {
+  if (!connected) return 'disconnected';
+  return current().accounts.some((account) => account.id === id && account.alertsEnabled)
+    ? 'received'
+    : 'alertsOff';
 }
 
 export function mockRefreshAiUsage(id: string): AiSnapshotDto {

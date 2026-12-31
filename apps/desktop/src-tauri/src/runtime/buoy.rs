@@ -515,17 +515,29 @@ impl BuoyRuntime {
             .iter()
             .filter(|action| matches!(action.kind, ActionKind::Seen(_)))
         {
+            if let (Some(ai), Some(id)) = (&ai, self.host.test_receipt(action)) {
+                ai.finish_test_alert(id, true);
+            }
             self.host.action(action, now.up, || None);
         }
         if refresh {
             self.revision = revision;
-            let snapshot = ai
+            let mut snapshot = ai
                 .as_ref()
                 .map_or_else(Snapshot::default, |ai| ai.buoy_snapshot());
             self.observe_welcome(nonce, now.up, &snapshot);
+            let test = snapshot.test.as_ref().map(|test| test.id);
+            if self.welcome.is_some_and(|(_, until)| now.up < until) {
+                snapshot.test = None;
+            }
             let messages = self
                 .host
                 .refresh(nonce, &snapshot, now, platform::local_date_time());
+            if let (Some(ai), Some(id)) = (&ai, test) {
+                if self.host.active_test() != Some(id) {
+                    ai.finish_test_alert(id, false);
+                }
+            }
             for message in messages {
                 let sequence = session.next_outbound_sequence();
                 session.send_buoy(link, &message)?;

@@ -4,7 +4,9 @@
 
 use tauri::State;
 
-use crate::ai::service::{AccountChange, AiService, HookPreviewDto, NewAccount, Snapshot};
+use crate::ai::service::{
+    AccountChange, AiService, HookPreviewDto, NewAccount, Snapshot, TestAlertResult,
+};
 use crate::ai::store::AccountError;
 
 fn code(error: AccountError) -> String {
@@ -46,6 +48,17 @@ pub fn remove_ai_account(
 #[tauri::command]
 pub fn refresh_ai_usage(ai: State<'_, AiService>, id: String) -> Result<Snapshot, String> {
     ai.refresh(&id).map_err(code)
+}
+
+#[tauri::command]
+pub async fn test_ai_alert(
+    ai: State<'_, AiService>,
+    id: String,
+) -> Result<TestAlertResult, String> {
+    let ai = ai.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ai.test_alert(&id))
+        .await
+        .map_err(|_| "testAlertFailed".to_string())
 }
 
 #[tauri::command]

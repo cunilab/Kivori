@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  getBuoySettings,
   retryAiHookTrust,
   getAiSnapshot,
   installAiHooks,
@@ -29,6 +30,7 @@ vi.mock('../../../lib/ipc', async (original) => {
   const actual = await original<typeof import('../../../lib/ipc')>();
   return {
     ...actual,
+    getBuoySettings: vi.fn(actual.getBuoySettings),
     retryAiHookTrust: vi.fn(actual.retryAiHookTrust),
     getAiSnapshot: vi.fn(actual.getAiSnapshot),
     installAiHooks: vi.fn(actual.installAiHooks),
@@ -551,7 +553,7 @@ describe('AI accounts', () => {
     },
   );
 
-  it('keeps Remove and Test off while the card is busy', async () => {
+  it('keeps Remove and Read usage again off while the card is busy', async () => {
     let finish = (): void => {};
     const pending = new Promise<void>((resolve) => (finish = resolve));
     vi.mocked(refreshAiUsage).mockImplementationOnce(async () => {
@@ -561,7 +563,7 @@ describe('AI accounts', () => {
     const user = open('?ai=sample');
     render(<AiPage />);
     const home = await card('Claude Code · Home');
-    const test = within(home).getByRole('button', { name: 'Test: Claude Code · Home' });
+    const test = within(home).getByRole('button', { name: 'Read usage again: Claude Code · Home' });
     const remove = within(home).getByRole('button', { name: 'Remove: Claude Code · Home' });
     await user.click(test);
     expect(test).toBeDisabled();
@@ -961,16 +963,52 @@ describe('AI accounts', () => {
     expect(form).not.toHaveTextContent(note);
   });
 
-  it('tests an account by showing its level and a sample alert', async () => {
-    const user = open('?ai=sample');
+  it('tests the link to Buoy without refreshing usage or changing agent activity', async () => {
+    const user = open('?preview=usage-display&ai=sample');
     render(<AiPage />);
     const home = await card('Claude Code · Home');
-    await user.click(within(home).getByRole('button', { name: 'Test: Claude Code · Home' }));
-    const result = await within(home).findByTestId('test-result');
-    const [level, alert] = within(result).getAllByRole('img');
-    expect(level).toHaveAttribute('data-tone', 'amber');
-    expect(alert).toHaveAccessibleName(/^Needs you: Claude, Home, needs you/);
-    expect(result).toHaveTextContent('Sample alert');
+    const before = mockAiSnapshot();
+    await user.click(within(home).getByRole('button', { name: 'Test alert: Claude Code · Home' }));
+    expect(await within(home).findByText('Buoy received the test.')).toBeVisible();
+    expect(home).toHaveTextContent(/Quiet mode hides and silences alerts/);
+    expect(home).toHaveTextContent(/Hold Buoy to leave Quiet mode/);
+    expect(within(home).queryByRole('img')).not.toBeInTheDocument();
+    expect(mockAiSnapshot()).toEqual(before);
+  });
+
+  it.each([
+    ['', 'Claude Code · Home', 'Buoy is not connected.'],
+    ['?preview=usage-display', 'Codex · Side', 'Alerts are off for this account.'],
+  ])('explains why the test could not run', async (preview, title, message) => {
+    const user = open(preview ? `${preview}&ai=sample` : '?ai=sample');
+    render(<AiPage />);
+    const row = await card(title);
+    await user.click(within(row).getByRole('button', { name: `Test alert: ${title}` }));
+    expect(await within(row).findByText(message)).toBeVisible();
+  });
+
+  it('offers the Quiet hold hint only when hold is set to Quiet mode', async () => {
+    const user = open('?preview=usage-display&ai=sample');
+    const settings = await getBuoySettings();
+    vi.mocked(getBuoySettings).mockResolvedValueOnce({ ...settings, hold: 'lock' });
+    render(<AiPage />);
+    const home = await card('Claude Code · Home');
+    await user.click(within(home).getByRole('button', { name: 'Test alert: Claude Code · Home' }));
+    expect(await within(home).findByText('Buoy received the test.')).toBeVisible();
+    expect(home).toHaveTextContent(/Quiet mode hides and silences alerts/);
+    expect(home).not.toHaveTextContent(/Hold Buoy/);
+  });
+
+  it('can test an alert when usage reading is off', async () => {
+    const user = open('?preview=usage-display&ai=sample');
+    render(<AiPage />);
+    const home = await card('Claude Code · Home');
+    await user.click(within(home).getByRole('switch', { name: /^Read usage:/ }));
+    const refresh = within(home).getByRole('button', { name: /^Read usage again:/ });
+    await waitFor(() => expect(refresh).toBeDisabled());
+    await user.click(within(home).getByRole('button', { name: /^Test alert:/ }));
+    expect(await within(home).findByText('Buoy received the test.')).toBeVisible();
+    expect(refreshAiUsage).not.toHaveBeenCalled();
   });
 
   it('renames and removes an account', async () => {

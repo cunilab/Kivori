@@ -46,10 +46,17 @@ pub struct AgentReading {
     pub started_at: Option<u64>,
 }
 
+#[derive(Clone, Debug)]
+pub struct TestAlert {
+    pub id: u64,
+    pub account: String,
+}
+
 #[derive(Default)]
 pub struct Snapshot {
     pub accounts: Vec<Reading>,
     pub sessions: Vec<AgentReading>,
+    pub test: Option<TestAlert>,
 }
 
 fn left(window: &UsageWindow) -> Option<u8> {
@@ -188,6 +195,7 @@ fn state(state: SessionState) -> (u8, AgentState) {
 
 enum Subject {
     Agent(Request),
+    Test(u64),
     Usage {
         account: String,
         windows: Vec<(WindowKind, Option<u64>)>,
@@ -213,6 +221,7 @@ impl Notice {
                     agent.key == *key && agent.since == *since && agent.state == expected
                 })
             }
+            Subject::Test(id) => snapshot.test.as_ref().is_some_and(|test| test.id == *id),
             Subject::Usage { account, windows } => snapshot.accounts.iter().any(|reading| {
                 reading.id == *account
                     && reading.enabled
@@ -487,6 +496,14 @@ impl Host {
             .iter()
             .find(|(agent, _)| self.pending(&agent.key, agent.since, now.up));
         let end = self.current.as_ref().is_some_and(|current| {
+            if matches!(current.notice.subject, Subject::Test(_)) {
+                return need.is_some()
+                    || self
+                        .notices
+                        .iter()
+                        .any(|notice| notice.still_true(snapshot, now.wall))
+                    || !current.notice.still_true(snapshot, now.wall);
+            }
             if let (AlertKind::NeedsYou, Subject::Agent((key, since))) =
                 (current.notice.kind, &current.notice.subject)
             {
@@ -522,7 +539,18 @@ impl Host {
             } else {
                 self.notices
                     .retain(|notice| notice.still_true(snapshot, now.wall));
-                self.notices.pop_front()
+                self.notices.pop_front().or_else(|| {
+                    let test = snapshot.test.as_ref()?;
+                    let account = snapshot
+                        .accounts
+                        .iter()
+                        .find(|account| account.id == test.account)?;
+                    Some(Notice {
+                        name: display_name(account, &snapshot.accounts),
+                        kind: AlertKind::NeedsYou,
+                        subject: Subject::Test(test.id),
+                    })
+                })
             };
             if let Some(notice) = next {
                 self.next_alert = self.next_alert.wrapping_add(1).max(1);
@@ -544,6 +572,22 @@ impl Host {
             if current.notice.kind == AlertKind::NeedsYou || !current.seen {
                 result.push(current.wire(session, current.notice.kind));
             }
+        }
+    }
+
+    pub fn active_test(&self) -> Option<u64> {
+        match self.current.as_ref()?.notice.subject {
+            Subject::Test(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn test_receipt(&self, action: Action) -> Option<u64> {
+        let current = self.current.as_ref()?;
+        if self.session == Some(action.session) && action.kind == ActionKind::Seen(current.id) {
+            self.active_test()
+        } else {
+            None
         }
     }
 
@@ -581,7 +625,7 @@ impl Host {
                 .filter(|current| current.id == id && current.notice.kind == AlertKind::NeedsYou)
                 .and_then(|current| match &current.notice.subject {
                     Subject::Agent(request) => Some(request.clone()),
-                    Subject::Usage { .. } => None,
+                    Subject::Usage { .. } | Subject::Test(_) => None,
                 }),
             ActionKind::OpenAlert(id) => self
                 .alert_handles
@@ -641,6 +685,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn real_alerts_preempt_a_test_and_never_wait_behind_one() {
+        for state in [SessionState::NeedsYou, SessionState::Finished] {
+            let mut host = Host::default();
+            let mut snap = Snapshot {
+                accounts: vec![account()],
+                test: Some(TestAlert {
+                    id: 7,
+                    account: account().id,
+                }),
+                ..Snapshot::default()
+            };
+            let first = notice(&host.refresh(1, &snap, at(1), None), AlertKind::NeedsYou).unwrap();
+            assert_eq!(host.active_test(), Some(7));
+            snap.sessions.push(agent(state, 2));
+            let messages = host.refresh(1, &snap, at(2), None);
+            let kind = if state == SessionState::Finished {
+                AlertKind::Finished
+            } else {
+                AlertKind::NeedsYou
+            };
+            let real = notice(&messages, kind).unwrap();
+            assert!(real.id > first.id);
+            assert_eq!(notice(&messages, AlertKind::Cleared).unwrap().id, first.id);
+            assert_eq!(host.active_test(), None);
+            let late = Action {
+                session: 1,
+                id: 0,
+                kind: ActionKind::Seen(first.id),
+            };
+            assert_eq!(host.test_receipt(late), None);
+
+            snap.test.as_mut().unwrap().id = 8;
+            let next = host.refresh(1, &snap, at(3), None);
+            assert_eq!(notice(&next, kind), Some(real));
+            assert_eq!(host.active_test(), None);
+        }
+    }
+
+    #[test]
     fn rounds_and_expires_windows_like_the_preview() {
         let mut reading = account();
         reading.usage.windows = vec![UsageWindow {
@@ -666,6 +749,7 @@ mod tests {
     fn agent_open_works_after_later_and_after_opening_but_only_for_the_seen_request() {
         let mut host = Host::default();
         let mut snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             sessions: vec![agent(SessionState::NeedsYou, 1)],
         };
@@ -713,6 +797,7 @@ mod tests {
     fn pending_focus_keeps_refreshing_and_retries_return_the_same_waiting_result() {
         let mut host = Host::default();
         let snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             sessions: vec![agent(SessionState::NeedsYou, 0)],
         };
@@ -746,6 +831,7 @@ mod tests {
     fn a_transient_notice_keeps_its_display_time_after_a_late_receipt() {
         let mut host = Host::default();
         let mut snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             sessions: vec![agent(SessionState::Working, 0)],
         };
@@ -775,6 +861,7 @@ mod tests {
     fn low_waits_for_current_readings_and_is_checked_again_before_showing() {
         let mut host = Host::default();
         let mut snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             sessions: vec![agent(SessionState::NeedsYou, 0)],
         };
@@ -801,6 +888,7 @@ mod tests {
     fn a_queued_usage_notice_survives_small_reset_shifts_for_the_same_window() {
         let mut host = Host::default();
         let mut snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             sessions: vec![agent(SessionState::NeedsYou, 0)],
         };
@@ -826,6 +914,7 @@ mod tests {
         for (used_in_the_evening, announced) in [(0.0, false), (30.0, true)] {
             let mut host = Host::default();
             let mut snap = Snapshot {
+                test: None,
                 accounts: vec![account()],
                 ..Snapshot::default()
             };
@@ -851,6 +940,7 @@ mod tests {
     fn a_used_window_corrected_to_zero_still_announces_its_reset() {
         let mut host = Host::default();
         let mut snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             ..Snapshot::default()
         };
@@ -873,6 +963,7 @@ mod tests {
     fn only_a_new_window_emits_a_reset_notice() {
         let mut host = Host::default();
         let mut snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             ..Snapshot::default()
         };
@@ -896,6 +987,7 @@ mod tests {
             let mut waiting = agent(SessionState::NeedsYou, 0);
             waiting.key.session = "waiting".into();
             let mut snap = Snapshot {
+                test: None,
                 accounts: vec![account()],
                 sessions: vec![waiting, agent(SessionState::Working, 0)],
             };
@@ -954,6 +1046,7 @@ mod tests {
     fn later_survives_reconnect_and_open_retries_cannot_focus_twice() {
         let mut host = Host::default();
         let snap = Snapshot {
+            test: None,
             accounts: vec![account()],
             sessions: vec![AgentReading {
                 key: AgentKey {

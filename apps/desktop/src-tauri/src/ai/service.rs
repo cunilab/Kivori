@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,25 @@ const VERSIONS_EVERY: u64 = 60 * 60_000;
 const CLOCK_SET: u64 = 1_000;
 /// How many folders a search asks about at the same time.
 const ASKED_AT_ONCE: usize = 4;
+const TEST_ALERT_MS: u64 = 5_000;
+const TEST_ALERT_RECEIPT: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TestAlertResult {
+    Received,
+    Disconnected,
+    AlertsOff,
+    AlreadyRunning,
+    NotReceived,
+}
+
+#[derive(Debug)]
+struct PendingTestAlert {
+    request: super::buoy::TestAlert,
+    until: u64,
+    receipt: Option<mpsc::Sender<TestAlertResult>>,
+}
 
 /// Reads one account's usage and, given its alert lines, looks at how they stand. Replaced in tests.
 pub type Reader = dyn Fn(Provider, Option<&Path>, Option<&Alerts>) -> Result<Vec<UsageWindow>, UsageProblem>
@@ -238,6 +257,8 @@ struct State {
     reading: HashMap<Key, Reading>,
     store: AccountStore,
     sessions: Sessions,
+    test_alert: Option<PendingTestAlert>,
+    next_test_alert: u64,
     usage: HashMap<String, Usage>,
     heard: HashMap<String, u64>,
     versions: HashMap<Provider, Version>,
@@ -270,6 +291,23 @@ struct Search {
 }
 
 impl State {
+    fn cancel_test_alert(&mut self, result: TestAlertResult) {
+        if let Some(receipt) = self.test_alert.take().and_then(|test| test.receipt) {
+            let _ = receipt.send(result);
+        }
+    }
+
+    fn clear_account_alerts(&mut self, id: &str) {
+        self.sessions.remove_account(id);
+        if self
+            .test_alert
+            .as_ref()
+            .is_some_and(|test| test.request.account == id)
+        {
+            self.cancel_test_alert(TestAlertResult::AlertsOff);
+        }
+    }
+
     fn usage_dto(&self, account: &Account, now: u64) -> UsageDto {
         let usage = self.usage.get(&account.id);
         let billed = account.usage_billed.then_some(UsageProblem::CostReported);
@@ -492,6 +530,8 @@ impl AiService {
                     reading: HashMap::new(),
                     store,
                     sessions: Sessions::default(),
+                    test_alert: None,
+                    next_test_alert: 0,
                     usage: HashMap::new(),
                     heard: HashMap::new(),
                     versions: HashMap::new(),
@@ -570,6 +610,7 @@ impl AiService {
             return;
         }
         state.generation = generation;
+        state.cancel_test_alert(TestAlertResult::Disconnected);
         state.sessions = Sessions::default();
         state.usage.clear();
         state.heard.clear();
@@ -640,6 +681,7 @@ impl AiService {
             let mut state = lock(&self.shared.state);
             state.generation = None;
             state.stopping = true;
+            state.cancel_test_alert(TestAlertResult::Disconnected);
             state.store.retry_save();
             self.shared.demand_changed.notify_one();
         }
@@ -649,13 +691,17 @@ impl AiService {
     fn publish(&self) -> Snapshot {
         // Wake the native reader as soon as in-memory state changes. The webview snapshot
         // also checks hook files and can take longer.
-        self.shared
-            .buoy_revision
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.refresh_buoy();
         let _turn = lock(&self.shared.publishing);
         let snapshot = self.snapshot();
         (self.shared.notify)(&snapshot);
         snapshot
+    }
+
+    fn refresh_buoy(&self) {
+        self.shared
+            .buoy_revision
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn target(&self, state: &State, account: &Account) -> Target {
@@ -756,7 +802,14 @@ impl AiService {
         use super::buoy::{AgentKey, AgentReading, Reading, Snapshot};
 
         let now = (self.shared.clock)().up;
-        let state = lock(&self.shared.state);
+        let mut state = lock(&self.shared.state);
+        if state
+            .test_alert
+            .as_ref()
+            .is_some_and(|test| now >= test.until)
+        {
+            state.cancel_test_alert(TestAlertResult::NotReceived);
+        }
         let accounts = state
             .store
             .accounts()
@@ -789,7 +842,84 @@ impl AiService {
                 started_at: session.started_at,
             })
             .collect();
-        Snapshot { accounts, sessions }
+        let test = state.test_alert.as_ref().map(|test| test.request.clone());
+        Snapshot {
+            accounts,
+            sessions,
+            test,
+        }
+    }
+
+    pub fn test_alert(&self, account: &str) -> TestAlertResult {
+        let (id, receipt) = match self.begin_test_alert(account) {
+            Ok(test) => test,
+            Err(result) => return result,
+        };
+        match receipt.recv_timeout(TEST_ALERT_RECEIPT) {
+            Ok(result) => result,
+            Err(_) => {
+                self.finish_test_alert(id, false);
+                receipt.try_recv().unwrap_or(TestAlertResult::NotReceived)
+            }
+        }
+    }
+
+    fn begin_test_alert(
+        &self,
+        account: &str,
+    ) -> Result<(u64, mpsc::Receiver<TestAlertResult>), TestAlertResult> {
+        let now = (self.shared.clock)().up;
+        let mut state = lock(&self.shared.state);
+        if state.generation.is_none() {
+            return Err(TestAlertResult::Disconnected);
+        }
+        if !state
+            .store
+            .get(account)
+            .is_some_and(|account| account.alerts_enabled)
+        {
+            return Err(TestAlertResult::AlertsOff);
+        }
+        if let Some(test) = &state.test_alert {
+            if now < test.until {
+                return Err(TestAlertResult::AlreadyRunning);
+            }
+            state.cancel_test_alert(TestAlertResult::NotReceived);
+        }
+        let (sender, receipt) = mpsc::channel();
+        state.next_test_alert = state.next_test_alert.wrapping_add(1);
+        let id = state.next_test_alert;
+        state.test_alert = Some(PendingTestAlert {
+            request: super::buoy::TestAlert {
+                id,
+                account: account.to_string(),
+            },
+            until: now + TEST_ALERT_MS,
+            receipt: Some(sender),
+        });
+        self.refresh_buoy();
+        Ok((id, receipt))
+    }
+
+    /// A receipt says the device took the frame. Its screen and buzzer are local to Buoy.
+    pub fn finish_test_alert(&self, id: u64, received: bool) {
+        let now = (self.shared.clock)().up;
+        let mut state = lock(&self.shared.state);
+        let Some(test) = state
+            .test_alert
+            .as_mut()
+            .filter(|test| test.request.id == id)
+        else {
+            return;
+        };
+        if received && now < test.until {
+            if let Some(receipt) = test.receipt.take() {
+                let _ = receipt.send(TestAlertResult::Received);
+            }
+        } else if !received {
+            state.cancel_test_alert(TestAlertResult::NotReceived);
+            self.refresh_buoy();
+        }
     }
 
     /// Looks up local process metadata only for an action targeting this agent.
@@ -1417,7 +1547,7 @@ impl AiService {
                 state.forget_trust(&change.id);
             }
             if !change.alerts_enabled {
-                state.sessions.remove_account(&change.id);
+                state.clear_account_alerts(&change.id);
             }
             let turned_on = change.usage_enabled && !before;
             if turned_on {
@@ -1459,7 +1589,7 @@ impl AiService {
             may_forget(removed, account.alerts_enabled, keep_lines)
                 .map_err(|error| error.report())?;
             state.store.remove(id).map_err(|error| error.code())?;
-            state.sessions.remove_account(id);
+            state.clear_account_alerts(id);
             state.usage.remove(id);
             state.heard.remove(id);
             state.trust.remove(id);
@@ -1468,7 +1598,7 @@ impl AiService {
         Ok(self.publish())
     }
 
-    /// Reads now, for the "test" button.
+    /// Reads now, for the usage refresh button.
     pub fn refresh(&self, id: &str) -> Result<Snapshot, AccountError> {
         {
             let state = lock(&self.shared.state);
@@ -1664,7 +1794,7 @@ impl AiService {
                 .store
                 .set_alerts(id, false)
                 .map_err(|error| error.code())?;
-            state.sessions.remove_account(id);
+            state.clear_account_alerts(id);
             state.forget_trust(id);
         }
         Ok(self.publish())
@@ -2621,6 +2751,93 @@ mod tests {
             assert_eq!(cleared.kind, AlertKind::Cleared);
             assert_eq!(cleared.id, alert.id);
         }
+    }
+
+    #[test]
+    fn an_acknowledged_test_alert_expires_without_creating_agent_work() {
+        use kivori_protocol::buoy::{Action, ActionKind, AlertKind};
+        use kivori_protocol::Message;
+
+        let setup = setup();
+        let id = setup.account("work");
+        setup.answer(&id, Ok(window(10.0)));
+        let other = setup.account("play");
+        setup.answer(&other, Ok(window(10.0)));
+        let initial = setup.dto(&id);
+        let mut host = super::super::buoy::Host::default();
+        let refresh = |host: &mut super::super::buoy::Host| {
+            let messages = host.refresh(1, &setup.service.buoy_snapshot(), setup.now(), None);
+            assert!(messages.iter().any(|message| {
+                matches!(message, Message::BuoyAgents(agents) if agents.total == 0)
+            }));
+            messages.into_iter().find_map(|message| match message {
+                Message::BuoyAlert(alert) => Some(alert),
+                _ => None,
+            })
+        };
+        let (test, receipt) = setup.service.begin_test_alert(&id).unwrap();
+        assert_eq!(
+            setup.service.begin_test_alert(&id).unwrap_err(),
+            TestAlertResult::AlreadyRunning
+        );
+        let alert = refresh(&mut host).unwrap();
+        assert_eq!(alert.kind, AlertKind::NeedsYou);
+        assert_eq!(alert.name.text(), "Claude work");
+        assert!(receipt.try_recv().is_err());
+        let mut action = Action {
+            session: 2,
+            id: 0,
+            kind: ActionKind::Seen(alert.id),
+        };
+        assert_eq!(host.test_receipt(action), None);
+        action.session = 1;
+        assert_eq!(host.test_receipt(action), Some(test));
+        setup.service.finish_test_alert(test, true);
+        host.action(action, setup.now().up, || None);
+        assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::Received);
+        setup.pass(TEST_ALERT_MS - 1);
+        assert_eq!(refresh(&mut host), Some(alert));
+        setup.pass(1);
+        let cleared = refresh(&mut host).unwrap();
+        assert_eq!((cleared.kind, cleared.id), (AlertKind::Cleared, alert.id));
+        assert!(refresh(&mut host).is_none());
+        assert!(setup.service.snapshot().sessions.is_empty());
+        assert_eq!(setup.dto(&id).last_event_at, initial.last_event_at);
+        assert_eq!(setup.dto(&id).usage.read_at, initial.usage.read_at);
+    }
+
+    #[test]
+    fn disabling_alerts_or_disconnect_cancels_the_test_and_its_receipt() {
+        let setup = setup();
+        let id = setup.account("work");
+        setup.answer(&id, Ok(window(10.0)));
+        let (first, receipt) = setup.service.begin_test_alert(&id).unwrap();
+        setup.service.remove_hooks(&id).unwrap();
+        assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::AlertsOff);
+        assert_eq!(setup.service.test_alert(&id), TestAlertResult::AlertsOff);
+        assert!(setup.service.buoy_snapshot().test.is_none());
+        setup
+            .service
+            .update(&AccountChange {
+                id: id.clone(),
+                name: "work".into(),
+                usage_enabled: true,
+                alerts_enabled: true,
+            })
+            .unwrap();
+        let (second, receipt) = setup.service.begin_test_alert(&id).unwrap();
+        setup.service.finish_test_alert(first, true);
+        assert!(receipt.try_recv().is_err());
+        setup.service.finish_test_alert(second, false);
+        assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::NotReceived);
+        assert!(setup.service.buoy_snapshot().test.is_none());
+        let (_, receipt) = setup.service.begin_test_alert(&id).unwrap();
+        setup.service.finish_test_alert(second, true);
+        assert!(receipt.try_recv().is_err());
+        setup.service.set_demand(None);
+        assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::Disconnected);
+        assert_eq!(setup.service.test_alert(&id), TestAlertResult::Disconnected);
+        assert!(setup.service.buoy_snapshot().test.is_none());
     }
 
     #[test]

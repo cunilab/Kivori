@@ -152,6 +152,11 @@ function Accounts({
         />
       ))}
       {accounts.length ? (
+        <p id="ai-test-alert-help" className="text-sm text-muted-foreground">
+          {t.testAlert.help}
+        </p>
+      ) : null}
+      {accounts.length ? (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {accounts.map((account) => (
             <AccountCard

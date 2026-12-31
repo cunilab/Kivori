@@ -268,7 +268,7 @@ export const strings = {
       stale: 'Last good reading: {when}.',
       problem: {
         notInstalled: '{tool} was not found on this computer.',
-        signedOut: 'Signed out. Sign in with {tool}, then test again.',
+        signedOut: 'Signed out. Sign in with {tool}, then read usage again.',
         timeout: '{tool} did not answer in time.',
         noAnswer: '{tool} gave no answer. Kivori tries again later, waiting longer each time.',
         badFormat:
@@ -281,7 +281,8 @@ export const strings = {
     },
     switches: { usage: 'Read usage', alerts: 'Alerts' },
     actions: {
-      test: 'Test',
+      testAlert: 'Test alert',
+      readAgain: 'Read usage again',
       rename: 'Rename',
       save: 'Save',
       cancel: 'Cancel',
@@ -291,6 +292,17 @@ export const strings = {
       addLines: 'Add lines',
       updateLines: 'Update lines',
       turnOff: 'Turn off',
+    },
+    testAlert: {
+      help: 'Test alert checks the link from Kivori to Buoy. It does not check the agent’s alert lines.',
+      sending: 'Sending a test alert…',
+      received: 'Buoy received the test.',
+      disconnected: 'Buoy is not connected.',
+      alertsOff: 'Alerts are off for this account.',
+      alreadyRunning: 'A test alert is already running.',
+      notReceived: 'Buoy did not confirm the test.',
+      quiet: 'If you saw or heard nothing, Quiet mode hides and silences alerts.',
+      leaveQuiet: 'Hold Buoy to leave Quiet mode.',
     },
     hooks: {
       installed: 'Alert lines are in place.',
@@ -322,7 +334,6 @@ export const strings = {
       folderDefault: 'The tool’s own default folder',
       folderOther: 'Another folder',
       folderPath: 'Full path of the folder',
-      sample: 'Sample alert',
       usageOn: 'Read usage starts on.',
       signIn: 'Sign in with the tool’s own steps. Kivori never sees or stores your password.',
       signInDefault: { claude: 'Run claude, then type /login.', codex: 'Run codex login.' },

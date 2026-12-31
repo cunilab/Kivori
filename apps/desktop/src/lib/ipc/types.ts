@@ -955,6 +955,15 @@ export interface BuoySettingsDto {
 export const AI_PROVIDERS = ['claude', 'codex'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
+export const AI_TEST_ALERT_RESULTS = [
+  'received',
+  'disconnected',
+  'alertsOff',
+  'alreadyRunning',
+  'notReceived',
+] as const;
+export type AiTestAlertResult = (typeof AI_TEST_ALERT_RESULTS)[number];
+
 /** Which limit a window is. `scoped` is a narrower weekly limit (for example one model). */
 export const AI_WINDOW_KINDS = ['fiveHour', 'weekly', 'scoped', 'other'] as const;
 export type AiWindowKind = (typeof AI_WINDOW_KINDS)[number];

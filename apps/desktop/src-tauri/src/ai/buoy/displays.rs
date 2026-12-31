@@ -686,6 +686,7 @@ mod tests {
         used: f64,
     ) -> Snapshot {
         Snapshot {
+            test: None,
             sessions: vec![],
             accounts: vec![AccountReading {
                 id: "account".into(),

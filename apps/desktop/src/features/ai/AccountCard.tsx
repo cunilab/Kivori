@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog,
@@ -24,17 +25,23 @@ import { Label } from '@kivori/ui/components/label';
 import { Switch } from '@kivori/ui/components/switch';
 import { format, strings } from '@/lib/i18n/strings';
 import {
+  getBuoySettings,
   installAiHooks,
   previewAiHooks,
   refreshAiUsage,
   removeAiAccount,
   removeAiHooks,
   retryAiHookTrust,
+  testAiAlert,
   updateAiAccount,
 } from '@/lib/ipc';
-import { AI_NAME_MAX, type AiAccountDto, type AiHookPreviewDto } from '@/lib/ipc/types';
+import {
+  AI_NAME_MAX,
+  type AiAccountDto,
+  type AiHookPreviewDto,
+  type AiTestAlertResult,
+} from '@/lib/ipc/types';
 import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
-import { BuoyScreen } from './BuoyScreen';
 import { duration, outdated, percentLeft, when, windowName } from './buoy';
 import { errorText, movesAnotherHook } from './errors';
 
@@ -175,36 +182,6 @@ function Alerts({
   );
 }
 
-/** Shows the selected account's level and a sample alert. */
-function TestResult({ account, now }: { account: AiAccountDto; now: number }): ReactElement {
-  const snapshot = {
-    accounts: [account],
-    sessions: [
-      {
-        id: 'sample',
-        accountId: account.id,
-        state: 'needsYou' as const,
-        since: now,
-        startedAt: now,
-      },
-    ],
-  };
-  return (
-    <div className="flex flex-wrap items-start gap-4" data-testid="test-result">
-      {(['level', 'need'] as const).map((screen) => (
-        <figure key={screen} className="w-32 space-y-1">
-          <div className="rounded-full bg-neutral-800 p-1.5">
-            <BuoyScreen screen={screen} snapshot={snapshot} accountId={account.id} now={now} />
-          </div>
-          <figcaption className="text-center text-xs text-muted-foreground">
-            {screen === 'level' ? t.preview.screens.level : t.add.sample}
-          </figcaption>
-        </figure>
-      ))}
-    </div>
-  );
-}
-
 export function AccountCard({
   account,
   now,
@@ -229,7 +206,8 @@ export function AccountCard({
   const [removing, setRemoving] = useState(false);
   const [removalProblem, setRemovalProblem] = useState<string | null>(null);
   const [checkingTrust, setCheckingTrust] = useState(false);
-  const [tested, setTested] = useState(false);
+  const [test, setTest] = useState<{ result: AiTestAlertResult; quietHold: boolean } | null>(null);
+  const [testing, setTesting] = useState(false);
   const [busy, setBusy] = useState(false);
   // Lock before React has rendered the disabled controls.
   const running = useRef(false);
@@ -255,6 +233,20 @@ export function AccountCard({
     updateAiAccount({ id, name, usageEnabled, alertsEnabled, ...next });
   const showLines = (): void => {
     if (!preview) tryAlerts(async () => setPreview(await previewAiHooks(id)));
+  };
+
+  const sendTest = async (): Promise<void> => {
+    setTest(null);
+    setTesting(true);
+    try {
+      const result = await testAiAlert(id);
+      const settings = result === 'received' ? await getBuoySettings().catch(() => null) : null;
+      setTest({ result, quietHold: settings?.hold === 'quiet' });
+    } catch {
+      setTest({ result: 'notReceived', quietHold: false });
+    } finally {
+      setTesting(false);
+    }
   };
 
   const removeFromDialog = (action: () => Promise<unknown>, close: () => void): void => {
@@ -305,6 +297,16 @@ export function AccountCard({
               onCheckedChange={(checked) => run(() => change({ usageEnabled: checked }))}
             />
             <Label htmlFor={`${id}-usage`}>{t.switches.usage}</Label>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`${t.actions.readAgain}: ${title}`}
+              title={t.actions.readAgain}
+              disabled={busy || !usageEnabled || usage.reading}
+              onClick={() => run(() => refreshAiUsage(id))}
+            >
+              <RefreshCw aria-hidden />
+            </Button>
           </div>
           <div className="flex items-center gap-2">
             <Switch
@@ -350,14 +352,12 @@ export function AccountCard({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || usage.reading}
-              aria-label={`${t.actions.test}: ${title}`}
-              onClick={() => {
-                setTested(true);
-                if (usageEnabled) run(() => refreshAiUsage(id));
-              }}
+              disabled={busy || testing}
+              aria-label={`${t.actions.testAlert}: ${title}`}
+              aria-describedby="ai-test-alert-help"
+              onClick={() => void sendTest()}
             >
-              {t.actions.test}
+              {t.actions.testAlert}
             </Button>
             <Button
               size="sm"
@@ -398,7 +398,15 @@ export function AccountCard({
           </form>
         )}
 
-        {tested ? <TestResult account={account} now={now} /> : null}
+        <div role="status" className="space-y-1 text-sm text-muted-foreground">
+          {testing ? <p>{t.testAlert.sending}</p> : null}
+          {test ? <p>{t.testAlert[test.result]}</p> : null}
+          {test?.result === 'received' ? (
+            <p>
+              {t.testAlert.quiet} {test.quietHold ? t.testAlert.leaveQuiet : null}
+            </p>
+          ) : null}
+        </div>
       </CardContent>
 
       <AlertDialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>

@@ -8,6 +8,7 @@ import {
   AI_SEARCH_STATES,
   AI_PROVIDERS,
   AI_SESSION_STATES,
+  AI_TEST_ALERT_RESULTS,
   AI_USAGE_PROBLEMS,
   AI_WINDOW_KINDS,
   BRIGHTNESS_STEPS,
@@ -866,6 +867,10 @@ export function isActivityEvent(raw: unknown): raw is ActivityEventDto {
 // Paths and hook lines are longer than labels, but still bounded.
 const MAX_AI_PATH = 32 * 1024;
 const MAX_AI_LINES = 64 * 1024;
+
+export function parseAiTestAlertResult(value: unknown) {
+  return oneOf('AI test alert result', AI_TEST_ALERT_RESULTS, value);
+}
 
 /** A Unix time in milliseconds. */
 function time(name: string, value: unknown): number {
