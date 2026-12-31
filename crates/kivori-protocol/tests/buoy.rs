@@ -55,13 +55,44 @@ fn pip_keeps_the_same_negotiated_features_at_every_minor() {
     let pip = Capabilities::MASCOT_INTERACTION
         .union(Capabilities::PRODUCT_IDENTITY_V1)
         .union(Capabilities::HOST_TAKEOVERS_V1);
-    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 9);
-    for minor in [5, 6, 7, 8] {
+    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 10);
+    for minor in [5, 6, 7, 8, 9, 10] {
         assert_eq!(
-            negotiate(9, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
+            negotiate(10, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
             (minor, pip)
         );
     }
+}
+
+#[test]
+fn token_totals_fit_the_wire_and_downgrade_to_an_unknown_reading() {
+    let base = Capabilities::BUOY_LINK_V1.union(Capabilities::BUOY_DISPLAYS_V1);
+    let tokens = base.union(Capabilities::USAGE_TOKENS_V1);
+    assert_eq!(negotiate(10, 9, tokens, tokens), (9, base));
+    assert_eq!(negotiate(9, 10, base, tokens), (9, base));
+    assert_eq!(negotiate(10, 10, tokens, tokens), (10, tokens));
+    let usage = Usage {
+        session: u32::MAX,
+        count: 12,
+        accounts: [Account {
+            name: Name::from_text("OpenCode"),
+            headline: Limit::NoLimit { tokens: u64::MAX },
+            ..Account::default()
+        }; 12],
+    };
+    let mut wire = Vec::<u8, MAX_WIRE>::new();
+    let mut decoded = Vec::<u8, MAX_FRAME>::new();
+    let new = Message::BuoyUsage(usage);
+    encode_message(&new, ProtocolVersion::new(0, 10), 7, &mut wire).unwrap();
+    assert_eq!(
+        decode_message(&wire[..wire.len() - 1], &mut decoded, &[0])
+            .unwrap()
+            .1,
+        new
+    );
+    assert!(usage.for_legacy_usage().accounts.iter().all(|account| {
+        account.name.text() == "OpenCode" && account.headline == Limit::Unknown
+    }));
 }
 
 #[test]

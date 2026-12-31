@@ -55,6 +55,10 @@ pub enum Limit {
         left: u8,
         valid_ms: u16,
     },
+    /// No reported limit. Only sent with USAGE_TOKENS_V1.
+    NoLimit {
+        tokens: u64,
+    },
 }
 
 impl Limit {
@@ -89,11 +93,31 @@ pub struct Account {
     pub headline: Limit,
 }
 
+impl Account {
+    #[must_use]
+    pub fn for_legacy_usage(mut self) -> Self {
+        if matches!(self.headline, Limit::NoLimit { .. }) {
+            self.headline = Limit::Unknown;
+        }
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Usage {
     pub session: u32,
     pub count: u8,
     pub accounts: [Account; ACCOUNTS],
+}
+
+impl Usage {
+    #[must_use]
+    pub fn for_legacy_usage(mut self) -> Self {
+        for account in &mut self.accounts {
+            *account = account.for_legacy_usage();
+        }
+        self
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

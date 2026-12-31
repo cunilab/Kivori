@@ -139,6 +139,9 @@ impl Capabilities {
     /// Bit 26 — usage display playback feedback and default-output peak levels.
     pub const USAGE_MEDIA_V1: Capabilities = Capabilities(1 << 26);
 
+    /// Bit 27 — The usage display shows a token count when the provider reports no quota.
+    pub const USAGE_TOKENS_V1: Capabilities = Capabilities(1 << 27);
+
     /// Creates a capability set from a raw bitmask.
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {

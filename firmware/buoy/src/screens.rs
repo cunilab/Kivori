@@ -23,7 +23,10 @@ pub fn is_animated(picture: &Picture) -> bool {
     matches!(picture.link, LinkState::Connected(_))
         && match picture.layer() {
             Layer::Sign(sign) => sign == Sign::Tickle,
-            Layer::Display(Screen::LivingSea | Screen::SeaA) => picture.usage.count != 0,
+            Layer::Display(Screen::LivingSea | Screen::SeaA) => {
+                picture.usage.count != 0
+                    && !matches!(active_account(picture).headline, Limit::NoLimit { .. })
+            }
             Layer::Display(Screen::Music) => picture.extras.music.is_some_and(|music| {
                 crate::font::width(music.title.text(), 23, true) > 191 * U
                     || crate::font::width(music.artist.text(), 17, false) > 175 * U
@@ -90,6 +93,22 @@ fn draw_display(canvas: &mut Canvas<'_>, picture: &Picture, screen: Screen, time
                 );
             } else {
                 card(canvas, "AI usage", "Waiting for readings", "", BLUE);
+            }
+        }
+        Screen::LivingSea | Screen::SeaA | Screen::Rings | Screen::FuelDial | Screen::Forecast
+            if matches!(active_account(picture).headline, Limit::NoLimit { .. }) =>
+        {
+            let account = active_account(picture);
+            if let Limit::NoLimit { tokens } = account.headline {
+                label(
+                    canvas,
+                    &fit_name(account.name.text(), Style::new(17, DIM), 155),
+                    79,
+                    17,
+                    DIM,
+                );
+                label(canvas, "No limit", 129, 30, WHITE);
+                label(canvas, &tokens_today(tokens), 157, 16, DIM);
             }
         }
         Screen::LivingSea | Screen::SeaA => living_sea(canvas, picture, time_ms),
@@ -297,8 +316,27 @@ fn number(limit: Limit) -> String<15> {
     let mut text = String::new();
     if let Some(left) = limit.left() {
         let _ = write!(text, "{left}%");
+    } else if matches!(limit, Limit::NoLimit { .. }) {
+        let _ = text.push_str("No limit");
     } else {
         let _ = text.push_str("--");
+    }
+    text
+}
+
+fn tokens_today(tokens: u64) -> String<32> {
+    let mut text = String::new();
+    if tokens < 1_000_000 {
+        let _ = write!(text, "{tokens} tokens today");
+    } else if tokens < 1_000_000_000 {
+        let _ = write!(
+            text,
+            "{}.{}M tokens today",
+            tokens / 1_000_000,
+            tokens / 100_000 % 10
+        );
+    } else {
+        let _ = write!(text, "{}B tokens today", tokens / 1_000_000_000);
     }
     text
 }
@@ -422,6 +460,15 @@ fn accounts(c: &mut Canvas<'_>, picture: &Picture) {
         c.text(&fit_name(account.name.text(), text, 102), 44, y, text);
         text.align = Align::Right;
         c.text(&number(account.headline), 195, y, text.bold());
+        if let Limit::NoLimit { tokens } = account.headline {
+            c.text(
+                &tokens_today(tokens),
+                44,
+                y + 22,
+                Style::new(12, DIM).aligned(Align::Left),
+            );
+            continue;
+        }
         c.round_rect(44, y + 6, 151, 8, 4, TRACK);
         if let Some(left) = account.headline.left() {
             c.round_rect(44, y + 6, i32::from(left) * 151 / 100, 8, 4, color(left));
@@ -789,7 +836,9 @@ fn extra_clock(c: &mut Canvas<'_>, picture: &Picture) {
         label(c, &text, 134, 51, WHITE);
         label(c, period, 151, 14, DIM);
         if !picture.show_date {
-            if picture.usage.count == 0 || limit.left().is_none() {
+            if let Limit::NoLimit { tokens } = limit {
+                label(c, &tokens_today(tokens), 175, 14, DIM);
+            } else if picture.usage.count == 0 || limit.left().is_none() {
                 label(c, "Usage unknown", 177, 16, DIM);
             } else if matches!(limit, Limit::Stale { .. }) {
                 label(c, "Last reading", 177, 16, AMBER);
@@ -1115,6 +1164,44 @@ fn agents(c: &mut Canvas<'_>, picture: &Picture) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_count_refresh_only_sends_the_changed_text_tiles() {
+        let mut picture = Picture {
+            link: LinkState::Connected(1),
+            has_usage: true,
+            screen: Screen::SeaA,
+            usage: kivori_protocol::buoy::Usage {
+                count: 1,
+                ..Default::default()
+            },
+            ..Picture::default()
+        };
+        picture.usage.accounts[0].name = kivori_protocol::buoy::Name::from_text("OpenCode");
+        picture.usage.accounts[0].headline = Limit::NoLimit { tokens: 29_448 };
+        assert!(!is_animated(&picture));
+        let mut pixels = vec![0; crate::canvas::PIXELS];
+        let mut tiles = crate::tiles::Tiles::new();
+        let mut measure = |pixels: &[u16]| {
+            let mut bytes = 0;
+            tiles.changed(pixels, |block| {
+                let width = usize::from(block.x1 - block.x0 + 1);
+                let height = usize::from(block.y1 - block.y0 + 1);
+                bytes += 2 * width * height;
+                true
+            });
+            bytes
+        };
+        draw(&mut Canvas::new(&mut pixels), &picture, 0);
+        assert_eq!(measure(&pixels), 115_200);
+        draw(&mut Canvas::new(&mut pixels), &picture, 1_000);
+        assert_eq!(measure(&pixels), 0);
+        picture.usage.accounts[0].headline = Limit::NoLimit { tokens: 29_992 };
+        draw(&mut Canvas::new(&mut pixels), &picture, 2_000);
+        let bytes = measure(&pixels);
+        assert!((1..=4096).contains(&bytes));
+        println!("Changed token count transmits {bytes} RGB565 bytes");
+    }
 
     #[test]
     fn sea_a_secondary_limit_has_a_dark_outline_at_high_middle_and_low_water() {

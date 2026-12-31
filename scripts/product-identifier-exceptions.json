@@ -495,7 +495,8 @@
       "apps/desktop/src-tauri/src/ipc/dto.rs",
       "crates/kivori-model/src/capabilities.rs",
       "crates/kivori-protocol/src/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "crates/kivori-protocol/src/message.rs",
+      "crates/kivori-protocol/src/negotiate.rs"
     ],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },

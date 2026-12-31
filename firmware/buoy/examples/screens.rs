@@ -224,6 +224,86 @@ fn pictures() -> Vec<(&'static str, Picture)> {
             },
         ),
     ];
+    let mut all_providers = main;
+    all_providers.usage.count = 4;
+    let antigravity = Name::from_text("Antigravity");
+    let opencode = Name::from_text("OpenCode");
+    all_providers.usage.accounts[2] = Account {
+        name: antigravity,
+        week: reading(31),
+        five_hours: reading(18),
+        headline: reading(18),
+    };
+    all_providers.usage.accounts[3] = Account {
+        name: opencode,
+        headline: Limit::NoLimit { tokens: 29_448 },
+        ..Account::default()
+    };
+    let mut all_agents = agents;
+    all_agents.agents[2] = Agent {
+        name: antigravity,
+        id: 3,
+        state: AgentState::Finished,
+        minutes: 1,
+    };
+    all_agents.agents[3] = Agent {
+        name: opencode,
+        id: 4,
+        state: AgentState::Failed,
+        minutes: 1,
+    };
+    all_agents.count = 4;
+    all_agents.total = 4;
+    shots.extend([
+        (
+            "providers-usage-1",
+            Picture {
+                screen: Screen::AllAccounts,
+                ..all_providers
+            },
+        ),
+        (
+            "providers-usage-2",
+            Picture {
+                screen: Screen::AllAccounts,
+                page: 1,
+                ..all_providers
+            },
+        ),
+        (
+            "opencode-tokens",
+            Picture {
+                screen: Screen::Rings,
+                account: 3,
+                ..all_providers
+            },
+        ),
+        (
+            "antigravity-forecast",
+            Picture {
+                screen: Screen::Forecast,
+                account: 2,
+                ..all_providers
+            },
+        ),
+        (
+            "providers-agents-1",
+            Picture {
+                screen: Screen::Agents,
+                agents: Some(all_agents),
+                ..all_providers
+            },
+        ),
+        (
+            "providers-agents-2",
+            Picture {
+                screen: Screen::Agents,
+                agents: Some(all_agents),
+                page: 1,
+                ..all_providers
+            },
+        ),
+    ]);
     for (name, link) in [
         ("waiting", LinkState::Waiting),
         ("app-closed", LinkState::Closed),

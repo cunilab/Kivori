@@ -88,7 +88,8 @@ impl Default for SessionConfig {
                 .union(Capabilities::BUOY_ATTENTION_V1)
                 .union(Capabilities::BUOY_DISPLAYS_V1)
                 .union(Capabilities::USAGE_SCREEN_V1)
-                .union(Capabilities::USAGE_MEDIA_V1),
+                .union(Capabilities::USAGE_MEDIA_V1)
+                .union(Capabilities::USAGE_TOKENS_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -351,6 +352,10 @@ impl Session {
             && self
                 .negotiated_caps
                 .contains(Capabilities::BUOY_DISPLAYS_V1)
+    }
+
+    pub fn supports_usage_tokens(&self) -> bool {
+        self.negotiated_caps.contains(Capabilities::USAGE_TOKENS_V1)
     }
 
     pub fn supports_usage_media(&self) -> bool {

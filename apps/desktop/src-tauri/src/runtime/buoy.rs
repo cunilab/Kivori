@@ -541,6 +541,12 @@ impl BuoyRuntime {
                 }
             }
             for message in messages {
+                let message = match message {
+                    Message::BuoyUsage(usage) if !session.supports_usage_tokens() => {
+                        Message::BuoyUsage(usage.for_legacy_usage())
+                    }
+                    message => message,
+                };
                 let sequence = session.next_outbound_sequence();
                 session.send_buoy(link, &message)?;
                 if displays && matches!(message, Message::BuoyUsage(_)) {
