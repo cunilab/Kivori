@@ -31,6 +31,8 @@ const MAX_REPORTS: usize = 32;
 /// Requests of one session that can wait side by side.
 const MAX_WAITS: usize = 64;
 const MAX_ANSWERED_QUESTIONS: usize = 32;
+/// Keep timed-out calls even after their sessions have aged out.
+const MAX_EXPIRED_ASYNC_QUESTIONS: usize = 128;
 /// An unkeyed permission hook can start shortly after the same tool's answer hook.
 const LATE_QUESTION_PERMISSION: u64 = 2_000;
 
@@ -118,6 +120,13 @@ struct AnsweredQuestion {
     call: QuestionCall,
     agent: String,
     at: u64,
+}
+
+#[derive(Debug)]
+struct ExpiredAsyncQuestion {
+    key: AgentKey,
+    agent: String,
+    call: QuestionCall,
 }
 
 /// One report of one agent of a session.
@@ -459,20 +468,50 @@ impl Session {
         self.since = since;
     }
 
-    /// After the main agent failed or was interrupted, a request may never be answered, and no hook
-    /// says so. It ends after a time without news. Returns whether one did.
-    fn give_up(&mut self, now: u64) -> bool {
-        if !matches!(self.main, SessionState::Failed | SessionState::Idle) {
-            return false;
-        }
-        let stopped = self.main_heard;
+    fn async_question_expired(&self, now: u64) -> bool {
+        now.saturating_sub(self.heard_at) >= ABANDONED_LIMIT
+            && self
+                .waiting
+                .iter()
+                .any(|wait| wait.ask == Ask::AsyncQuestion)
+    }
+
+    /// Ends requests with no further news, including async questions still open after a turn.
+    fn give_up(&mut self, now: u64, expired: &mut VecDeque<ExpiredAsyncQuestion>) -> bool {
+        let async_expired = self.async_question_expired(now);
+        let stopped = matches!(self.main, SessionState::Failed | SessionState::Idle);
+        let stopped_at = self.main_heard;
         let before = self.waiting.len();
         self.waiting.retain(|wait| {
-            wait.ask == Ask::AsyncQuestion || now < wait.news.max(stopped) + ABANDONED_LIMIT
+            if wait.ask != Ask::AsyncQuestion {
+                return !stopped || now < wait.news.max(stopped_at) + ABANDONED_LIMIT;
+            }
+            if !async_expired {
+                return true;
+            }
+            if let Some(call) = &wait.call {
+                if expired.len() == MAX_EXPIRED_ASYNC_QUESTIONS {
+                    expired.pop_front();
+                }
+                expired.push_back(ExpiredAsyncQuestion {
+                    key: AgentKey {
+                        account: self.account_id.clone(),
+                        session: self.id.clone(),
+                    },
+                    agent: wait.agent.clone(),
+                    call: call.clone(),
+                });
+            }
+            false
         });
         let gone = before != self.waiting.len();
         if gone {
             self.show(now, now);
+            if async_expired && self.waiting.is_empty() && self.main != SessionState::Working {
+                // The question hid this state for a while. Keep its original deadline so a
+                // stale finish never becomes visible again when the question goes away.
+                self.expires_at = self.main_heard + limit(self.main);
+            }
         }
         gone
     }
@@ -552,6 +591,7 @@ pub struct Sessions {
     list: Vec<Session>,
     tracks: Vec<Track>,
     origins: HashMap<AgentKey, (u64, AgentOrigin)>,
+    expired_async: VecDeque<ExpiredAsyncQuestion>,
 }
 
 const fn limit(state: SessionState) -> u64 {
@@ -609,11 +649,29 @@ impl Sessions {
     ) -> bool {
         // A wrong time must not freeze a session by dating an event in the future.
         let at = at.min(now);
+        // Apply the inactivity deadline before new news renews a wait, even between timer ticks.
+        let changed = self
+            .list
+            .iter()
+            .any(|session| session.async_question_expired(now))
+            && self.expire(now);
+        if event == AgentEvent::AsyncQuestionShown
+            && call.is_some_and(|call| {
+                self.expired_async.iter().any(|question| {
+                    question.key.account == account_id
+                        && question.key.session == session_id
+                        && question.agent == agent
+                        && &question.call == call
+                })
+            })
+        {
+            return changed;
+        }
         self.forget(now);
         let index = self.track(account_id, session_id, now);
         let track = &mut self.tracks[index];
         if at < track.from {
-            return false;
+            return changed;
         }
         // Heard after the end of its own subagent although it is older: it shows nothing by itself.
         let ended = !agent.is_empty()
@@ -632,7 +690,7 @@ impl Sessions {
             track.forget_at = now + CLOSED_MEMORY;
         }
         let session = track.session();
-        self.put(session)
+        self.put(session) || changed
     }
 
     /// Where the track of this session is. Makes one if there is none.
@@ -737,7 +795,7 @@ impl Sessions {
         let mut changed = false;
         for session in &mut self.list {
             let before = session.seen();
-            if session.give_up(now) {
+            if session.give_up(now, &mut self.expired_async) {
                 changed |= session.seen() != before;
                 if let Some(track) = self.tracks.iter_mut().find(|track| track.is(session)) {
                     track.seal(session.clone());
@@ -773,6 +831,8 @@ impl Sessions {
         self.tracks
             .retain(|track| track.checkpoint.account_id != account_id);
         self.origins.retain(|key, _| key.account != account_id);
+        self.expired_async
+            .retain(|question| question.key.account != account_id);
     }
 }
 
@@ -797,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn async_questions_survive_work_failure_and_expiry_until_a_clear_signal() {
+    fn async_questions_survive_work_and_failure_before_the_inactivity_limit() {
         for (clear, expected) in [
             (E::Started, Some(S::Working)),
             (E::Interrupted, Some(S::Idle)),
@@ -810,7 +870,7 @@ mod tests {
                 (E::StillWorking, 3),
                 (E::Failed, 4),
             ]);
-            let late = T + NEEDS_YOU_LIMIT + 5;
+            let late = T + ABANDONED_LIMIT + 3;
             assert!(!sessions.expire(late));
             assert_eq!(state(&sessions), Some(S::NeedsYou));
             assert_eq!(sessions.list()[0].since, T + 1);
@@ -819,6 +879,63 @@ mod tests {
             assert!(!sessions.apply("a", "s", "", E::AsyncQuestionShown, T + 1, late));
             assert_eq!(state(&sessions), expected);
         }
+    }
+
+    #[test]
+    fn async_question_expiry_uses_session_news_and_keeps_timed_out_calls_retired() {
+        for end in [E::Resumed, E::Finished] {
+            let call = QuestionCall::new("expired call".into()).unwrap();
+            let next = QuestionCall::new("next call".into()).unwrap();
+            let mut sessions = run(&[(E::Started, 0)]);
+            sessions.apply_event(
+                "a",
+                "s",
+                "",
+                (E::AsyncQuestionShown, Some(&call)),
+                T + 1,
+                T + 1,
+            );
+            let news = T + 15 * MINUTE;
+            sessions.apply("a", "s", "", end, news, news);
+            let deadline = news + ABANDONED_LIMIT;
+            assert!(!sessions.expire(deadline - 1));
+            assert_eq!(state(&sessions), Some(S::NeedsYou));
+            assert!(sessions.expire(deadline));
+            assert_eq!(state(&sessions), (end == E::Resumed).then_some(S::Working));
+            let later = news + WORKING_LIMIT + MINUTE;
+            sessions.expire(later);
+            assert!(!sessions.apply_event(
+                "a",
+                "s",
+                "",
+                (E::AsyncQuestionShown, Some(&call)),
+                later,
+                later
+            ));
+            assert_eq!(state(&sessions), None);
+            assert!(sessions.apply_event(
+                "a",
+                "s",
+                "",
+                (E::AsyncQuestionShown, Some(&next)),
+                later,
+                later
+            ));
+            assert!(!sessions.expire(later + ABANDONED_LIMIT - 1));
+            assert!(sessions.expire(later + ABANDONED_LIMIT));
+            assert_eq!(state(&sessions), Some(S::Working));
+        }
+    }
+
+    #[test]
+    fn a_copy_at_the_async_question_deadline_does_not_extend_the_wait() {
+        let call = QuestionCall::new("expired call".into()).unwrap();
+        let mut sessions = run(&[(E::Started, 0)]);
+        let question = (E::AsyncQuestionShown, Some(&call));
+        sessions.apply_event("a", "s", "", question, T + 1, T + 1);
+        let deadline = T + 1 + ABANDONED_LIMIT;
+        assert!(sessions.apply_event("a", "s", "", question, deadline, deadline));
+        assert_eq!(state(&sessions), Some(S::Working));
     }
 
     #[test]

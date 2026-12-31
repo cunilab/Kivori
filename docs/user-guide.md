@@ -337,8 +337,9 @@ only its own enabled lines and checks the result. Codex records this in its own 
   which can take minutes.
 - An asynchronous Codex question stays on **Needs you** while Codex works and after the turn ends.
   Your next message in that session, an interrupt or closing the session clears it. Selecting an
-  answer counts once Codex receives it as a message. Dismissing the question without sending anything
-  can leave the alert on.
+  answer counts once Codex receives it as a message. A skipped question can stay on the screen for
+  30 minutes after the last news from the session. An unanswered question also expires after
+  30 minutes without news.
 - Kivori can track several interactive questions separately when the tool identifies each call.
   General permission notices can clear while another request still waits.
 - Claude Code reports some prompts only as a general reminder, so "needs you" can stay until the turn
