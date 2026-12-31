@@ -31,7 +31,7 @@ export async function syncWebReleases({
     return fetcher(input, { ...init, headers });
   };
   const result = await loadUpstreamReleases(authenticatedFetch, RELEASES_API_URL, {
-    strictMetadata: true,
+    strict: true,
   });
   if (result.status !== 'ok' || result.stale)
     throw new Error('Unable to fetch a fresh published release list');

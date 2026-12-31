@@ -1,7 +1,9 @@
 import { cachedFetchText, CACHE_TTL_SECONDS, MAX_STALE_SECONDS } from '@/lib/github-cache';
 import { readReleaseSnapshot } from '@/lib/release-snapshot';
 
-export const RELEASES_API_URL = 'https://api.github.com/repos/cunilab/Kivori/releases?per_page=100';
+export const RELEASES_API_URL =
+  'https://api.github.com/repos/cunilab/Solmarin/releases?per_page=100';
+const DOWNLOAD_REPOS = ['cunilab/Solmarin', 'cunilab/Kivori'];
 const API_HEADERS = {
   'User-Agent': 'kivori-web',
   Accept: 'application/vnd.github+json',
@@ -9,6 +11,12 @@ const API_HEADERS = {
 };
 const MAX_METADATA_RELEASES = 4;
 const TAG = /^v(\d+\.\d+\.\d+)(?:-([0-9A-Za-z.-]+))?$/;
+const INSTALLER_PATTERNS = {
+  windows: /-setup\.exe$/i,
+  mac: /(?:_|-)aarch64\.dmg$/i,
+  linuxDeb: /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.deb$/,
+  linuxAppImage: /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.AppImage$/,
+};
 interface RawAsset {
   name: string;
   size: number;
@@ -66,9 +74,7 @@ function validSnapshotInstaller(value: unknown, tag: string, pattern: RegExp): b
     const name = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf('/') + 1));
     return (
       pattern.test(name) &&
-      validAsset({ name, size: item.size, browser_download_url: item.url }) &&
-      url.pathname ===
-        `/cunilab/Kivori/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`
+      validAsset({ name, size: item.size, browser_download_url: item.url }, tag)
     );
   } catch {
     return false;
@@ -103,17 +109,13 @@ export function parseReleaseSnapshot(payload: string): ReleaseSnapshot | null {
         typeof r.notes !== 'string' ||
         tags.has(r.tag) ||
         !Array.isArray(r.firmware) ||
-        !validSnapshotInstaller(r.installer, r.tag, /-setup\.exe$/i) ||
+        !validSnapshotInstaller(r.installer, r.tag, INSTALLER_PATTERNS.windows) ||
         (r.macInstaller !== undefined &&
-          !validSnapshotInstaller(r.macInstaller, r.tag, /(?:_|-)aarch64\.dmg$/i)) ||
+          !validSnapshotInstaller(r.macInstaller, r.tag, INSTALLER_PATTERNS.mac)) ||
         (r.linuxDeb !== undefined &&
-          !validSnapshotInstaller(r.linuxDeb, r.tag, /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.deb$/)) ||
+          !validSnapshotInstaller(r.linuxDeb, r.tag, INSTALLER_PATTERNS.linuxDeb)) ||
         (r.linuxAppImage !== undefined &&
-          !validSnapshotInstaller(
-            r.linuxAppImage,
-            r.tag,
-            /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.AppImage$/,
-          ))
+          !validSnapshotInstaller(r.linuxAppImage, r.tag, INSTALLER_PATTERNS.linuxAppImage))
       )
         return null;
       tags.add(r.tag);
@@ -175,7 +177,7 @@ export function publishedReleases(raw: readonly RawRelease[]): RawRelease[] {
 export function pickLatest(raw: readonly RawRelease[]): RawRelease | undefined {
   return publishedReleases(raw)[0];
 }
-function validAsset(asset: RawAsset): boolean {
+function validAsset(asset: RawAsset, tag: string): boolean {
   if (
     typeof asset.name !== 'string' ||
     !Number.isSafeInteger(asset.size) ||
@@ -184,32 +186,35 @@ function validAsset(asset: RawAsset): boolean {
   )
     return false;
   try {
-    const url = new URL(asset.browser_download_url);
-    return (
-      url.protocol === 'https:' &&
-      url.hostname === 'github.com' &&
-      !url.username &&
-      !url.password &&
-      !url.port &&
-      url.pathname.startsWith('/cunilab/Kivori/releases/download/') &&
-      !url.search &&
-      !url.hash
+    const path = `releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(asset.name)}`;
+    return DOWNLOAD_REPOS.some(
+      (repo) => asset.browser_download_url === `https://github.com/${repo}/${path}`,
     );
   } catch {
     return false;
   }
 }
-function findAsset(assets: readonly RawAsset[] | undefined, pattern: RegExp): Installer | null {
-  const matches = assets?.filter((a) => pattern.test(a.name)) ?? [];
-  return matches.length === 1 && validAsset(matches[0])
+function findAsset(
+  assets: readonly RawAsset[] | undefined,
+  tag: string,
+  pattern: RegExp,
+): Installer | null {
+  const matches = assets?.filter((a) => pattern.test(a.name) && validAsset(a, tag)) ?? [];
+  return matches.length === 1
     ? { size: matches[0].size, url: matches[0].browser_download_url }
     : null;
 }
-export function findInstaller(assets: readonly RawAsset[] | undefined): Installer | null {
-  return findAsset(assets, /-setup\.exe$/i);
+export function findInstaller(
+  assets: readonly RawAsset[] | undefined,
+  tag: string,
+): Installer | null {
+  return findAsset(assets, tag, INSTALLER_PATTERNS.windows);
 }
-export function findMacInstaller(assets: readonly RawAsset[] | undefined): Installer | null {
-  return findAsset(assets, /(?:_|-)aarch64\.dmg$/i);
+export function findMacInstaller(
+  assets: readonly RawAsset[] | undefined,
+  tag: string,
+): Installer | null {
+  return findAsset(assets, tag, INSTALLER_PATTERNS.mac);
 }
 export function versionFromTag(tag: string): string {
   return tag.replace(/^v/i, '');
@@ -220,10 +225,10 @@ export function toRelease(raw: RawRelease): Release {
     tag: raw.tag_name,
     date: raw.published_at ?? raw.created_at ?? null,
     prerelease: raw.prerelease,
-    installer: findInstaller(raw.assets),
-    macInstaller: findMacInstaller(raw.assets),
-    linuxDeb: findAsset(raw.assets, /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.deb$/),
-    linuxAppImage: findAsset(raw.assets, /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.AppImage$/),
+    installer: findInstaller(raw.assets, raw.tag_name),
+    macInstaller: findMacInstaller(raw.assets, raw.tag_name),
+    linuxDeb: findAsset(raw.assets, raw.tag_name, INSTALLER_PATTERNS.linuxDeb),
+    linuxAppImage: findAsset(raw.assets, raw.tag_name, INSTALLER_PATTERNS.linuxAppImage),
     notes: raw.body ?? '',
     firmware: [],
   };
@@ -300,10 +305,7 @@ function metadata(
 export async function loadUpstreamReleases(
   fetcher: typeof fetch = fetch,
   apiUrl: string = process.env.RELEASES_API_URL || RELEASES_API_URL,
-  {
-    includeMetadata = true,
-    strictMetadata = false,
-  }: { includeMetadata?: boolean; strictMetadata?: boolean } = {},
+  { includeMetadata = true, strict = false }: { includeMetadata?: boolean; strict?: boolean } = {},
 ): Promise<ReleasesResult> {
   try {
     const raw: RawRelease[] = [];
@@ -333,15 +335,19 @@ export async function loadUpstreamReleases(
     }
     const published = publishedReleases(raw);
     const releases = published.map((r) => {
-      const assetsForTag = r.assets?.filter((a) => {
-        if (!validAsset(a)) return false;
-        const url = new URL(a.browser_download_url);
-        return (
-          url.pathname ===
-          `/cunilab/Kivori/releases/download/${encodeURIComponent(r.tag_name)}/${encodeURIComponent(a.name)}`
-        );
-      });
-      const result = toRelease({ ...r, assets: assetsForTag ?? [] });
+      const result = toRelease(r);
+      if (
+        strict &&
+        !r.prerelease &&
+        !result.installer &&
+        !result.macInstaller &&
+        !result.linuxDeb &&
+        !result.linuxAppImage &&
+        r.assets?.some((a) =>
+          Object.values(INSTALLER_PATTERNS).some((pattern) => pattern.test(a.name)),
+        )
+      )
+        throw new Error('No valid advertised installers');
       return result;
     });
     if (includeMetadata) {
@@ -357,13 +363,8 @@ export async function loadUpstreamReleases(
             const assets =
               rawRelease?.assets?.filter((a) => a.name === 'release-metadata.json') ?? [];
             if (!assets.length) continue;
-            if (assets.length !== 1 || !validAsset(assets[0])) {
-              if (strictMetadata) throw new Error('Invalid advertised metadata');
-              continue;
-            }
-            const expected = `/cunilab/Kivori/releases/download/${encodeURIComponent(result.tag)}/release-metadata.json`;
-            if (new URL(assets[0].browser_download_url).pathname !== expected) {
-              if (strictMetadata) throw new Error('Invalid advertised metadata URL');
+            if (assets.length !== 1 || !validAsset(assets[0], result.tag)) {
+              if (strict) throw new Error('Invalid advertised metadata');
               continue;
             }
             try {
@@ -374,14 +375,13 @@ export async function loadUpstreamReleases(
               );
               if (response.ok) {
                 const m = metadata(JSON.parse(response.body), result.version);
-                if (strictMetadata && (!m || response.stale))
-                  throw new Error('Metadata unavailable');
+                if (strict && (!m || response.stale)) throw new Error('Metadata unavailable');
                 if (m) Object.assign(result, m);
                 fetchedAt = Math.min(fetchedAt, response.fetchedAt);
                 stale ||= response.stale;
-              } else if (strictMetadata) throw new Error('Metadata unavailable');
+              } else if (strict) throw new Error('Metadata unavailable');
             } catch {
-              if (strictMetadata) throw new Error('Metadata unavailable');
+              if (strict) throw new Error('Metadata unavailable');
               /* optional metadata must not hide history */
             }
           }
