@@ -3518,13 +3518,28 @@ mod tests {
         assert!(!setup.dto(&work).usage.stale);
     }
 
+    /// Prevent the final rename without depending on the staging file's name.
+    fn block_account_saves(root: &Path) -> impl FnOnce() {
+        let live = root.join("data/ai-accounts.json");
+        let held = live.with_extension("held.json");
+        let existed = live.is_file();
+        if existed {
+            std::fs::rename(&live, &held).unwrap();
+        }
+        std::fs::create_dir_all(&live).unwrap();
+        move || {
+            std::fs::remove_dir(&live).unwrap();
+            if existed {
+                std::fs::rename(held, live).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn a_billed_read_stops_reading_even_when_that_cannot_be_saved() {
         let setup = setup();
         let work = setup.account("work");
-        // A folder in the place of the file Kivori writes first: every save fails.
-        let blocked = setup.root.path().join("data").join("ai-accounts.json.tmp");
-        std::fs::create_dir(&blocked).unwrap();
+        let resume = block_account_saves(setup.root.path());
         setup.answer(&work, Err(UsageProblem::CostReported));
         setup.pass(POLL_EVERY * 3);
         setup.service.tick();
@@ -3532,6 +3547,7 @@ mod tests {
         let usage = setup.dto(&work).usage;
         assert!(!usage.reading, "read again");
         assert_eq!(usage.problem, Some(UsageProblem::CostReported));
+        resume();
     }
 
     #[test]
@@ -3539,12 +3555,10 @@ mod tests {
         for retry in [AiService::tick as fn(&AiService), AiService::shutdown] {
             let setup = setup();
             let work = setup.account("work");
-            // A folder in the place of the file Kivori writes first: every save fails.
-            let blocked = setup.root.path().join("data").join("ai-accounts.json.tmp");
-            std::fs::create_dir(&blocked).unwrap();
+            let resume = block_account_saves(setup.root.path());
             setup.answer(&work, Err(UsageProblem::CostReported));
             retry(&setup.service);
-            std::fs::remove_dir(&blocked).unwrap();
+            resume();
             retry(&setup.service);
 
             let setup = service(setup.root);
@@ -4079,15 +4093,13 @@ mod tests {
     fn a_cost_warning_is_remembered_when_the_found_account_cannot_be_saved() {
         let root = tempfile::tempdir().unwrap();
         make(&[&root.path().join("home/.claude")]);
-        // A folder in the place of the file Kivori writes first: every save fails.
-        let blocked = root.path().join("data").join("ai-accounts.json.tmp");
-        make(&[&blocked]);
         let open = || {
             computer(root.path(), Around::default(), |_, _| {
                 Err(UsageProblem::CostReported)
             })
         };
         let first = open();
+        let resume = block_account_saves(root.path());
         let snapshot = first.search(false);
         assert!(snapshot.accounts.is_empty() && snapshot.search.unchecked.is_empty());
         assert_eq!(snapshot.search.costly.len(), 1);
@@ -4095,7 +4107,7 @@ mod tests {
         first.search(true);
         assert!(first.asked().is_empty(), "asked again");
 
-        std::fs::remove_dir(&blocked).unwrap();
+        resume();
         first.service.tick();
         let next = open();
         next.search(false);
