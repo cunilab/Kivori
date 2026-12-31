@@ -38,20 +38,53 @@ fn inspect(target: &Target, loaded: &Loaded) -> Result<(HookState, String), Hook
 }
 
 fn own_entry(value: &Value, target: &Target) -> bool {
-    let command = value["PreInvocation"][0]["command"].as_str();
-    let Some(command) = command.filter(|command| {
-        command.starts_with("if ")
-            && command.contains(&format!(" {SUBCOMMAND} antigravity {} ", target.account_id))
-    }) else {
+    let Some(command) = value["PreInvocation"][0]["command"].as_str() else {
         return false;
     };
-    let handler = json!({"type": "command", "command": command, "timeout": 1});
-    value
-        == &json!({
-            "PreInvocation": [handler], "Stop": [handler],
-            "PreToolUse": [{"matcher":"ask_question", "hooks": [handler]}],
-            "PostToolUse": [{"matcher":"ask_question", "hooks": [handler]}],
-        })
+    let Some(old) = old_antigravity_target(command, target, cfg!(windows)) else {
+        return false;
+    };
+    antigravity::hook_entry(&old, cfg!(windows)).is_ok_and(|generated| generated == *value)
+}
+
+fn old_antigravity_target(command: &str, target: &Target, windows: bool) -> Option<Target> {
+    let arguments = format!(" {SUBCOMMAND} antigravity {} ", target.account_id);
+    let (program, endpoint) = if windows {
+        let (program, rest) = command.strip_prefix("if exist \"")?.split_once('"')?;
+        let endpoint = rest
+            .split_once(&arguments)?
+            .1
+            .strip_prefix('"')?
+            .split_once('"')?
+            .0;
+        (program.to_owned(), endpoint.to_owned())
+    } else {
+        let (program, rest) = shell_path(command.strip_prefix("if [ -x ")?)?;
+        let (_, rest) = shell_path(rest.strip_prefix(" ]; then ")?)?;
+        let (endpoint, _) = shell_path(rest.strip_prefix(&arguments)?)?;
+        (program, endpoint)
+    };
+    Some(Target {
+        program: program.into(),
+        endpoint: endpoint.into(),
+        ..target.clone()
+    })
+}
+
+fn shell_path(mut quoted: &str) -> Option<(String, &str)> {
+    quoted = quoted.strip_prefix('\'')?;
+    let mut path = String::new();
+    loop {
+        let (part, rest) = quoted.split_once('\'')?;
+        path.push_str(part);
+        match rest.strip_prefix("\\''") {
+            Some(more) => {
+                path.push('\'');
+                quoted = more;
+            }
+            None => return Some((path, rest)),
+        }
+    }
 }
 
 fn own_plugin(bytes: &[u8], target: &Target) -> bool {
@@ -75,6 +108,7 @@ fn own_plugin(bytes: &[u8], target: &Target) -> bool {
         return false;
     };
     bytes == opencode::plugin(&target.account_id, &path, &program).as_bytes()
+        || bytes == opencode::legacy_plugin(&target.account_id, &path, &program).as_bytes()
 }
 
 fn saved_copy(target: &Target, loaded: &Loaded) -> PathBuf {
@@ -176,6 +210,36 @@ pub(super) fn remove(target: &Target) -> Result<(), HookError> {
 
 #[cfg(test)]
 #[test]
+fn a_changed_antigravity_command_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut target = Target {
+        provider: Provider::Antigravity,
+        account_id: "0123456789abcdef".into(),
+        file: dir.path().join("hooks.json"),
+        program: dir.path().join("old Kivori's program"),
+        endpoint: dir.path().join("endpoint.json"),
+        version: None,
+    };
+    install(&target, &preview(&target).unwrap().fingerprint).unwrap();
+    target.program = dir.path().join("new Kivori");
+    assert_eq!(state(&target).unwrap(), HookState::Outdated);
+    let changed = fs::read_to_string(&target.file)
+        .unwrap()
+        .replace("if ", "if  ");
+    fs::write(&target.file, &changed).unwrap();
+    assert!(matches!(
+        preview(&target),
+        Err(HookError::SettingsUnreadable)
+    ));
+    assert!(matches!(
+        remove(&target),
+        Err(HookError::SettingsUnreadable)
+    ));
+    assert_eq!(fs::read_to_string(&target.file).unwrap(), changed);
+}
+
+#[cfg(test)]
+#[test]
 fn a_plugin_updates_and_removes_only_the_file_kivori_wrote() {
     let dir = tempfile::tempdir().unwrap();
     let mut target = Target {
@@ -196,14 +260,14 @@ fn a_plugin_updates_and_removes_only_the_file_kivori_wrote() {
         "export default { id: 'someone-else' };"
     );
     fs::remove_file(&target.file).unwrap();
-    install(&target, &preview(&target).unwrap().fingerprint).unwrap();
-    let original = fs::read(&target.file).unwrap();
+    let original = opencode::legacy_plugin(&target.account_id, &target.endpoint, &target.program);
+    fs::write(&target.file, &original).unwrap();
     target.program = dir.path().join("new Kivori");
     assert_eq!(state(&target).unwrap(), HookState::Outdated);
     let review = preview(&target).unwrap();
     let backup = review.backup.unwrap();
     install(&target, &review.fingerprint).unwrap();
-    assert_eq!(fs::read(backup).unwrap(), original);
+    assert_eq!(fs::read_to_string(backup).unwrap(), original);
     let neighbor = target.file.with_file_name("notes.txt");
     fs::write(&neighbor, "personal").unwrap();
     remove(&target).unwrap();

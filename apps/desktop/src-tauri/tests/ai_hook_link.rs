@@ -212,6 +212,34 @@ fn the_antigravity_shell_hook_always_returns_empty_json() {
 }
 
 #[test]
+fn the_antigravity_forwarder_exits_if_its_input_never_closes() {
+    let root = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kivori-desktop"))
+        .args(["kivori-agent-hook", "antigravity", ACCOUNT])
+        .arg(root.path().join("endpoint.json"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let input = child.stdin.take().unwrap();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if started.elapsed() >= Duration::from_millis(1200) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    drop(input);
+    // A nonzero exit makes the Unix shell handler print its own empty JSON response.
+    assert_eq!(status.and_then(|status| status.code()), Some(1));
+}
+
+#[test]
 fn installed_lines_are_silent_when_the_program_has_been_removed() {
     for provider in [Provider::Claude, Provider::Codex] {
         let dir = tempfile::tempdir().expect("temp folder");

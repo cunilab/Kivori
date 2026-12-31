@@ -400,10 +400,12 @@ export const strings = {
     },
     errors: {
       invalidName: 'Give the account a name of up to {max} characters.',
+      nameUsed: 'That account name is already in use.',
       folderUsed: 'Another account of this tool already uses that folder.',
       folderMissing: 'That folder does not exist.',
       settingsChanged: 'The settings file changed since you looked. Check the lines and try again.',
       settingsUnreadable: 'The settings file could not be read, so Kivori left it alone.',
+      settingsBackupElsewhere: 'The settings changed. The backup is at {backup}.',
       settingsSharedMatcher:
         'Another hook shares a group with a Kivori line in {file}. Kivori changed nothing. Move that hook to a new group at the end of the same event, keeping any matcher, then retry. Codex treats it as new, so it can turn back on if you switched it off. Check with /hooks.',
       settingsSharedPosition:

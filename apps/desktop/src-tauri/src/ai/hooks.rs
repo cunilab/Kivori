@@ -11,6 +11,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use serde_json::{json, Map, Value};
 
 use super::model::{HookState, Provider};
@@ -82,6 +84,11 @@ pub enum HookError {
         file: PathBuf,
         backup: PathBuf,
     },
+    #[cfg(windows)]
+    BackupElsewhere {
+        file: PathBuf,
+        backup: PathBuf,
+    },
     Failed,
 }
 
@@ -96,6 +103,8 @@ impl HookError {
             Self::SettingsLinkBroken => "settingsLinkBroken",
             Self::NotRestored { .. } => "settingsNotRestored",
             Self::ReplacedNewer { .. } => "settingsReplacedNewer",
+            #[cfg(windows)]
+            Self::BackupElsewhere { .. } => "settingsBackupElsewhere",
             Self::Failed => "failed",
         }
     }
@@ -106,6 +115,10 @@ impl HookError {
     pub fn report(&self) -> String {
         match self {
             Self::NotRestored { file, backup } | Self::ReplacedNewer { file, backup } => {
+                format!("{}:{}\n{}", self.code(), backup.display(), file.display())
+            }
+            #[cfg(windows)]
+            Self::BackupElsewhere { file, backup } => {
                 format!("{}:{}\n{}", self.code(), backup.display(), file.display())
             }
             Self::SharedMatcher(file) | Self::SharedPosition(file) => {
@@ -657,6 +670,21 @@ fn load_raw(file: &Path) -> Result<Loaded, HookError> {
     })
 }
 
+#[cfg(test)]
+#[test]
+fn duplicate_keys_anywhere_make_settings_unreadable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hooks.json");
+    for bytes in [
+        r#"{"hooks": {}, "hooks": {}}"#,
+        r#"{"other": [{"name": "one", "\u006eame": "two"}]}"#,
+    ] {
+        fs::write(&path, bytes).unwrap();
+        assert!(matches!(load(&path), Err(HookError::SettingsUnreadable)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+    }
+}
+
 fn load(file: &Path) -> Result<Loaded, HookError> {
     let mut loaded = load_raw(file)?;
     let Some(bytes) = loaded.bytes.as_deref() else {
@@ -666,13 +694,74 @@ fn load(file: &Path) -> Result<Loaded, HookError> {
     let document = if text.iter().all(u8::is_ascii_whitespace) {
         Value::Object(Map::new())
     } else {
-        serde_json::from_slice::<Value>(text).map_err(|_| HookError::SettingsUnreadable)?
+        serde_json::from_slice::<UniqueKeys>(text)
+            .map_err(|_| HookError::SettingsUnreadable)?
+            .0
     };
     if !document.is_object() || !matches!(document["hooks"], Value::Null | Value::Object(_)) {
         return Err(HookError::SettingsUnreadable);
     }
     loaded.document = document;
     Ok(loaded)
+}
+
+/// Keep JSON's original value types and member order, but refuse ambiguous objects.
+struct UniqueKeys(Value);
+
+impl<'de> Deserialize<'de> for UniqueKeys {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Json;
+        impl<'de> Visitor<'de> for Json {
+            type Value = UniqueKeys;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("JSON with unique object keys")
+            }
+
+            fn visit_bool<E: de::Error>(self, value: bool) -> Result<Self::Value, E> {
+                Ok(UniqueKeys(value.into()))
+            }
+
+            fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
+                Ok(UniqueKeys(value.into()))
+            }
+
+            fn visit_u64<E: de::Error>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(UniqueKeys(value.into()))
+            }
+
+            fn visit_f64<E: de::Error>(self, value: f64) -> Result<Self::Value, E> {
+                Ok(UniqueKeys(value.into()))
+            }
+
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(UniqueKeys(value.into()))
+            }
+
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                Ok(UniqueKeys(Value::Null))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut values: A) -> Result<Self::Value, A::Error> {
+                let mut array = Vec::new();
+                while let Some(UniqueKeys(value)) = values.next_element()? {
+                    array.push(value);
+                }
+                Ok(UniqueKeys(Value::Array(array)))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut values: A) -> Result<Self::Value, A::Error> {
+                let mut object = Map::new();
+                while let Some((key, UniqueKeys(value))) = values.next_entry()? {
+                    if object.insert(key, value).is_some() {
+                        return Err(de::Error::custom("duplicate JSON key"));
+                    }
+                }
+                Ok(UniqueKeys(Value::Object(object)))
+            }
+        }
+        deserializer.deserialize_any(Json)
+    }
 }
 
 fn read_bytes(file: &Path) -> io::Result<Vec<u8>> {
@@ -966,18 +1055,84 @@ fn unchanged(file: &Path, loaded: &Loaded) -> bool {
 /// Moves the staged file into place.
 fn put(loaded: &Loaded, tmp: &Path, backup: Option<&Path>) -> Result<(), HookError> {
     match backup {
-        Some(backup) => replace_or_restore(
+        Some(backup) => replace_with_reviewed_backup(
             &loaded.path,
             tmp,
             backup,
             loaded.bytes.as_deref().ok_or(HookError::Failed)?,
-            replace_keeping_backup,
         ),
         None => place_new(tmp, &loaded.path).map_err(|error| match error.kind() {
             io::ErrorKind::AlreadyExists => HookError::SettingsChanged,
             _ => HookError::Failed,
         }),
     }
+}
+
+#[cfg(unix)]
+fn replace_with_reviewed_backup(
+    target: &Path,
+    new: &Path,
+    backup: &Path,
+    old: &[u8],
+) -> Result<(), HookError> {
+    replace_or_restore(target, new, backup, old, replace_keeping_backup)
+}
+
+#[cfg(test)]
+#[test]
+fn replacing_settings_cannot_overwrite_a_backup_claimed_by_another_writer() {
+    let root = tempfile::tempdir().unwrap();
+    let live = root.path().join("hooks.json");
+    let staged = root.path().join("new");
+    let backup = root.path().join("hooks.json.kivori-backup");
+    fs::write(&live, "original").unwrap();
+    fs::write(&staged, "updated").unwrap();
+    fs::write(&backup, "other writer's backup").unwrap();
+    let error = replace_with_reviewed_backup(&live, &staged, &backup, b"original").unwrap_err();
+    assert_eq!(
+        fs::read_to_string(&backup).unwrap(),
+        "other writer's backup"
+    );
+    #[cfg(windows)]
+    {
+        let HookError::BackupElsewhere { backup, .. } = error else {
+            panic!("the original backup must be recoverable: {error:?}");
+        };
+        assert_eq!(fs::read_to_string(backup).unwrap(), "original");
+    }
+    #[cfg(unix)]
+    assert_eq!(error, HookError::Failed);
+}
+
+#[cfg(windows)]
+fn replace_with_reviewed_backup(
+    target: &Path,
+    new: &Path,
+    backup: &Path,
+    old: &[u8],
+) -> Result<(), HookError> {
+    // ReplaceFileW can overwrite its backup argument. Give it a path in a directory this
+    // writer created exclusively, then publish the backup without replacing another file.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let directory = loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let directory = backup.with_extension(format!("kivori-copy-{}-{n}", std::process::id()));
+        match fs::create_dir(&directory) {
+            Ok(()) => break directory,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err(HookError::Failed),
+        }
+    };
+    let held = directory.join("settings.backup");
+    let result = replace_or_restore(target, new, &held, old, replace_keeping_backup);
+    let result = result.and_then(|()| {
+        place_new(&held, backup).map_err(|_| HookError::BackupElsewhere {
+            file: target.to_path_buf(),
+            backup: held,
+        })
+    });
+    let _ = fs::remove_dir(directory);
+    result
 }
 
 /// Moves `source` to `target` only if nothing is there: a file that appeared meanwhile is never

@@ -7,6 +7,8 @@
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::model::Provider;
@@ -17,6 +19,7 @@ use super::wire::{valid_session, Endpoint, QuestionCall, Report};
 
 /// The longest wait for the app, to connect and again to send.
 const WAIT: Duration = Duration::from_millis(250);
+const ANTIGRAVITY_DEADLINE: Duration = Duration::from_millis(700);
 const MAX_ENDPOINT: u64 = 1024;
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
@@ -25,6 +28,18 @@ pub fn run(args: impl Iterator<Item = OsString>) {
     std::panic::set_hook(Box::new(|_| {}));
     let mut args = args.peekable();
     let antigravity = args.peek().is_some_and(|arg| arg == "antigravity");
+    let finished = antigravity.then(|| {
+        let finished = Arc::new(AtomicBool::new(false));
+        let exit = Arc::clone(&finished);
+        let _ = std::thread::Builder::new().spawn(move || {
+            std::thread::sleep(ANTIGRAVITY_DEADLINE);
+            if !exit.swap(true, Ordering::AcqRel) {
+                // The native shell handler returns empty JSON even when this process times out.
+                std::process::exit(1);
+            }
+        });
+        finished
+    });
     let at = super::clock::up_ms();
     let mut input = io::stdin().lock();
     if std::env::var_os(READ_MARKER).is_none() {
@@ -32,7 +47,10 @@ pub fn run(args: impl Iterator<Item = OsString>) {
     }
     // Read to the end, so the tool never finds the pipe closed while still writing.
     let _ = io::copy(&mut input, &mut io::sink());
-    if antigravity {
+    if let Some(finished) = finished {
+        if finished.swap(true, Ordering::AcqRel) {
+            std::process::exit(1);
+        }
         let _ = io::stdout().write_all(b"{}\n");
     }
 }

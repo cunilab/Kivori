@@ -189,16 +189,130 @@ impl Limits {
 pub const PLUGIN_HEADER: &str = "// Managed by Kivori. Agent alerts only.\n";
 
 pub fn plugin(account: &str, endpoint: &Path, program: &Path) -> String {
+    plugin_with_body(account, endpoint, program, QUEUE, PARENT_EVENT)
+}
+
+pub fn legacy_plugin(account: &str, endpoint: &Path, program: &Path) -> String {
+    plugin_with_body(account, endpoint, program, OLD_QUEUE, OLD_PARENT_EVENT)
+}
+
+fn plugin_with_body(
+    account: &str,
+    endpoint: &Path,
+    program: &Path,
+    queue: &str,
+    parent_event: &str,
+) -> String {
     let endpoint = serde_json::Value::String(endpoint.to_string_lossy().into_owned());
     let account = serde_json::Value::String(account.into());
     let program = serde_json::Value::String(program.to_string_lossy().into_owned())
         .to_string()
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
-    format!("{PLUGIN_HEADER}// Desktop program: {program}\nconst endpointFile = {endpoint};\nconst account = {account};\n{PLUGIN}")
+    format!("{PLUGIN_HEADER}// Desktop program: {program}\nconst endpointFile = {endpoint};\nconst account = {account};\n{PLUGIN_START}{queue}{PLUGIN_SUBSCRIBE}{parent_event}{PLUGIN_END}")
 }
 
-const PLUGIN: &str = r#"
+// Keep the shipped body for exact ownership checks on upgrade.
+const OLD_QUEUE: &str = r#"    async function flush() {
+      sending = true;
+      try {
+        while (queue.length && !stop.signal.aborted) await send(queue.shift(), stop.signal);
+      } finally {
+        sending = false;
+      }
+    }"#;
+
+const QUEUE: &str = r#"    function remember(session, parent) {
+      if (!parents.has(session) && parents.size >= 4096) parents.delete(parents.keys().next().value);
+      parents.set(session, parent);
+    }
+    let lookupPending = false;
+    async function parentOf(session) {
+      if (parents.has(session)) return parents.get(session);
+      if (lookupPending || typeof ctx.session?.get !== "function") return undefined;
+      lookupPending = true;
+      const found = Promise.resolve().then(() => ctx.session.get({ sessionID: session }))
+        .then((info) => {
+          if (info?.id !== session) return undefined;
+          if (info.parentID != null && !id(info.parentID)) return undefined;
+          remember(session, info.parentID ?? null);
+          return parents.get(session);
+        }).catch(() => undefined).finally(() => { lookupPending = false; });
+      let timer;
+      try {
+        return await Promise.race([found, new Promise((resolve) => { timer = setTimeout(resolve, 100); })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    async function flush() {
+      sending = true;
+      try {
+        while (queue.length && !stop.signal.aborted) {
+          const report = queue.shift();
+          let root = report.session;
+          for (let depth = 0; depth < 32; depth++) {
+            const parent = await parentOf(root);
+            if (parent === undefined) break;
+            if (parent === null) {
+              if (root !== report.session) {
+                report.agent = report.session;
+                report.session = root;
+                if (["finished", "failed", "interrupted", "ended"].includes(report.event)) report.event = "agentEnded";
+              }
+              await send(report, stop.signal);
+              break;
+            }
+            root = parent;
+          }
+        }
+      } finally {
+        sending = false;
+      }
+    }"#;
+
+const OLD_PARENT_EVENT: &str = r#"          if (e.type === "session.created") {
+            if (id(d?.sessionID) && id(d?.parentID)) {
+              if (parents.size >= 4096) parents.delete(parents.keys().next().value);
+              parents.set(d.sessionID, d.parentID);
+            }
+            continue;
+          }
+          let event = types.get(e.type);
+          if (!event || !id(e.id) || !d) continue;
+          let session = e.type === "form.created" ? d.form?.sessionID : d.sessionID;
+          if (!id(session)) continue;
+          const question_call = e.type === "form.created" ? d.form?.id :
+            e.type === "permission.replied" ? d.requestID : d.id;
+          if ((event === "questionShown" || event === "questionAnswered") && !id(question_call)) continue;
+          const child = session;
+          for (let depth = 0; depth < 32 && parents.has(session); depth++) session = parents.get(session);
+          const agent = child === session ? undefined : child;
+          if (e.type === "session.deleted") parents.delete(child);
+          if (agent && ["finished", "failed", "interrupted", "ended"].includes(event)) event = "agentEnded";
+          if (queue.length < 64 && !seen.has(e.id)) {
+            if (seen.size >= 2048) seen.delete(seen.keys().next().value);
+            seen.add(e.id);
+            queue.push({ provider: "opencode", account, session, agent, event,"#;
+
+const PARENT_EVENT: &str = r#"          if (e.type === "session.created") {
+            if (id(d?.sessionID)) remember(d.sessionID, id(d.parentID) ? d.parentID : null);
+            continue;
+          }
+          const event = types.get(e.type);
+          if (!event || !id(e.id) || !d) continue;
+          const session = e.type === "form.created" ? d.form?.sessionID : d.sessionID;
+          if (!id(session)) continue;
+          if (id(d.parentID)) remember(session, d.parentID);
+          const question_call = e.type === "form.created" ? d.form?.id :
+            e.type === "permission.replied" ? d.requestID : d.id;
+          if ((event === "questionShown" || event === "questionAnswered") && !id(question_call)) continue;
+          if (queue.length < 64 && !seen.has(e.id)) {
+            if (seen.size >= 2048) seen.delete(seen.keys().next().value);
+            seen.add(e.id);
+            queue.push({ provider: "opencode", account, session, event,"#;
+
+const PLUGIN_START: &str = r#"
 import { open } from "node:fs/promises";
 import { createConnection } from "node:net";
 
@@ -248,41 +362,16 @@ export default {
     const stop = new AbortController();
     const queue = [];
     let sending = false;
-    async function flush() {
-      sending = true;
-      try {
-        while (queue.length && !stop.signal.aborted) await send(queue.shift(), stop.signal);
-      } finally {
-        sending = false;
-      }
-    }
+"#;
+
+const PLUGIN_SUBSCRIBE: &str = r#"
     async function listen() {
       try {
         for await (const e of ctx.event.subscribe({ signal: stop.signal })) {
           const d = e.data;
-          if (e.type === "session.created") {
-            if (id(d?.sessionID) && id(d?.parentID)) {
-              if (parents.size >= 4096) parents.delete(parents.keys().next().value);
-              parents.set(d.sessionID, d.parentID);
-            }
-            continue;
-          }
-          let event = types.get(e.type);
-          if (!event || !id(e.id) || !d) continue;
-          let session = e.type === "form.created" ? d.form?.sessionID : d.sessionID;
-          if (!id(session)) continue;
-          const question_call = e.type === "form.created" ? d.form?.id :
-            e.type === "permission.replied" ? d.requestID : d.id;
-          if ((event === "questionShown" || event === "questionAnswered") && !id(question_call)) continue;
-          const child = session;
-          for (let depth = 0; depth < 32 && parents.has(session); depth++) session = parents.get(session);
-          const agent = child === session ? undefined : child;
-          if (e.type === "session.deleted") parents.delete(child);
-          if (agent && ["finished", "failed", "interrupted", "ended"].includes(event)) event = "agentEnded";
-          if (queue.length < 64 && !seen.has(e.id)) {
-            if (seen.size >= 2048) seen.delete(seen.keys().next().value);
-            seen.add(e.id);
-            queue.push({ provider: "opencode", account, session, agent, event,
+"#;
+
+const PLUGIN_END: &str = r#"
               question_call: event.startsWith("question") ? question_call : undefined,
               source_event: e.id, at: Date.now() });
             if (!sending) void flush().catch(() => {});
