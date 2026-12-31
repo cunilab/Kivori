@@ -16,7 +16,10 @@ Run from the repo root (or `cd apps/web`).
 | Deploy to Cloudflare                   | `just web-deploy`                                          |
 | Regenerate Worker binding types        | `bun --filter kivori-web cf-typegen` (output is gitignored) |
 
-`SITE_URL` (e.g. `https://kivori.example`) sets `metadataBase`; it defaults to `http://localhost:3000`.
+`SITE_URL` sets `metadataBase` and JSON-LD URLs. Production reads it from `vars.SITE_URL` in
+`wrangler.jsonc` (currently `https://kivori-web.andres12holivin.workers.dev`), which CI also passes
+to the static build; change that one value when the site moves to its own domain. Local development
+and tests fall back to `http://localhost:3000`.
 
 ## Products and published releases
 
