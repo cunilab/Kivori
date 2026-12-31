@@ -92,9 +92,9 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
           })}
         </ul>
       ) : null}
+      {usage.unlimited ? <p className="font-medium">{t.usage.noLimit}</p> : null}
       {tokens ? (
         <div className="space-y-0.5 tabular-nums">
-          {windows.length === 0 ? <p className="font-medium">{t.usage.noLimit}</p> : null}
           <p>{tokensToday(tokens.total)}</p>
           <p className="text-muted-foreground">
             {format(t.usage.cache, {
@@ -106,18 +106,26 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
       ) : null}
       <div role="status" className="space-y-1">
         {usage.reading ? <p className="text-muted-foreground">{t.usage.reading}</p> : null}
+        {usage.limitsUnavailable ? (
+          <p className="text-warning">{t.usage.limitsUnavailable}</p>
+        ) : null}
         {usage.problem ? (
           <p className="text-warning">{format(t.usage.problem[usage.problem], { tool })}</p>
         ) : null}
         {usage.problem === 'signedOut' ? (
           <p className="text-muted-foreground">{signInHelp(account)}</p>
         ) : null}
-        {(usage.stale || usage.problem) && usage.readAt !== null ? (
+        {(usage.stale || usage.problem || usage.limitsUnavailable) && usage.readAt !== null ? (
           <p className="text-muted-foreground">
             {format(t.usage.stale, { when: when(usage.readAt, now) })}
           </p>
         ) : null}
-        {!usage.windows.length && !tokens && !usage.problem && !usage.reading ? (
+        {!usage.windows.length &&
+        !tokens &&
+        !usage.unlimited &&
+        !usage.limitsUnavailable &&
+        !usage.problem &&
+        !usage.reading ? (
           <p className="text-muted-foreground">{t.usage.never}</p>
         ) : null}
       </div>

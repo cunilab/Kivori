@@ -25,6 +25,18 @@ pub fn computer_lock_support() -> ComputerLockSupport {
     ComputerLockSupport::Unsupported
 }
 
+pub fn local_at(unix_ms: u64) -> Option<kivori_protocol::buoy::LocalTime> {
+    #[cfg(windows)]
+    return super::windows::system::local_at(unix_ms);
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return unix_local_at(unix_ms);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = unix_ms;
+        None
+    }
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn unix_local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
     unix_local_at(crate::ai::now_ms())

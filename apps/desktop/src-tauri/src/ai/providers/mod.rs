@@ -171,7 +171,7 @@ pub trait Tool: Sync {
     fn read_report(&self, context: &ReadContext<'_>) -> Result<UsageRead, UsageProblem> {
         self.read_usage(context).map(|windows| UsageRead {
             windows,
-            tokens_today: None,
+            ..UsageRead::default()
         })
     }
     /// Whether the tool itself says the folder is signed in; `None` = no clear answer. For a read

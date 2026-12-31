@@ -126,6 +126,15 @@ pub struct UsageWindow {
 pub struct UsageRead {
     pub windows: Vec<UsageWindow>,
     pub tokens_today: Option<TokensToday>,
+    pub limits: LimitsStatus,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LimitsStatus {
+    #[default]
+    Reported,
+    Unlimited,
+    Unavailable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

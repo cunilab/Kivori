@@ -273,6 +273,7 @@ export const strings = {
       line: '{window}: {percent}% left',
       spent: '{window}: {percent}% spent',
       noLimit: 'No limit',
+      limitsUnavailable: 'Limits unavailable now.',
       tokensToday: '{count} tokens today',
       cache: 'Cache: {read} read, {write} written',
       resets: 'resets {when}',

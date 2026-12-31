@@ -266,6 +266,7 @@ export const CAPABILITY_NAMES = [
   'buoyLinkV1',
   'buoyDisplaysV1',
   'usageTokensV1',
+  'usageLimitStatusV1',
   'usageScreenV1',
 ] as const;
 export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
@@ -1010,6 +1011,9 @@ export interface AiUsageDto {
   /** The last good reading, kept while `problem` explains why it is not newer. */
   windows: AiWindowDto[];
   tokensToday?: { total: number; cacheRead: number; cacheWrite: number };
+  tokensStale?: boolean;
+  unlimited?: boolean;
+  limitsUnavailable?: boolean;
   readAt: number | null;
   problem: AiUsageProblem | null;
   stale: boolean;

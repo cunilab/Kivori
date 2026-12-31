@@ -720,6 +720,7 @@ mod tests {
                     problem: None,
                     stale: false,
                     reading: false,
+                    ..UsageDto::default()
                 },
             }],
         }

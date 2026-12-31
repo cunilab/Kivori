@@ -239,6 +239,11 @@ fn pictures() -> Vec<(&'static str, Picture)> {
         headline: Limit::NoLimit { tokens: 29_448 },
         ..Account::default()
     };
+    let mut unavailable = all_providers;
+    unavailable.usage.accounts[3].headline = Limit::Unavailable {
+        last: reading(35).last(),
+        tokens: Some(29_448),
+    };
     let mut all_agents = agents;
     all_agents.agents[2] = Agent {
         name: antigravity,
@@ -276,6 +281,22 @@ fn pictures() -> Vec<(&'static str, Picture)> {
                 screen: Screen::Rings,
                 account: 3,
                 ..all_providers
+            },
+        ),
+        (
+            "opencode-limits-unavailable",
+            Picture {
+                screen: Screen::Rings,
+                account: 3,
+                ..unavailable
+            },
+        ),
+        (
+            "opencode-limits-unavailable-list",
+            Picture {
+                screen: Screen::AllAccounts,
+                page: 1,
+                ..unavailable
             },
         ),
         (

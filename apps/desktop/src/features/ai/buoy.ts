@@ -95,7 +95,10 @@ export function tokensToday(count: number): string {
 }
 
 export function unmetered(account: AiAccountDto | undefined): number | undefined {
-  return account?.usageEnabled && account.usage.windows.length === 0
+  return account?.usageEnabled &&
+    account.usage.unlimited &&
+    !account.usage.stale &&
+    !account.usage.tokensStale
     ? account.usage.tokensToday?.total
     : undefined;
 }

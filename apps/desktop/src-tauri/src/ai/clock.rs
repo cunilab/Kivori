@@ -27,6 +27,27 @@ impl Now {
     }
 }
 
+/// Identifies today's local token bucket, including the wall clock's current UTC offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDay(i64);
+
+impl LocalDay {
+    pub fn at(wall: u64) -> Option<Self> {
+        let local = crate::platform::system::local_at(wall)?;
+        let seconds = i64::try_from(wall / 1000).ok()?;
+        Some(Self::from_clock(seconds, local.time))
+    }
+
+    fn from_clock(seconds: i64, time: kivori_model::desk::ClockTime) -> Self {
+        Self(
+            seconds
+                - i64::from(time.hour) * 3600
+                - i64::from(time.minute) * 60
+                - i64::from(time.second),
+        )
+    }
+}
+
 /// Milliseconds since the computer started, time asleep included. Nobody can set it, and every
 /// program on the computer reads the same one, so a hook's time can be compared with the app's.
 ///
@@ -89,5 +110,20 @@ mod tests {
             let now = Now { up, wall };
             assert_eq!(up.checked_add_signed(now.wall_offset()), Some(wall));
         }
+    }
+
+    #[test]
+    fn the_local_day_changes_after_midnight_and_after_a_time_zone_change() {
+        use kivori_model::desk::ClockTime;
+        let clock = |hour, minute, second| ClockTime {
+            hour,
+            minute,
+            second,
+        };
+        let end = LocalDay::from_clock(172_799, clock(23, 59, 59));
+        assert_eq!(end, LocalDay::from_clock(86_400, clock(0, 0, 0)));
+        assert_ne!(end, LocalDay::from_clock(172_800, clock(0, 0, 0)));
+        // The UTC time is unchanged but local midnight moved one hour later in UTC.
+        assert_ne!(end, LocalDay::from_clock(172_799, clock(22, 59, 59)));
     }
 }

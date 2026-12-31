@@ -7,7 +7,9 @@ use std::time::Instant;
 use serde::Deserialize;
 
 use super::{command_json, HookInput, HookSpec, ReadContext, Tool, Version, READ_MARKER};
-use crate::ai::model::{TokensToday, UsageProblem, UsageRead, UsageWindow, WindowKind};
+use crate::ai::model::{
+    LimitsStatus, TokensToday, UsageProblem, UsageRead, UsageWindow, WindowKind,
+};
 use crate::ai::sessions::AgentEvent;
 
 pub struct OpenCode;
@@ -56,17 +58,11 @@ impl Tool for OpenCode {
         let limits: Option<LimitsReply> = (!remaining.is_zero())
             .then(|| command_json(limits, context, remaining).ok())
             .flatten();
-        let windows = limits
-            .and_then(|reply| reply.data)
-            .map_or_else(Vec::new, Limits::windows);
-        let tokens_today = match stats {
-            Ok(stats) => Some(stats.tokens.today()),
-            Err(problem) if windows.is_empty() => return Err(problem),
-            Err(_) => None,
-        };
+        let (limits, windows) = limits_report(limits);
         Ok(UsageRead {
             windows,
-            tokens_today,
+            tokens_today: stats.ok().map(|stats| stats.tokens.today()),
+            limits,
         })
     }
 
@@ -118,7 +114,24 @@ impl Tokens {
 
 #[derive(Deserialize)]
 struct LimitsReply {
-    data: Option<Limits>,
+    data: serde_json::Value,
+}
+
+fn limits_report(reply: Option<LimitsReply>) -> (LimitsStatus, Vec<UsageWindow>) {
+    match reply.map(|reply| reply.data) {
+        Some(serde_json::Value::Null) => (LimitsStatus::Unlimited, Vec::new()),
+        Some(data) => {
+            let windows = serde_json::from_value::<Limits>(data)
+                .map(Limits::windows)
+                .unwrap_or_default();
+            if windows.is_empty() {
+                (LimitsStatus::Unavailable, windows)
+            } else {
+                (LimitsStatus::Reported, windows)
+            }
+        }
+        None => (LimitsStatus::Unavailable, Vec::new()),
+    }
 }
 
 #[derive(Deserialize)]
@@ -404,10 +417,20 @@ mod tests {
                 cache_write: 0
             }
         );
-        for no_limits in [r#"{"data":null}"#, r#"{"data":{"future":"shape"}}"#] {
-            let reply = serde_json::from_str::<LimitsReply>(no_limits).ok();
-            assert!(reply.and_then(|reply| reply.data).is_none());
+        for (json, status) in [
+            (r#"{"data":null}"#, LimitsStatus::Unlimited),
+            (r#"{"data":{"future":"shape"}}"#, LimitsStatus::Unavailable),
+            (
+                r#"{"data":{"go":null,"budgets":[]}}"#,
+                LimitsStatus::Unavailable,
+            ),
+            (r#"{}"#, LimitsStatus::Unavailable),
+            ("failed", LimitsStatus::Unavailable),
+        ] {
+            let reply = serde_json::from_str::<LimitsReply>(json).ok();
+            assert_eq!(limits_report(reply), (status, Vec::new()));
         }
+        assert_eq!(limits_report(None), (LimitsStatus::Unavailable, Vec::new()));
     }
 
     #[test]
@@ -420,7 +443,8 @@ mod tests {
             "budgets":[{"limit":20,"spent":15,"resetsAt":987}]}}"#,
         )
         .unwrap();
-        let windows = reply.data.unwrap().windows();
+        let (status, windows) = limits_report(Some(reply));
+        assert_eq!(status, LimitsStatus::Reported);
         assert_eq!(
             windows
                 .iter()

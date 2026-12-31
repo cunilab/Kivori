@@ -37,7 +37,7 @@ pub use negotiate::negotiate;
 pub const PROTOCOL_MAJOR: u16 = 0;
 /// Current protocol minor version.
 #[cfg(feature = "usage-display")]
-pub const PROTOCOL_MINOR: u16 = 10;
+pub const PROTOCOL_MINOR: u16 = 11;
 /// Current protocol minor version for builds without the usage display extension.
 #[cfg(not(feature = "usage-display"))]
 pub const PROTOCOL_MINOR: u16 = 7;

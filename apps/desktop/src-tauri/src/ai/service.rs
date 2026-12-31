@@ -10,13 +10,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::clock::Now;
+use super::clock::{LocalDay, Now};
 use super::discovery::{self, Around, Candidate};
 use super::hooks::{self, HookError, Target};
 
 use super::model::{
-    Account, HookState, HookTrust, Provider, SessionState, TokensToday, UsageProblem, UsageRead,
-    UsageWindow,
+    Account, HookState, HookTrust, LimitsStatus, Provider, SessionState, TokensToday, UsageProblem,
+    UsageRead, UsageWindow,
 };
 use super::process::find_program;
 use super::providers::{self, tool, Alerts, ReadContext, Tool, TrustGuard, TrustRead, Version};
@@ -121,12 +121,15 @@ pub struct SearchDto {
     pub full: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageDto {
     pub windows: Vec<UsageWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens_today: Option<TokensToday>,
+    pub unlimited: bool,
+    pub limits_unavailable: bool,
+    pub tokens_stale: bool,
     pub read_at: Option<u64>,
     pub problem: Option<UsageProblem>,
     pub stale: bool,
@@ -206,12 +209,16 @@ pub struct AccountChange {
 struct Usage {
     windows: Vec<UsageWindow>,
     tokens_today: Option<TokensToday>,
+    tokens_day: Option<LocalDay>,
+    tokens_at: Option<u64>,
+    limits: LimitsStatus,
     /// When the read that gave these numbers began.
     read_at: Option<u64>,
     problem: Option<UsageProblem>,
     reading: bool,
     /// When the newest read began.
     started: Option<u64>,
+    started_day: Option<LocalDay>,
     /// An agent finished since then.
     wanted: bool,
     /// How many reads in a row printed nothing.
@@ -219,16 +226,17 @@ struct Usage {
 }
 
 impl Usage {
-    fn due(&self, now: u64) -> bool {
+    fn due(&self, now: u64, day: Option<LocalDay>) -> bool {
         let wait = match self.unanswered {
             0 if self.wanted => AFTER_FINISH_GAP,
             0 => POLL_EVERY,
             times => (POLL_EVERY << (times - 1).min(4)).min(LONGEST_GAP),
         };
         !self.reading
-            && self
-                .started
-                .is_none_or(|started| now.saturating_sub(started) >= wait)
+            && (day.is_some() && day != self.started_day
+                || self
+                    .started
+                    .is_none_or(|started| now.saturating_sub(started) >= wait))
     }
 }
 
@@ -241,6 +249,7 @@ type Key = (Provider, String);
 struct Reading {
     /// When the read began, on the running clock.
     started: u64,
+    day: Option<LocalDay>,
     generation: u32,
     /// The accounts that take the answer. None while a search asks about a folder that is no account.
     accounts: Vec<String>,
@@ -277,6 +286,7 @@ struct State {
     seen: u64,
     /// Turns the running clock into the time of day.
     wall_offset: i64,
+    day: Option<LocalDay>,
     search: Search,
 }
 
@@ -312,13 +322,21 @@ impl State {
         }
     }
 
-    fn usage_dto(&self, account: &Account, now: u64) -> UsageDto {
+    fn usage_dto(&self, account: &Account, now: u64, day: Option<LocalDay>) -> UsageDto {
         let usage = self.usage.get(&account.id);
         let billed = account.usage_billed.then_some(UsageProblem::CostReported);
         let read_at = usage.and_then(|usage| usage.read_at);
         UsageDto {
             windows: usage.map(|usage| usage.windows.clone()).unwrap_or_default(),
-            tokens_today: usage.and_then(|usage| usage.tokens_today),
+            tokens_today: usage
+                .filter(|usage| day.is_some() && usage.tokens_day == day)
+                .and_then(|usage| usage.tokens_today),
+            unlimited: usage.is_some_and(|usage| usage.limits == LimitsStatus::Unlimited),
+            limits_unavailable: usage
+                .is_some_and(|usage| usage.limits == LimitsStatus::Unavailable),
+            tokens_stale: usage
+                .and_then(|usage| usage.tokens_at)
+                .is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
             read_at: read_at.map(|at| self.wall(at)),
             problem: billed.or_else(|| usage.and_then(|usage| usage.problem)),
             stale: read_at.is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
@@ -360,6 +378,10 @@ impl State {
 
     /// Takes one read's answer into one account.
     fn apply(&mut self, id: &str, result: Result<UsageRead, UsageProblem>) {
+        let opencode = self
+            .store
+            .get(id)
+            .is_some_and(|account| account.provider == Provider::OpenCode);
         // Removed while it was being read.
         let Some(usage) = self.usage.get_mut(id) else {
             return;
@@ -371,14 +393,24 @@ impl State {
         };
         match result {
             Ok(read) => {
-                usage.windows = read.windows;
-                usage.tokens_today = read.tokens_today;
-                // Not the end: the computer can sleep between the answer and here.
-                usage.read_at = usage.started;
+                usage.limits = read.limits;
+                if read.limits != LimitsStatus::Unavailable {
+                    usage.windows = read.windows;
+                    // Not the end: the computer can sleep between the answer and here.
+                    usage.read_at = usage.started;
+                }
+                if let Some(tokens) = read.tokens_today {
+                    usage.tokens_today = Some(tokens);
+                    usage.tokens_day = usage.started_day;
+                    usage.tokens_at = usage.started;
+                }
                 usage.problem = None;
             }
             Err(problem) => {
                 usage.problem = Some(problem);
+                if opencode {
+                    usage.limits = LimitsStatus::Unavailable;
+                }
                 // These say the old numbers belong to a sign-in that no longer has them.
                 if matches!(problem, UsageProblem::SignedOut | UsageProblem::NoLimits) {
                     usage.windows.clear();
@@ -548,6 +580,7 @@ impl AiService {
                     trust_turn: HashMap::new(),
                     seen: now.up,
                     wall_offset: now.wall_offset(),
+                    day: LocalDay::at(now.wall),
                     search: Search::default(),
                 }),
                 demand_changed: Condvar::new(),
@@ -721,10 +754,15 @@ impl AiService {
         } else {
             state.store.config_dir(account)
         };
+        let file = if account.provider == Provider::OpenCode {
+            state.store.opencode_plugin().map(Path::to_path_buf)
+        } else {
+            None
+        };
         Target {
             provider: account.provider,
             account_id: account.id.clone(),
-            file: tool(account.provider).hook_file(&config),
+            file: file.unwrap_or_else(|| tool(account.provider).hook_file(&config)),
             program: places.program.clone(),
             endpoint: places.data.clone().unwrap_or_default().join(ENDPOINT_FILE),
             version: state.versions.get(&account.provider).copied(),
@@ -733,7 +771,8 @@ impl AiService {
 
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
-        let now = (self.shared.clock)().up;
+        let now = (self.shared.clock)();
+        let day = LocalDay::at(now.wall);
         let state = lock(&self.shared.state);
         let accounts = state
             .store
@@ -753,7 +792,7 @@ impl AiService {
                     folder: account.folder.as_deref().map(text),
                     usage_enabled: account.usage_enabled,
                     alerts_enabled: account.alerts_enabled,
-                    usage: state.usage_dto(account, now),
+                    usage: state.usage_dto(account, now.up, day),
                     hooks,
                     hook_trust: state.trust.get(&account.id).copied(),
                     alerts_need_version: tool(account.provider)
@@ -816,12 +855,13 @@ impl AiService {
     pub fn buoy_snapshot(&self) -> super::buoy::Snapshot {
         use super::buoy::{AgentKey, AgentReading, Reading, Snapshot};
 
-        let now = (self.shared.clock)().up;
+        let now = (self.shared.clock)();
+        let day = LocalDay::at(now.wall);
         let mut state = lock(&self.shared.state);
         if state
             .test_alert
             .as_ref()
-            .is_some_and(|test| now >= test.until)
+            .is_some_and(|test| now.up >= test.until)
         {
             state.cancel_test_alert(TestAlertResult::NotReceived);
         }
@@ -834,7 +874,7 @@ impl AiService {
                 name: account.name.clone(),
                 provider: account.provider,
                 enabled: account.usage_enabled,
-                usage: state.usage_dto(account, now),
+                usage: state.usage_dto(account, now.up, day),
             })
             .collect();
         let sessions = state
@@ -1140,7 +1180,8 @@ impl AiService {
     /// Reserves a folder, just before the search asks about it. `None`: it became an account or was
     /// removed since the search began, or it is being read.
     fn reserve(&self, candidate: &Candidate, generation: u32) -> Option<(Key, u64)> {
-        let started = (self.shared.clock)().up;
+        let now = (self.shared.clock)();
+        let started = now.up;
         let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
         let mut state = lock(&self.shared.state);
         if state.generation != Some(generation) || !state.store.is_new(provider, folder) {
@@ -1152,6 +1193,9 @@ impl AiService {
             Entry::Vacant(free) => {
                 free.insert(Reading {
                     started,
+                    day: (provider == Provider::OpenCode)
+                        .then(|| LocalDay::at(now.wall))
+                        .flatten(),
                     generation,
                     accounts: Vec::new(),
                 });
@@ -1207,20 +1251,20 @@ impl AiService {
                 tracing::warn!("a possible charge could not be saved yet");
             }
         };
-        let (read, problem) = match answer {
-            Ok(read) => (read, None),
+        let answer = match answer {
+            Ok(_) => answer,
             // A sign-in without plan limits, or one that asking may have cost something.
             Err(problem @ (UsageProblem::NoLimits | UsageProblem::CostReported))
                 if signed_in == Some(true) =>
             {
-                (UsageRead::default(), Some(problem))
+                Err(problem)
             }
             // A cost warning proves no sign-in.
             Err(UsageProblem::CostReported) => return remember_cost(&mut state),
             // Not a sign-in, or no tool to ask.
             Err(UsageProblem::SignedOut | UsageProblem::NotInstalled) => return,
             Err(UsageProblem::NoLimits) if signed_in == Some(false) => return,
-            Err(problem) if provider.single_account() => (UsageRead::default(), Some(problem)),
+            Err(problem) if provider.single_account() => Err(problem),
             Err(_) => {
                 let unclear = (provider, candidate.folder.clone());
                 state.search.unchecked.push(unclear);
@@ -1241,20 +1285,19 @@ impl AiService {
             return remember_cost(&mut state);
         };
         let usage = Usage {
-            read_at: problem.is_none().then_some(started),
-            windows: read.windows,
-            tokens_today: read.tokens_today,
-            problem,
             started: Some(started),
+            started_day: read.day,
             ..Usage::default()
         };
-        state.usage.insert(account.id, usage);
+        state.usage.insert(account.id.clone(), usage);
+        state.apply(&account.id, answer);
     }
 
     /// Drops expired sessions, follows a change of the computer's time and starts the reads that are
     /// due.
     pub fn tick(&self) {
         let now = (self.shared.clock)();
+        let day = LocalDay::at(now.wall);
         let (changed, due) = {
             let mut state = lock(&self.shared.state);
             if state.generation.is_none() {
@@ -1263,6 +1306,14 @@ impl AiService {
             state.store.retry_save();
             let mut changed = state.wake(now.up);
             changed |= state.sessions.expire(now.up);
+            if state.day != day {
+                state.day = day;
+                changed |= state
+                    .store
+                    .accounts()
+                    .iter()
+                    .any(|account| account.provider == Provider::OpenCode);
+            }
             if state.wall_offset.abs_diff(now.wall_offset()) >= CLOCK_SET {
                 state.wall_offset = now.wall_offset();
                 changed = true;
@@ -1272,7 +1323,13 @@ impl AiService {
                 .accounts()
                 .iter()
                 .filter(|account| account.usage_enabled && !account.usage_billed)
-                .filter(|account| state.usage.get(&account.id).is_none_or(|u| u.due(now.up)))
+                .filter(|account| {
+                    let day = day.filter(|_| account.provider == Provider::OpenCode);
+                    state
+                        .usage
+                        .get(&account.id)
+                        .is_none_or(|u| u.due(now.up, day))
+                })
                 .map(|account| account.id.clone())
                 .collect();
             (changed, due)
@@ -1376,19 +1433,24 @@ impl AiService {
         }
         usage.reading = true;
         usage.wanted = false;
-        let now = (self.shared.clock)().up;
+        let now = (self.shared.clock)();
         Some(match state.reading.entry(key.clone()) {
             // The search asks about it, or an account removed since is being read: that answer is
             // this account's.
             Entry::Occupied(mut running) => {
                 usage.started = Some(running.get().started);
+                usage.started_day = running.get().day;
                 running.get_mut().accounts.push(id.to_string());
                 Reserved::Joined
             }
             Entry::Vacant(free) => {
-                usage.started = Some(now);
+                usage.started = Some(now.up);
+                usage.started_day = (provider == Provider::OpenCode)
+                    .then(|| LocalDay::at(now.wall))
+                    .flatten();
                 free.insert(Reading {
-                    started: now,
+                    started: now.up,
+                    day: usage.started_day,
                     generation,
                     accounts: vec![id.to_string()],
                 });
@@ -1587,6 +1649,7 @@ impl AiService {
                     *usage = Usage {
                         reading: usage.reading,
                         started: usage.started,
+                        started_day: usage.started_day,
                         ..Usage::default()
                     };
                 }
@@ -1708,7 +1771,7 @@ impl AiService {
         let to_trust = {
             let _writer = lock(&self.shared.hook_writes);
             let mut state = lock(&self.shared.state);
-            let target = self.account_target(&state, id)?;
+            let mut target = self.account_target(&state, id)?;
             if updating {
                 if !state
                     .store
@@ -1720,6 +1783,17 @@ impl AiService {
                 if !hooks::supports_question_alerts(&target) {
                     return Err(HookError::SettingsChanged.report());
                 }
+            }
+            if target.provider == Provider::OpenCode && state.store.opencode_plugin().is_none() {
+                let preview = hooks::preview(&target).map_err(|error| error.report())?;
+                if preview.fingerprint != fingerprint && !preview.lines.is_empty() {
+                    return Err(HookError::SettingsChanged.report());
+                }
+                state
+                    .store
+                    .remember_opencode_plugin(&preview.file)
+                    .map_err(|error| error.code())?;
+                target.file = preview.file;
             }
             let approved = match hooks::install(&target, fingerprint) {
                 Ok(approved) => approved,
@@ -1974,7 +2048,7 @@ mod tests {
                 .unwrap_or(Err(UsageProblem::Failed))
                 .map(|windows| UsageRead {
                     windows,
-                    tokens_today: None,
+                    ..UsageRead::default()
                 })
         });
         let told = Arc::new(Mutex::new(Vec::new()));
@@ -2053,6 +2127,146 @@ mod tests {
             std::fs::create_dir_all(root.path().join(name)).unwrap();
         }
         service(root)
+    }
+
+    #[test]
+    fn disabling_opencode_cleans_up_where_alerts_were_installed_before_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let mut places = places(root.path());
+        let original = root.path().join("original-config");
+        let replacement = root.path().join("replacement-config");
+        places.around.opencode_config = Some(original.clone());
+        let make = |places| {
+            AiService::new(
+                places,
+                Box::new(|_, _, _| Err(UsageProblem::NotInstalled)),
+                Box::new(|_, _| None),
+                Box::new(|_, _, _| HookTrust::Needed),
+                Box::new(|_| None),
+                Box::new(|_| {}),
+                Box::new(Now::read),
+            )
+        };
+        let first = make(places.clone());
+        let id = {
+            let mut state = lock(&first.shared.state);
+            state.generation = Some(1);
+            state
+                .store
+                .add(Provider::OpenCode, "OpenCode", None)
+                .unwrap()
+                .id
+        };
+        let preview = first.preview_hooks(&id).unwrap();
+        first
+            .install_hooks(&id, &preview.fingerprint, false)
+            .unwrap();
+        let plugin = tool(Provider::OpenCode).hook_file(&original);
+        assert!(plugin.is_file());
+        drop(first);
+
+        places.around.opencode_config = Some(replacement.clone());
+        let other = tool(Provider::OpenCode).hook_file(&replacement);
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        std::fs::write(&other, "// personal").unwrap();
+        let second = make(places);
+        lock(&second.shared.state).generation = Some(1);
+        second.remove_hooks(&id).unwrap();
+        assert!(!plugin.exists());
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "// personal");
+    }
+
+    #[test]
+    fn opencode_tokens_from_a_read_that_crosses_a_date_are_hidden_and_read_again() {
+        let setup = setup();
+        let service = &setup.service;
+        let id = {
+            let mut state = lock(&service.shared.state);
+            state.generation = Some(1);
+            let id = state
+                .store
+                .add(Provider::OpenCode, "OpenCode", None)
+                .unwrap()
+                .id;
+            assert!(matches!(
+                service.reserve_read(&mut state, &id),
+                Some(Reserved::Ask(..))
+            ));
+            id
+        };
+        setup.set_time(86_400_000);
+        let key = (Provider::OpenCode, Provider::OpenCode.token().into());
+        service.finish_read(
+            &key,
+            &Ok(UsageRead {
+                windows: Vec::new(),
+                tokens_today: Some(TokensToday {
+                    total: 27,
+                    cache_read: 0,
+                    cache_write: 0,
+                }),
+                limits: LimitsStatus::Unlimited,
+            }),
+            None,
+        );
+        assert!(setup.dto(&id).usage.tokens_today.is_none());
+        assert!(service.buoy_snapshot().accounts[0]
+            .usage
+            .tokens_today
+            .is_none());
+        service.tick();
+        assert_eq!(setup.answer(&id, Ok(Vec::new())), None);
+    }
+
+    #[test]
+    fn new_opencode_tokens_do_not_refresh_old_limits_and_disappear_after_sleep() {
+        let setup = setup();
+        let service = &setup.service;
+        let id = {
+            let mut state = lock(&service.shared.state);
+            state.generation = Some(1);
+            state
+                .store
+                .add(Provider::OpenCode, "OpenCode", None)
+                .unwrap()
+                .id
+        };
+        let key = (Provider::OpenCode, Provider::OpenCode.token().into());
+        let answer = |report| {
+            assert!(matches!(
+                service.reserve_read(&mut lock(&service.shared.state), &id),
+                Some(Reserved::Ask(..))
+            ));
+            service.finish_read(&key, &Ok(report), None);
+        };
+        answer(UsageRead {
+            windows: window(25.0),
+            ..UsageRead::default()
+        });
+        let before = setup.dto(&id).usage.read_at;
+        setup.pass(STALE_AFTER + 1);
+        answer(UsageRead {
+            tokens_today: Some(TokensToday {
+                total: 27,
+                cache_read: 0,
+                cache_write: 0,
+            }),
+            limits: LimitsStatus::Unavailable,
+            ..UsageRead::default()
+        });
+        let usage = setup.dto(&id).usage;
+        assert_eq!(usage.read_at, before);
+        assert!(usage.stale && usage.limits_unavailable && !usage.unlimited);
+        assert_eq!(usage.windows[0].used_percent, 25.0);
+        assert_eq!(usage.tokens_today.unwrap().total, 27);
+        assert!(!usage.tokens_stale);
+
+        setup.pass(86_400_000);
+        assert!(setup.dto(&id).usage.tokens_today.is_none());
+        assert!(service.buoy_snapshot().accounts[0]
+            .usage
+            .tokens_today
+            .is_none());
     }
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -3586,7 +3800,7 @@ mod tests {
                 lock(&noted).push((provider, folder.map(Path::to_path_buf)));
                 answer(provider, folder).map(|windows| UsageRead {
                     windows,
-                    tokens_today: None,
+                    ..UsageRead::default()
                 })
             }),
             Box::new(sign_in),

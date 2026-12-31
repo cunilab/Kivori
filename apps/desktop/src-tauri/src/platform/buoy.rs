@@ -129,17 +129,7 @@ pub fn focus_agent(origin: &AgentOrigin, current: impl Fn() -> bool) -> AgentFoc
     }
 }
 
-pub fn local_at(unix_ms: u64) -> Option<LocalTime> {
-    #[cfg(windows)]
-    return super::windows::system::local_at(unix_ms);
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    return super::system::unix_local_at(unix_ms);
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = unix_ms;
-        None
-    }
-}
+pub use super::system::local_at;
 
 pub fn system_probe() -> Box<dyn SystemProbe> {
     #[cfg(windows)]

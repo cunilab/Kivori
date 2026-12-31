@@ -92,7 +92,7 @@ function account(
 
 const SEARCHED: AiSearchDto = { state: 'done', unchecked: [], costly: [], full: false };
 
-function allProviders(now: number): AiSnapshotDto {
+function allProviders(now: number, limitsUnavailable = false): AiSnapshotDto {
   const snapshot = sample(now);
   const agy = usage(now, 72, 40);
   return {
@@ -112,6 +112,8 @@ function allProviders(now: number): AiSnapshotDto {
           ...UNREAD,
           readAt: now,
           tokensToday: { total: 29448, cacheRead: 47872, cacheWrite: 0 },
+          unlimited: !limitsUnavailable,
+          limitsUnavailable,
         }),
         asksAlerts: true,
       },
@@ -236,8 +238,8 @@ function current(): AiSnapshotDto {
           ? endedSample(Date.now())
           : wanted === 'alert-update'
             ? alertUpdate(Date.now())
-            : wanted === 'providers'
-              ? allProviders(Date.now())
+            : wanted === 'providers' || wanted === 'providers-unavailable'
+              ? allProviders(Date.now(), wanted === 'providers-unavailable')
               : { accounts: [], sessions: [], search: { ...SEARCHED, state: 'never' } };
   }
   return state;

@@ -192,6 +192,11 @@ fn limits(reading: &Reading, wall: u64) -> Account {
             Limit::Fresh { left, valid_ms }
         }
     };
+    let headline = limit(headline(usage, wall), Limit::Unknown);
+    let tokens = usage
+        .tokens_today
+        .filter(|_| !usage.tokens_stale)
+        .map(|tokens| tokens.total);
     Account {
         name: Name::default(),
         week: limit(window_kind(usage, WindowKind::Weekly, wall), Limit::Unknown),
@@ -199,14 +204,15 @@ fn limits(reading: &Reading, wall: u64) -> Account {
             window_kind(usage, WindowKind::FiveHour, wall),
             Limit::Absent,
         ),
-        headline: if reading.enabled && usage.windows.is_empty() {
-            usage
-                .tokens_today
-                .map_or(Limit::Unknown, |tokens| Limit::NoLimit {
-                    tokens: tokens.total,
-                })
+        headline: if reading.enabled && usage.limits_unavailable {
+            Limit::Unavailable {
+                last: headline.last(),
+                tokens,
+            }
+        } else if reading.enabled && usage.unlimited && !stale {
+            tokens.map_or(Limit::Unknown, |tokens| Limit::NoLimit { tokens })
         } else {
-            limit(headline(usage, wall), Limit::Unknown)
+            headline
         },
     }
 }
@@ -1157,6 +1163,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn opencode_limits_and_tokens_have_independent_freshness() {
+        use super::super::model::TokensToday;
+
+        let mut reading = account();
+        reading.provider = Provider::OpenCode;
+        reading.usage.tokens_today = Some(TokensToday {
+            total: 27,
+            cache_read: 1,
+            cache_write: 0,
+        });
+        assert_eq!(limits(&reading, 10).headline, Limit::Unknown);
+        reading.usage.unlimited = true;
+        assert_eq!(limits(&reading, 10).headline, Limit::NoLimit { tokens: 27 });
+        reading.usage.stale = true;
+        assert_eq!(limits(&reading, 10).headline, Limit::Unknown);
+        reading.usage.unlimited = false;
+        reading.usage.limits_unavailable = true;
+        reading.usage.windows.push(UsageWindow {
+            kind: WindowKind::Budget,
+            label: None,
+            used_percent: 30.0,
+            resets_at: Some(500),
+            window_minutes: None,
+        });
+        let shown = limits(&reading, 10).headline;
+        assert!(matches!(
+            shown,
+            Limit::Unavailable {
+                tokens: Some(27),
+                ..
+            }
+        ));
+        assert!(shown
+            .last()
+            .is_some_and(|last| last.stale && last.left == 70));
+        reading.usage.tokens_stale = true;
+        assert!(matches!(
+            limits(&reading, 10).headline,
+            Limit::Unavailable { tokens: None, .. }
+        ));
+    }
+
     fn account() -> Reading {
         Reading {
             id: "a".into(),
@@ -1170,6 +1219,7 @@ mod tests {
                 problem: None,
                 stale: false,
                 reading: false,
+                ..UsageDto::default()
             },
         }
     }

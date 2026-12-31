@@ -59,6 +59,18 @@ pub enum Limit {
     NoLimit {
         tokens: u64,
     },
+    /// The tool's limits could not be read. Only sent with USAGE_LIMIT_STATUS_V1.
+    Unavailable {
+        last: Option<LastLimit>,
+        tokens: Option<u64>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastLimit {
+    pub left: u8,
+    pub valid_ms: u16,
+    pub stale: bool,
 }
 
 impl Limit {
@@ -72,6 +84,12 @@ impl Limit {
             {
                 Self::Passed
             }
+            Self::Unavailable {
+                last: Some(last),
+                tokens,
+            } if last.left > 100 || elapsed_ms >= last.valid_ms as u32 => {
+                Self::Unavailable { last: None, tokens }
+            }
             _ => self,
         }
     }
@@ -80,6 +98,27 @@ impl Limit {
     pub const fn left(self) -> Option<u8> {
         match self {
             Self::Fresh { left, .. } | Self::Stale { left, .. } => Some(left),
+            Self::Unavailable {
+                last: Some(last), ..
+            } => Some(last.left),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn last(self) -> Option<LastLimit> {
+        match self {
+            Self::Fresh { left, valid_ms } => Some(LastLimit {
+                left,
+                valid_ms,
+                stale: false,
+            }),
+            Self::Stale { left, valid_ms } => Some(LastLimit {
+                left,
+                valid_ms,
+                stale: true,
+            }),
+            Self::Unavailable { last, .. } => last,
             _ => None,
         }
     }
@@ -95,10 +134,24 @@ pub struct Account {
 
 impl Account {
     #[must_use]
-    pub fn for_legacy_usage(mut self) -> Self {
-        if matches!(self.headline, Limit::NoLimit { .. }) {
-            self.headline = Limit::Unknown;
-        }
+    pub fn for_usage_caps(mut self, tokens: bool, limits_status: bool) -> Self {
+        self.headline = match self.headline {
+            Limit::NoLimit { .. } if !tokens => Limit::Unknown,
+            Limit::Unavailable { last, .. } if !limits_status => match last {
+                Some(LastLimit {
+                    left,
+                    valid_ms,
+                    stale: false,
+                }) => Limit::Fresh { left, valid_ms },
+                Some(LastLimit {
+                    left,
+                    valid_ms,
+                    stale: true,
+                }) => Limit::Stale { left, valid_ms },
+                None => Limit::Unknown,
+            },
+            limit => limit,
+        };
         self
     }
 }
@@ -112,9 +165,9 @@ pub struct Usage {
 
 impl Usage {
     #[must_use]
-    pub fn for_legacy_usage(mut self) -> Self {
+    pub fn for_usage_caps(mut self, tokens: bool, limits_status: bool) -> Self {
         for account in &mut self.accounts {
-            *account = account.for_legacy_usage();
+            *account = account.for_usage_caps(tokens, limits_status);
         }
         self
     }

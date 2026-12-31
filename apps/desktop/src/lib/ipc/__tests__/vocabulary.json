@@ -54,6 +54,7 @@
     "buoyLinkV1",
     "buoyDisplaysV1",
     "usageTokensV1",
+    "usageLimitStatusV1",
     "usageScreenV1"
   ],
   "chipModels": ["esp32c3", "rp2040"],

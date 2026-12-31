@@ -55,10 +55,10 @@ fn pip_keeps_the_same_negotiated_features_at_every_minor() {
     let pip = Capabilities::MASCOT_INTERACTION
         .union(Capabilities::PRODUCT_IDENTITY_V1)
         .union(Capabilities::HOST_TAKEOVERS_V1);
-    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 10);
-    for minor in [5, 6, 7, 8, 9, 10] {
+    assert_eq!(kivori_protocol::PROTOCOL_MINOR, 11);
+    for minor in [5, 6, 7, 8, 9, 10, 11] {
         assert_eq!(
-            negotiate(10, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
+            negotiate(11, minor, pip.union(Capabilities::BUOY_DISPLAYS_V1), pip),
             (minor, pip)
         );
     }
@@ -90,9 +90,66 @@ fn token_totals_fit_the_wire_and_downgrade_to_an_unknown_reading() {
             .1,
         new
     );
-    assert!(usage.for_legacy_usage().accounts.iter().all(|account| {
-        account.name.text() == "OpenCode" && account.headline == Limit::Unknown
-    }));
+    assert!(usage
+        .for_usage_caps(false, false)
+        .accounts
+        .iter()
+        .all(|account| {
+            account.name.text() == "OpenCode" && account.headline == Limit::Unknown
+        }));
+}
+
+#[test]
+fn unknown_limits_keep_the_last_reading_on_both_old_and_new_buoy_peers() {
+    use kivori_protocol::buoy::LastLimit;
+    let old = Capabilities::BUOY_LINK_V1.union(Capabilities::USAGE_TOKENS_V1);
+    let new = old.union(Capabilities::USAGE_LIMIT_STATUS_V1);
+    assert_eq!(negotiate(11, 10, new, new), (10, old));
+    assert_eq!(negotiate(11, 11, old, new), (11, old));
+    assert_eq!(negotiate(11, 11, new, new), (11, new));
+    let last = LastLimit {
+        left: 35,
+        valid_ms: 45,
+        stale: true,
+    };
+    let headline = Limit::Unavailable {
+        last: Some(last),
+        tokens: Some(u64::MAX),
+    };
+    let account = Account {
+        headline,
+        ..Account::default()
+    };
+    assert_eq!(account.for_usage_caps(true, true).headline, headline);
+    assert_eq!(
+        account.for_usage_caps(true, false).headline,
+        Limit::Stale {
+            left: 35,
+            valid_ms: 45
+        }
+    );
+    assert_eq!(
+        headline.at(45),
+        Limit::Unavailable {
+            last: None,
+            tokens: Some(u64::MAX)
+        }
+    );
+    let usage = Usage {
+        accounts: [account; 12],
+        count: 12,
+        session: u32::MAX,
+    };
+    let mut wire = Vec::<u8, MAX_WIRE>::new();
+    let mut decoded = Vec::<u8, MAX_FRAME>::new();
+    let frame = Message::BuoyUsage(usage);
+    encode_message(&frame, ProtocolVersion::new(0, 11), 7, &mut wire).unwrap();
+    assert_eq!(
+        decode_message(&wire[..wire.len() - 1], &mut decoded, &[0])
+            .unwrap()
+            .1,
+        frame
+    );
 }
 
 #[test]

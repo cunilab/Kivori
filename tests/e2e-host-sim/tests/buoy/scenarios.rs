@@ -418,6 +418,7 @@ fn sample_data() -> Snapshot {
         problem: None,
         stale: false,
         reading: false,
+        ..UsageDto::default()
     };
     Snapshot {
         test: None,

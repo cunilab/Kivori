@@ -17,6 +17,7 @@ const RED: Color = Color::rgb(0xFF_7B80);
 const GREEN: Color = Color::rgb(0x5F_D38D);
 const BLUE: Color = Color::rgb(0x7D_B4FF);
 const TRACK: Color = Color::rgb(0x2A_2A30);
+const LIMITS_UNAVAILABLE: &str = "Limits unavailable";
 
 #[must_use]
 pub fn is_animated(picture: &Picture) -> bool {
@@ -25,7 +26,10 @@ pub fn is_animated(picture: &Picture) -> bool {
             Layer::Sign(sign) => sign == Sign::Tickle,
             Layer::Display(Screen::LivingSea | Screen::SeaA) => {
                 picture.usage.count != 0
-                    && !matches!(active_account(picture).headline, Limit::NoLimit { .. })
+                    && !matches!(
+                        active_account(picture).headline,
+                        Limit::NoLimit { .. } | Limit::Unavailable { .. }
+                    )
             }
             Layer::Display(Screen::Music) => picture.extras.music.is_some_and(|music| {
                 crate::font::width(music.title.text(), 23, true) > 191 * U
@@ -109,6 +113,29 @@ fn draw_display(canvas: &mut Canvas<'_>, picture: &Picture, screen: Screen, time
                 );
                 label(canvas, "No limit", 129, 30, WHITE);
                 label(canvas, &tokens_today(tokens), 157, 16, DIM);
+            }
+        }
+        Screen::LivingSea | Screen::SeaA | Screen::Rings | Screen::FuelDial | Screen::Forecast
+            if matches!(active_account(picture).headline, Limit::Unavailable { .. }) =>
+        {
+            let account = active_account(picture);
+            if let Limit::Unavailable { last, tokens } = account.headline {
+                label(
+                    canvas,
+                    &fit_name(account.name.text(), Style::new(17, DIM), 155),
+                    75,
+                    17,
+                    DIM,
+                );
+                label(canvas, LIMITS_UNAVAILABLE, 119, 20, WHITE);
+                if let Some(last) = last {
+                    let mut previous = String::<24>::new();
+                    let _ = write!(previous, "Last reading: {}%", last.left);
+                    label(canvas, &previous, 146, 15, DIM);
+                }
+                if let Some(tokens) = tokens {
+                    label(canvas, &tokens_today(tokens), 168, 15, DIM);
+                }
             }
         }
         Screen::LivingSea | Screen::SeaA => living_sea(canvas, picture, time_ms),
@@ -342,7 +369,9 @@ fn tokens_today(tokens: u64) -> String<32> {
 }
 
 fn notice(account: &Account, limit: Limit) -> &'static str {
-    if limit == Limit::Passed
+    if matches!(limit, Limit::Unavailable { .. }) {
+        LIMITS_UNAVAILABLE
+    } else if limit == Limit::Passed
         || (limit.left().is_none() && [account.week, account.five_hours].contains(&Limit::Passed))
     {
         "Reading expired"
@@ -838,6 +867,8 @@ fn extra_clock(c: &mut Canvas<'_>, picture: &Picture) {
         if !picture.show_date {
             if let Limit::NoLimit { tokens } = limit {
                 label(c, &tokens_today(tokens), 175, 14, DIM);
+            } else if matches!(limit, Limit::Unavailable { .. }) {
+                label(c, LIMITS_UNAVAILABLE, 177, 15, DIM);
             } else if picture.usage.count == 0 || limit.left().is_none() {
                 label(c, "Usage unknown", 177, 16, DIM);
             } else if matches!(limit, Limit::Stale { .. }) {

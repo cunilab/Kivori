@@ -542,9 +542,10 @@ impl BuoyRuntime {
             }
             for message in messages {
                 let message = match message {
-                    Message::BuoyUsage(usage) if !session.supports_usage_tokens() => {
-                        Message::BuoyUsage(usage.for_legacy_usage())
-                    }
+                    Message::BuoyUsage(usage) => Message::BuoyUsage(usage.for_usage_caps(
+                        session.supports_usage_tokens(),
+                        session.supports_usage_limit_status(),
+                    )),
                     message => message,
                 };
                 let sequence = session.next_outbound_sequence();

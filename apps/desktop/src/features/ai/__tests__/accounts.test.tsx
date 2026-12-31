@@ -116,6 +116,26 @@ describe('AI accounts', () => {
     expect(within(dialog).getByText(/plugins\\kivori\\index.js/)).toBeVisible();
   });
 
+  it('keeps tokens visible without calling unreadable OpenCode limits unlimited', async () => {
+    const openCode = account('OpenCode', [], { provider: 'opencode' });
+    openCode.usage = {
+      ...openCode.usage,
+      limitsUnavailable: true,
+      tokensToday: { total: 27, cacheRead: 2, cacheWrite: 1 },
+    };
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [openCode],
+      sessions: [],
+      search: DONE,
+    });
+    open();
+    render(<AiPage />);
+    const tile = await card('OpenCode · OpenCode');
+    expect(within(tile).getByText('27 tokens today')).toBeVisible();
+    expect(within(tile).getByText('Limits unavailable now.')).toBeVisible();
+    expect(within(tile).queryByText('No limit')).not.toBeInTheDocument();
+  });
+
   it('says which folders it will not try again because of a possible charge', async () => {
     vi.mocked(getAiSnapshot).mockResolvedValueOnce({
       accounts: [],

@@ -142,6 +142,9 @@ impl Capabilities {
     /// Bit 27 — The usage display shows a token count when the provider reports no quota.
     pub const USAGE_TOKENS_V1: Capabilities = Capabilities(1 << 27);
 
+    /// A usage reading can report limits unavailable while carrying its last good value.
+    pub const USAGE_LIMIT_STATUS_V1: Capabilities = Capabilities(1 << 28);
+
     /// Creates a capability set from a raw bitmask.
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {

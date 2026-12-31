@@ -332,6 +332,24 @@ function tokenDisplay(account: AiAccountDto | undefined, tokens: number): Drawin
   };
 }
 
+function unavailableDisplay(account: AiAccountDto, now: number): Drawing {
+  const last = headline(account.usage, now);
+  const tokens = account.usage.tokensStale ? undefined : account.usage.tokensToday?.total;
+  return {
+    art: null,
+    lines: [
+      { text: strings.ai.short[account.provider], y: 75, size: 17, color: GREY },
+      { text: strings.ai.usage.limitsUnavailable, y: 119, size: 20, weight: 600 },
+      ...(last
+        ? [{ text: format(t.left, { percent: last.left }), y: 146, size: 15, color: GREY }]
+        : []),
+      ...(tokens === undefined
+        ? []
+        : [{ text: tokensToday(tokens), y: 168, size: 15, color: GREY }]),
+    ],
+  };
+}
+
 function allAccounts(accounts: readonly AiAccountDto[], now: number): Drawing {
   const shown = accounts.filter((account) => account.usageEnabled);
   if (!shown.length) return empty(t.noReading);
@@ -366,8 +384,9 @@ function allAccounts(accounts: readonly AiAccountDto[], now: number): Drawing {
       color: (found || tokens !== undefined) && !stale ? WHITE : DIM,
     });
     lines.push({
-      text:
-        tokens !== undefined
+      text: account.usage.limitsUnavailable
+        ? strings.ai.usage.limitsUnavailable
+        : tokens !== undefined
           ? tokensToday(tokens)
           : !found
             ? missing([account], now)
@@ -580,16 +599,26 @@ export function BuoyScreen({
   const chosen = accounts.find((account) => account.id === accountId);
   const automatic = closestToEmpty(accounts, now);
   const selected =
-    chosen ?? automatic?.account ?? accounts.find((account) => unmetered(account) !== undefined);
+    chosen ??
+    automatic?.account ??
+    accounts.find(
+      (account) =>
+        account.usageEnabled &&
+        (unmetered(account) !== undefined || account.usage.limitsUnavailable),
+    );
   const tokens = unmetered(selected);
   const draw = (): Drawing => {
     switch (screen) {
       case 'level': {
+        if (selected?.usageEnabled && selected.usage.limitsUnavailable)
+          return unavailableDisplay(selected, now);
         if (tokens !== undefined) return tokenDisplay(selected, tokens);
         const reading = chosen ? (readings([chosen], now)[0] ?? null) : automatic;
         return level(reading, chosen, accounts, now, clipId);
       }
       case 'detail':
+        if (selected?.usageEnabled && selected.usage.limitsUnavailable)
+          return unavailableDisplay(selected, now);
         if (tokens !== undefined) return tokenDisplay(selected, tokens);
         return detail(chosen ?? automatic?.account, now);
       case 'all':

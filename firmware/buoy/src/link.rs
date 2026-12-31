@@ -20,7 +20,8 @@ const CAPS: Capabilities = Capabilities::PRODUCT_IDENTITY_V1
     .union(Capabilities::BUOY_DISPLAYS_V1)
     .union(Capabilities::USAGE_SCREEN_V1)
     .union(Capabilities::USAGE_MEDIA_V1)
-    .union(Capabilities::USAGE_TOKENS_V1);
+    .union(Capabilities::USAGE_TOKENS_V1)
+    .union(Capabilities::USAGE_LIMIT_STATUS_V1);
 
 /// The RP2040 CDC bootloader gesture, matching Pip.
 pub const fn requests_bootloader(baud: u32, dtr: bool) -> bool {
@@ -173,11 +174,10 @@ impl Link {
                 self.last_rx = now;
             }
             if let Message::BuoyUsage(usage) = message {
-                let usage = if caps.contains(Capabilities::USAGE_TOKENS_V1) {
-                    usage
-                } else {
-                    usage.for_legacy_usage()
-                };
+                let usage = usage.for_usage_caps(
+                    caps.contains(Capabilities::USAGE_TOKENS_V1),
+                    caps.contains(Capabilities::USAGE_LIMIT_STATUS_V1),
+                );
                 return Some(Event::Usage(usage, header.seq));
             }
             return Some(Event::Data(message));
@@ -278,18 +278,18 @@ impl Link {
             return;
         }
         if let Some(mut report) = crate::report::capture(picture, drawn_ms, taps, extended) {
-            if !caps.contains(Capabilities::USAGE_TOKENS_V1) {
-                match &mut report.surface {
-                    kivori_protocol::usage_screen::Surface::Usage {
-                        readings: Some(usage),
-                        ..
-                    } => *usage = usage.for_legacy_usage(),
-                    kivori_protocol::usage_screen::Surface::Clock {
-                        account: Some(account),
-                        ..
-                    } => *account = account.for_legacy_usage(),
-                    _ => {}
-                }
+            let tokens = caps.contains(Capabilities::USAGE_TOKENS_V1);
+            let limits_status = caps.contains(Capabilities::USAGE_LIMIT_STATUS_V1);
+            match &mut report.surface {
+                kivori_protocol::usage_screen::Surface::Usage {
+                    readings: Some(usage),
+                    ..
+                } => *usage = usage.for_usage_caps(tokens, limits_status),
+                kivori_protocol::usage_screen::Surface::Clock {
+                    account: Some(account),
+                    ..
+                } => *account = account.for_usage_caps(tokens, limits_status),
+                _ => {}
             }
             self.send(&Message::UsageScreen(report));
             self.next_screen_report = now + SCREEN_REPORT_MS;

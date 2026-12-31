@@ -43,5 +43,11 @@ pub fn negotiate(
     } else {
         common
     };
+    #[cfg(feature = "usage-display")]
+    let common = if minor < 11 || !common.contains(Capabilities::USAGE_TOKENS_V1) {
+        Capabilities::from_bits(common.bits() & !Capabilities::USAGE_LIMIT_STATUS_V1.bits())
+    } else {
+        common
+    };
     (minor, common)
 }
