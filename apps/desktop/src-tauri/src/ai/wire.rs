@@ -42,7 +42,8 @@ pub struct Report {
     /// OpenCode's stable event ID, shared by all plugin instances in a server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_event: Option<String>,
-    /// When the forwarder started, which is after the shell that runs it, on the clock of [`super::clock::up_ms`].
+    /// When the forwarder started on [`super::clock::up_ms`]. For OpenCode, the receiver converts
+    /// the plugin's local event timestamp to that clock.
     pub at: u64,
     /// Local process identity only. Used for an explicit request to open this session's window.
     #[serde(default, skip_serializing_if = "Option::is_none")]

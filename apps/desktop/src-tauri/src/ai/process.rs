@@ -22,13 +22,10 @@ fn extra_folders(home: &Path) -> Vec<PathBuf> {
         home.join(".claude").join("local"),
         home.join(".npm-global").join("bin"),
         home.join(".bun").join("bin"),
-        home.join(".opencode").join("bin"),
     ];
     if cfg!(windows) {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            let local = PathBuf::from(local);
-            folders.push(local.join("Programs/OpenAI/Codex/bin"));
-            folders.push(local.join("agy/bin"));
+            folders.push(PathBuf::from(local).join("Programs/OpenAI/Codex/bin"));
         }
         if let Some(roaming) = std::env::var_os("APPDATA") {
             folders.push(PathBuf::from(roaming).join("npm"));
@@ -62,9 +59,18 @@ fn find_in(name: &str, folders: impl IntoIterator<Item = PathBuf>) -> Option<Pat
 #[must_use]
 pub fn find_program(name: &str, home: &Path) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
+    let vendor_folder = match name {
+        "agy" if cfg!(windows) => {
+            std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("agy/bin"))
+        }
+        "opencode" => Some(home.join(".opencode/bin")),
+        _ => None,
+    };
     find_in(
         name,
-        std::env::split_paths(&path).chain(extra_folders(home)),
+        std::env::split_paths(&path)
+            .chain(extra_folders(home))
+            .chain(vendor_folder),
     )
 }
 

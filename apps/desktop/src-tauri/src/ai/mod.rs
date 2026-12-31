@@ -1,5 +1,5 @@
-//! AI accounts (ADR-0020): usage read through the official Claude Code and Codex programs,
-//! agent events received from their hooks, and nothing that can act on an agent.
+//! AI accounts (ADR-0020): usage read through the official CLIs and agent events received from
+//! their hooks or plugin.
 //!
 //! Kivori never reads a credential file and never keeps a prompt or a reply.
 

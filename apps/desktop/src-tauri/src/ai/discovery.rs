@@ -1,6 +1,5 @@
-//! Where Claude Code and Codex folders can be on this computer. It is a short fixed list: the disk is
-//! never searched and no file in any folder is opened. Only the official program says whether a
-//! folder is signed in.
+//! The tool folders Kivori checks. Discovery uses a short list of default and configured paths.
+//! The official Claude Code and Codex programs confirm their own sign-ins.
 
 use std::path::{Path, PathBuf};
 
@@ -22,7 +21,7 @@ pub struct Around {
 }
 
 impl Around {
-    /// What this run of Kivori got: its own two variables, and where apps keep their data.
+    /// Folder overrides inherited by this run of Kivori and where apps keep their data.
     #[must_use]
     pub fn here(app_data: Option<PathBuf>) -> Self {
         let named = |name| std::env::var_os(name).map(PathBuf::from);
