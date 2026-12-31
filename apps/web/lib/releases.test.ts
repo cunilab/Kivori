@@ -61,16 +61,25 @@ describe('pickLatest', () => {
 
 describe('findInstaller', () => {
   it('matches the -setup.exe asset case-insensitively', () => {
-    expect(findInstaller([otherAsset, installerAsset])).toEqual({
+    expect(findInstaller([otherAsset, installerAsset], 'v0.2.0')).toEqual({
       size: 1234,
       url: installerAsset.browser_download_url,
     });
-    expect(findInstaller([{ ...installerAsset, name: 'KIVORI-SETUP.EXE' }])?.size).toBe(1234);
+    const name = 'KIVORI-SETUP.EXE';
+    const browser_download_url = installerAsset.browser_download_url.replace(
+      installerAsset.name,
+      name,
+    );
+    expect(findInstaller([{ ...installerAsset, name, browser_download_url }], 'v0.2.0')?.size).toBe(
+      1234,
+    );
   });
 
   it('ignores other assets and a missing list', () => {
-    expect(findInstaller([otherAsset, { ...installerAsset, name: 'kivori.dmg' }])).toBeNull();
-    expect(findInstaller(undefined)).toBeNull();
+    expect(
+      findInstaller([otherAsset, { ...installerAsset, name: 'kivori.dmg' }], 'v0.2.0'),
+    ).toBeNull();
+    expect(findInstaller(undefined, 'v0.2.0')).toBeNull();
   });
 });
 
@@ -97,11 +106,18 @@ describe('loadReleases', () => {
     }) as typeof fetch;
   }
 
-  it('maps releases and their installers', async () => {
+  it.each(['Kivori', 'Solmarin'])('maps releases and installers from cunilab/%s', async (repo) => {
     const api = 'https://api.test/releases';
+    const downloadUrl = installerAsset.browser_download_url.replace('/Kivori/', `/${repo}/`);
+    const windows = { ...installerAsset, browser_download_url: downloadUrl };
+    const mac = {
+      ...windows,
+      name: 'Kivori_0.2.0_aarch64.dmg',
+      browser_download_url: downloadUrl.replace(installerAsset.name, 'Kivori_0.2.0_aarch64.dmg'),
+    };
     const fetcher = respond({
       [api]: JSON.stringify([
-        release({ tag_name: 'v0.2.0', assets: [installerAsset, otherAsset] }),
+        release({ tag_name: 'v0.2.0', assets: [windows, mac, otherAsset] }),
         release({ tag_name: 'v0.1.0', published_at: '2025-12-01T00:00:00Z' }),
       ]),
     });
@@ -109,7 +125,44 @@ describe('loadReleases', () => {
     expect(result.status).toBe('ok');
     if (result.status !== 'ok') return;
     expect(result.releases.map((r) => r.version)).toEqual(['0.2.0', '0.1.0']);
-    expect(result.releases[0].installer?.size).toBe(1234);
+    expect(result.releases[0].installer?.url).toBe(windows.browser_download_url);
+    expect(result.releases[0].macInstaller?.url).toBe(mac.browser_download_url);
+    const snapshot = JSON.stringify({
+      schema_version: 1,
+      synced_at: 1234,
+      releases: result.releases,
+    });
+    expect(parseReleaseSnapshot(snapshot)?.releases).toEqual(result.releases);
+  });
+
+  it.each([
+    ['another repository', installerAsset.browser_download_url.replace('/Kivori/', '/Other/')],
+    ['another owner', installerAsset.browser_download_url.replace('/cunilab/', '/other/')],
+    ['another tag', installerAsset.browser_download_url.replace('/v0.2.0/', '/v0.2.1/')],
+    [
+      'another file name',
+      installerAsset.browser_download_url.replace(installerAsset.name, 'notes.txt'),
+    ],
+    ['a query', `${installerAsset.browser_download_url}?download=1`],
+    ['a port', installerAsset.browser_download_url.replace('github.com', 'github.com:8443')],
+    [
+      'the default port',
+      installerAsset.browser_download_url.replace('github.com', 'github.com:443'),
+    ],
+  ])('rejects download URLs with %s in the API and snapshot', async (_description, url) => {
+    const api = 'https://api.test/releases';
+    const raw = release({
+      tag_name: 'v0.2.0',
+      assets: [{ ...installerAsset, browser_download_url: url }],
+    });
+    const result = await loadReleases(respond({ [api]: JSON.stringify([raw]) }), api);
+    expect(result.status === 'ok' && result.releases[0].installer).toBeNull();
+    const snapshot = JSON.stringify({
+      schema_version: 1,
+      synced_at: 1234,
+      releases: [{ ...toRelease(raw), installer: { size: installerAsset.size, url } }],
+    });
+    expect(parseReleaseSnapshot(snapshot)).toBeNull();
   });
 
   it('keeps the empty state for a release without assets', async () => {
@@ -133,18 +186,29 @@ describe('loadReleases', () => {
 });
 
 it('selects only an unambiguous Apple Silicon dmg', () => {
-  const asset = { ...installerAsset, name: 'Kivori_0.2.0_aarch64.dmg' };
-  expect(findMacInstaller([asset])).toEqual({ size: asset.size, url: asset.browser_download_url });
-  expect(findMacInstaller([{ ...asset, name: 'Kivori_x64.dmg' }])).toBeNull();
-  expect(findMacInstaller([{ ...asset, name: 'Kivori.dmg' }])).toBeNull();
-  expect(findMacInstaller([asset, asset])).toBeNull();
+  const name = 'Kivori_0.2.0_aarch64.dmg';
+  const asset = {
+    ...installerAsset,
+    name,
+    browser_download_url: installerAsset.browser_download_url.replace(installerAsset.name, name),
+  };
+  expect(findMacInstaller([asset], 'v0.2.0')).toEqual({
+    size: asset.size,
+    url: asset.browser_download_url,
+  });
+  expect(findMacInstaller([{ ...asset, name: 'Kivori_x64.dmg' }], 'v0.2.0')).toBeNull();
+  expect(findMacInstaller([{ ...asset, name: 'Kivori.dmg' }], 'v0.2.0')).toBeNull();
+  expect(findMacInstaller([asset, asset], 'v0.2.0')).toBeNull();
 });
 
 it('rejects unsafe and ambiguous installer URLs', () => {
   expect(
-    findInstaller([{ ...installerAsset, browser_download_url: 'https://evil.test/file' }]),
+    findInstaller(
+      [{ ...installerAsset, browser_download_url: 'https://evil.test/file' }],
+      'v0.2.0',
+    ),
   ).toBeNull();
-  expect(findInstaller([installerAsset, installerAsset])).toBeNull();
+  expect(findInstaller([installerAsset, installerAsset], 'v0.2.0')).toBeNull();
 });
 it('filters firmware tags and unlabelled prerelease tags', async () => {
   const fetcher = (async () =>
@@ -166,30 +230,33 @@ it('rejects malformed API records', async () => {
   const fetcher = (async () => new Response('[{"tag_name":"v1.0.0"}]')) as typeof fetch;
   expect(await loadReleases(fetcher, 'https://api.test/shape')).toEqual({ status: 'error' });
 });
-it('maps valid release metadata without hiding releases when metadata is invalid', async () => {
-  const url = 'https://github.com/cunilab/Kivori/releases/download/v0.2.0/release-metadata.json';
-  const item = release({
-    tag_name: 'v0.2.0',
-    assets: [{ name: 'release-metadata.json', size: 1, browser_download_url: url }],
-  });
-  const data = {
-    schema_version: 1,
-    desktop_version: '0.2.0',
-    commit: 'a'.repeat(40),
-    firmware: [{ product: 'pip', model: 'KV-P1', version: '0.1.4', boards: ['rp2040'] }],
-  };
-  const fetcher = (async (input: RequestInfo | URL) =>
-    new Response(JSON.stringify(String(input) === url ? data : [item]))) as typeof fetch;
-  const result = await loadReleases(fetcher, 'https://api.test/metadata');
-  expect(result.status === 'ok' && result.releases[0]).toMatchObject({
-    sourceCommit: 'a'.repeat(40),
-    firmware: data.firmware,
-  });
-  resetMemoryCache();
-  data.firmware[0].boards.push('rp2040');
-  const invalid = await loadReleases(fetcher, 'https://api.test/metadata');
-  expect(invalid.status === 'ok' && invalid.releases[0].firmware).toEqual([]);
-});
+it.each(['Kivori', 'Solmarin'])(
+  'maps metadata from cunilab/%s without hiding releases when metadata is invalid',
+  async (repo) => {
+    const url = `https://github.com/cunilab/${repo}/releases/download/v0.2.0/release-metadata.json`;
+    const item = release({
+      tag_name: 'v0.2.0',
+      assets: [{ name: 'release-metadata.json', size: 1, browser_download_url: url }],
+    });
+    const data = {
+      schema_version: 1,
+      desktop_version: '0.2.0',
+      commit: 'a'.repeat(40),
+      firmware: [{ product: 'pip', model: 'KV-P1', version: '0.1.4', boards: ['rp2040'] }],
+    };
+    const fetcher = (async (input: RequestInfo | URL) =>
+      new Response(JSON.stringify(String(input) === url ? data : [item]))) as typeof fetch;
+    const result = await loadReleases(fetcher, 'https://api.test/metadata');
+    expect(result.status === 'ok' && result.releases[0]).toMatchObject({
+      sourceCommit: 'a'.repeat(40),
+      firmware: data.firmware,
+    });
+    resetMemoryCache();
+    data.firmware[0].boards.push('rp2040');
+    const invalid = await loadReleases(fetcher, 'https://api.test/metadata');
+    expect(invalid.status === 'ok' && invalid.releases[0].firmware).toEqual([]);
+  },
+);
 
 it('rejects non-public or forbidden firmware model names', async () => {
   const url = 'https://github.com/cunilab/Kivori/releases/download/v0.2.0/release-metadata.json';
