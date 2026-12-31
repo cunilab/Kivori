@@ -287,7 +287,9 @@ Kivori never changes Claude Code or Codex settings by itself. If you already use
 accounts** offers **Update alerts** so Buoy can also tell when an agent asks a question or waits for
 plan approval. **Show details** opens the review with the file, the lines and the copy for each
 account. Existing alerts keep working while you decide. Confirm once to update all listed accounts.
-Codex needs version 0.180.0 or newer for question alerts. Restart open agent sessions after updating.
+Codex needs version 0.180.0 or newer for alerts from `request_user_input` and
+`request_user_input_async`. **Update alerts** also offers the new line when you already have
+alerts for the blocking question tool. Restart open agent sessions after updating.
 
 If the page warns about a replacement, it shows the settings file and the copy. If the file is
 missing, put the copy back under the settings file name. If the file exists, keep both and compare
@@ -328,6 +330,10 @@ only its own enabled lines and checks the result. Codex records this in its own 
 - A question written as ordinary text looks like finished work.
 - No tool reports that you approved something. "Needs you" stays until the approved tool has finished,
   which can take minutes.
+- An asynchronous Codex question stays on **Needs you** while Codex works and after the turn ends.
+  Your next message in that session, an interrupt or closing the session clears it. Selecting an
+  answer counts once Codex receives it as a message. Dismissing the question without sending anything
+  can leave the alert on.
 - Kivori can track several interactive questions separately when the tool identifies each call.
   General permission notices can clear while another request still waits.
 - Claude Code reports some prompts only as a general reminder, so "needs you" can stay until the turn
