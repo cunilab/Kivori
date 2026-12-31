@@ -50,7 +50,7 @@ Claude Code questions and plan approvals can raise **Needs you**. Codex 0.180.0 
 
 Antigravity CLI groups each quota by model. Buoy shows the tightest limit and can show when the agent is working, asks a question or finishes. Permission waits are not shown. If the CLI stops sending updates, a Working session goes quiet after 60 minutes and a question after 12 hours.
 
-OpenCode shows agent work, questions, permissions and failed turns. Permission replies and question replies or cancellations clear their waits. When OpenCode has no plan limit to show, Buoy 0.1.3 shows **No limit** and today's tokens. Buoy 0.1.2 shows an unknown usage reading for that account, with its agent activity still visible. OpenCode Go and Console plan readings are shown as usage percentages.
+OpenCode shows agent work, questions, permissions and failed turns. Permission replies and question replies or cancellations clear their waits. When OpenCode confirms there is no plan limit, Buoy 0.1.3 or later shows **No limit** with today's tokens while the reading is current. Buoy 0.1.4 shows **Limits unavailable** when Kivori cannot read the limits. Earlier firmware shows the last available limit or unknown usage. OpenCode Go and Console plan readings are shown as usage percentages.
 
 ## If something goes wrong
 

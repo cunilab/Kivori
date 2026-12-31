@@ -258,7 +258,9 @@ less. Numbers that are old are marked, and a limit whose reset time has passed s
 until the next reading. **Use next** only suggests an account; Kivori never switches for you.
 
 Antigravity CLI shows each model group's percentage left and reset time. The lowest percentage is
-the main reading. OpenCode shows **No limit** and today's tokens when it has no plan limit to show.
+the main reading. OpenCode shows **No limit** when OpenCode confirms there is no plan limit.
+If Kivori cannot read the limits, it shows **Limits unavailable now** and keeps the last reading.
+Today's token count appears when available and refreshes for each local day.
 The app lists cache reads and writes separately. OpenCode Go shows 5-hour, weekly and monthly
 percentages, and OpenCode Console shows the percentage of the budget spent and its reset time.
 

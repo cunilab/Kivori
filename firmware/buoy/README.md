@@ -42,6 +42,7 @@ the bars promptly and eases them back toward rest between samples. Older peers k
 screen reports, playback control and other displays, with resting bars.
 
 Firmware 0.1.3 adds OpenCode token readings at wire minor 10 (`USAGE_TOKENS_V1`).
+Firmware 0.1.4 adds the OpenCode unavailable-limits state at wire minor 11 (`USAGE_LIMIT_STATUS_V1`).
 When the app has tokens and no quota reading, the usage display shows **No limit** and today's
 token count. Firmware 0.1.2 receives an unknown usage reading for that account and still shows its
 agent activity.
