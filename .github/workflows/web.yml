@@ -43,8 +43,22 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
 
+      - name: Load production SITE_URL
+        shell: bash
+        run: |
+          site_url=$(bun -e "import { readFileSync } from 'node:fs'; import { requireProductionSiteUrl } from './apps/web/lib/site.ts'; const vars = Bun.JSONC.parse(readFileSync('apps/web/wrangler.jsonc', 'utf8')).vars; console.log(requireProductionSiteUrl(vars?.SITE_URL));")
+          echo "SITE_URL=$site_url" >> "$GITHUB_ENV"
+
       - name: Build (next build)
         run: bun --filter kivori-web build
+
+      - name: Check production SITE_URL in build output
+        shell: bash
+        run: |
+          if grep -rnE 'https?://(localhost|127(\.[0-9]+){3}|\[::1\]|0\.0\.0\.0)(:[0-9]+)?' apps/web/.next/server/app --include='*.html' --include='*.rsc' --include='*.meta'; then
+            echo "::error::Production build output contains a localhost URL. Check SITE_URL in apps/web/wrangler.jsonc."
+            exit 1
+          fi
 
       - name: Leak check (client-facing output)
         run: bun --filter kivori-web check:leaks
