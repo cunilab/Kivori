@@ -1,7 +1,8 @@
 //! The account list, `ai-accounts.json`. It holds names and folder paths, never a secret.
 
+use std::collections::HashSet;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,7 @@ use super::model::{Account, Provider, NAME_MAX};
 use super::now_ms;
 
 const FILE: &str = "ai-accounts.json";
-const TMP: &str = "ai-accounts.json.tmp";
+const EXTRA: &str = "ai-accounts-extra.json";
 /// A longer file is set aside as unreadable, so none is written. It holds thousands of removed
 /// folders: every one is kept.
 const MAX_BYTES: u64 = 1024 * 1024;
@@ -21,6 +22,7 @@ const ID_BYTES: usize = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountError {
     InvalidName,
+    NameUsed,
     /// Another account of this tool already uses the folder.
     FolderUsed,
     FolderMissing,
@@ -35,6 +37,7 @@ impl AccountError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::InvalidName => "invalidName",
+            Self::NameUsed => "nameUsed",
             Self::FolderUsed => "folderUsed",
             Self::FolderMissing => "folderMissing",
             Self::Unknown => "unknownAccount",
@@ -44,7 +47,7 @@ impl AccountError {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct File {
     version: u32,
     accounts: Vec<Account>,
@@ -61,14 +64,77 @@ struct File {
     /// Folders for which the last search got no clear answer about a sign-in.
     #[serde(default)]
     unchecked: Vec<Saved>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opencode_plugin: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unknown: Vec<Unknown>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<Box<File>>,
 }
 
 /// A folder of one tool, as saved.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Saved {
     provider: Provider,
     /// `None` = the tool's own default folder.
     folder: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Unknown {
+    list: String,
+    entry: serde_json::Value,
+}
+
+impl File {
+    fn empty() -> Self {
+        Self {
+            version: 1,
+            ..Self::default()
+        }
+    }
+
+    fn partition(&self, extra: bool) -> Self {
+        let keep = |provider: Provider| provider.single_account() == extra;
+        let saved = |entries: &[Saved]| {
+            entries
+                .iter()
+                .filter(|entry| keep(entry.provider))
+                .cloned()
+                .collect()
+        };
+        Self {
+            accounts: self
+                .accounts
+                .iter()
+                .filter(|account| keep(account.provider))
+                .cloned()
+                .collect(),
+            searched: !extra && self.searched,
+            removed: saved(&self.removed),
+            costly: saved(&self.costly),
+            unchecked: saved(&self.unchecked),
+            order: if extra && self.accounts.iter().any(|account| keep(account.provider)) {
+                self.accounts
+                    .iter()
+                    .map(|account| account.id.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            opencode_plugin: self.opencode_plugin.clone().filter(|_| extra),
+            unknown: if extra {
+                self.unknown.clone()
+            } else {
+                Vec::new()
+            },
+            ..Self::empty()
+        }
+    }
 }
 
 /// The accounts and where they are saved.
@@ -79,6 +145,8 @@ pub struct AccountStore {
     home: PathBuf,
     /// What is saved.
     file: File,
+    /// The extra file's committed state, used if a combined write does not commit.
+    saved_extra: File,
     /// A pause or a possible charge that is kept here but could not be saved yet.
     unsaved: bool,
 }
@@ -141,56 +209,84 @@ impl AccountStore {
         let mut store = Self {
             dir: dir.map(Path::to_path_buf),
             home: home.to_path_buf(),
-            file: File {
-                version: 1,
-                ..File::default()
-            },
+            file: File::empty(),
+            saved_extra: File::empty(),
             unsaved: false,
         };
         let Some(dir) = dir else { return store };
-        let path = dir.join(FILE);
-        let Ok(meta) = fs::metadata(&path) else {
-            return store;
-        };
-        let parsed = (meta.len() <= MAX_BYTES)
-            .then(|| fs::read(&path).ok())
-            .flatten()
-            .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
-            .filter(|file| file.version == 1);
-        match parsed {
-            Some(file) => {
-                store.file.searched = file.searched;
-                store.file.removed = file.removed;
-                store.file.costly = file.costly;
-                store.file.unchecked = file.unchecked;
-                for account in file.accounts.into_iter().take(MAX_ACCOUNTS) {
-                    let sound = valid_id(&account.id)
-                        && clean_name(&account.name).is_ok()
-                        && store.get(&account.id).is_none();
-                    if sound {
-                        store.file.accounts.push(account);
-                    }
-                }
-            }
-            None => {
-                let aside = dir.join(format!("ai-accounts.unreadable-{}.json", now_ms()));
-                if fs::rename(&path, aside).is_err() {
-                    // Keep the file: without a safe copy it must not be replaced.
+        let (mut legacy, legacy_writable) = read_file(dir, FILE);
+        let (mut extra, extra_writable) = read_file(dir, EXTRA);
+        if !legacy_writable || !extra_writable {
+            store.dir = None;
+        }
+        let pending = extra.pending.take();
+        if let Some(pending) = pending {
+            if pending.commit == legacy.commit && legacy.commit.is_some() {
+                extra = *pending;
+                extra.commit = None;
+                // Resolve this before an old build has a chance to write away the commit field.
+                if extra_writable && write_atomic(dir, EXTRA, &extra).is_err() {
                     store.dir = None;
                 }
             }
+        }
+        legacy.commit = None;
+        let migrate = legacy != legacy.partition(false);
+        store.saved_extra.clone_from(&extra);
+        legacy.accounts.append(&mut extra.accounts);
+        legacy.removed.append(&mut extra.removed);
+        legacy.costly.append(&mut extra.costly);
+        legacy.unchecked.append(&mut extra.unchecked);
+        legacy.unknown.append(&mut extra.unknown);
+        legacy.opencode_plugin = extra.opencode_plugin;
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        legacy.accounts.retain_mut(|account| {
+            if !valid_id(&account.id)
+                || clean_name(&account.name).is_err()
+                || !ids.insert(account.id.clone())
+            {
+                return false;
+            }
+            let original = account.name.trim();
+            if names.insert(original.to_ascii_lowercase()) {
+                return true;
+            }
+            for number in 2.. {
+                let suffix = format!(" {number}");
+                let base: String = original.chars().take(NAME_MAX - suffix.len()).collect();
+                let name = format!("{base}{suffix}");
+                if names.insert(name.to_ascii_lowercase()) {
+                    account.name = name;
+                    break;
+                }
+            }
+            true
+        });
+        if !extra.order.is_empty() {
+            legacy.accounts.sort_by_key(|account| {
+                extra
+                    .order
+                    .iter()
+                    .position(|id| id == &account.id)
+                    .unwrap_or(usize::MAX)
+            });
+        }
+        store.file = legacy;
+        if migrate && store.save(store.file.clone()).is_err() {
+            store.unsaved = true;
         }
         store
     }
 
     #[must_use]
     pub fn accounts(&self) -> &[Account] {
-        &self.file.accounts
+        &self.file.accounts[..self.file.accounts.len().min(MAX_ACCOUNTS)]
     }
 
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Account> {
-        self.file.accounts.iter().find(|account| account.id == id)
+        self.accounts().iter().find(|account| account.id == id)
     }
 
     /// The folder this account's tool actually uses.
@@ -360,6 +456,7 @@ impl AccountStore {
     }
 
     fn insert(&mut self, account: Account) -> Result<Account, AccountError> {
+        self.check_name(&account.name, None)?;
         let wanted = self.folder_identity(account.provider, account.folder.as_deref());
         if self
             .account_for(account.provider, account.folder.as_deref())
@@ -368,6 +465,14 @@ impl AccountStore {
             return Err(AccountError::FolderUsed);
         }
         if self.full() {
+            return Err(AccountError::Failed);
+        }
+        if self
+            .file
+            .accounts
+            .iter()
+            .any(|saved| saved.id == account.id)
+        {
             return Err(AccountError::Failed);
         }
         let mut next = self.file.clone();
@@ -423,6 +528,7 @@ impl AccountStore {
         alerts_enabled: bool,
     ) -> Result<(), AccountError> {
         let name = clean_name(name)?;
+        self.check_name(&name, Some(id))?;
         let mut next = self.file.clone();
         let account = next
             .accounts
@@ -436,9 +542,42 @@ impl AccountStore {
         self.save(next)
     }
 
+    fn check_name(&self, name: &str, except: Option<&str>) -> Result<(), AccountError> {
+        if self.file.accounts.iter().any(|account| {
+            Some(account.id.as_str()) != except && account.name.trim().eq_ignore_ascii_case(name)
+        }) {
+            return Err(AccountError::NameUsed);
+        }
+        Ok(())
+    }
+
     pub fn set_alerts(&mut self, id: &str, enabled: bool) -> Result<(), AccountError> {
-        let account = self.get(id).ok_or(AccountError::Unknown)?.clone();
-        self.update(id, &account.name, account.usage_enabled, enabled)
+        let mut next = self.file.clone();
+        let account = next
+            .accounts
+            .iter_mut()
+            .find(|account| account.id == id)
+            .ok_or(AccountError::Unknown)?;
+        account.alerts_enabled = enabled;
+        account.alerts_asked |= enabled;
+        if !enabled && account.provider == Provider::OpenCode {
+            next.opencode_plugin = None;
+        }
+        self.save(next)
+    }
+
+    pub fn opencode_plugin(&self) -> Option<&Path> {
+        self.file.opencode_plugin.as_deref()
+    }
+
+    /// Record the reviewed path before writing the plugin, so a restart can always find it.
+    pub fn remember_opencode_plugin(&mut self, path: &Path) -> Result<(), AccountError> {
+        if self.opencode_plugin() == Some(path) {
+            return Ok(());
+        }
+        let mut next = self.file.clone();
+        next.opencode_plugin = Some(path.to_path_buf());
+        self.save(next)
     }
 
     /// A billed read is remembered at once, saved or not. See [`Self::retry_save`].
@@ -479,6 +618,9 @@ impl AccountStore {
         };
         let mut next = self.file.clone();
         next.accounts.retain(|account| account.id != id);
+        if gone.provider == Provider::OpenCode {
+            next.opencode_plugin = None;
+        }
         next.removed.push(gone);
         self.save(next)
     }
@@ -486,31 +628,291 @@ impl AccountStore {
     /// Writes `next` and adopts it only if the write succeeded.
     fn save(&mut self, next: File) -> Result<(), AccountError> {
         let dir = self.dir.as_deref().ok_or(AccountError::Failed)?;
-        write_atomic(dir, &next).map_err(|_| AccountError::Failed)?;
+        let mut legacy = next.partition(false);
+        let mut extra = next.partition(true);
+        let extra_changed = extra != self.saved_extra;
+        if extra_changed {
+            // The old build ignores the commit marker. Until it is published, reopening uses the
+            // previous extra file. The staging write keeps both versions in a single atomic file.
+            legacy.commit = Some(new_id()?);
+            extra.commit.clone_from(&legacy.commit);
+            let mut staged = self.saved_extra.clone();
+            staged.pending = Some(Box::new(extra.clone()));
+            write_atomic(dir, EXTRA, &staged).map_err(|_| AccountError::Failed)?;
+        }
+        write_atomic(dir, FILE, &legacy).map_err(|_| AccountError::Failed)?;
+        if extra_changed {
+            extra.commit = None;
+            if write_atomic(dir, EXTRA, &extra).is_err() {
+                // The commit is already visible. Finish this before writing away its marker.
+                self.dir = None;
+            }
+            self.saved_extra = extra;
+        }
         self.file = next;
         self.unsaved = false;
         Ok(())
     }
 }
 
-fn write_atomic(dir: &Path, file: &File) -> io::Result<()> {
+fn read_file(dir: &Path, name: &str) -> (File, bool) {
+    let path = dir.join(name);
+    let read = || -> io::Result<Vec<u8>> {
+        let handle = fs::File::open(&path)?;
+        if !handle.metadata()?.is_file() {
+            return Err(io::Error::other("the account list is not a file"));
+        }
+        let mut bytes = Vec::new();
+        handle.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    let bytes = match read() {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return (File::empty(), true),
+        Err(_) => return (File::empty(), false),
+    };
+    if bytes.len() as u64 <= MAX_BYTES {
+        if let Ok(mut document) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            match document.get("version").and_then(serde_json::Value::as_u64) {
+                Some(1) => {
+                    let mut unknown = Vec::new();
+                    for list in ["accounts", "removed", "costly", "unchecked"] {
+                        if let Some(entries) = document
+                            .get_mut(list)
+                            .and_then(serde_json::Value::as_array_mut)
+                        {
+                            entries.retain(|entry| {
+                                let unsupported = entry
+                                    .get("provider")
+                                    .and_then(serde_json::Value::as_str)
+                                    .is_some_and(|token| Provider::from_token(token).is_none());
+                                if unsupported {
+                                    unknown.push(Unknown {
+                                        list: list.into(),
+                                        entry: entry.clone(),
+                                    });
+                                }
+                                !unsupported
+                            });
+                        }
+                    }
+                    if let Ok(mut file) = serde_json::from_value::<File>(document) {
+                        file.unknown.extend(unknown);
+                        return (file, true);
+                    }
+                }
+                Some(version) if version > 1 => return (File::empty(), false),
+                _ => {}
+            }
+        }
+    }
+    let aside = path.with_extension(format!(
+        "unreadable-{}-{}.json",
+        now_ms(),
+        new_id().unwrap_or_default()
+    ));
+    (
+        File::empty(),
+        !aside.exists() && fs::rename(path, aside).is_ok(),
+    )
+}
+
+fn write_atomic(dir: &Path, name: &str, file: &File) -> io::Result<()> {
     let mut bytes = serde_json::to_vec_pretty(file)?;
     bytes.push(b'\n');
     if bytes.len() as u64 > MAX_BYTES {
         return Err(io::Error::other("the account list is too long"));
     }
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(TMP);
-    let mut handle = fs::File::create(&tmp)?;
-    handle.write_all(&bytes)?;
-    handle.sync_all()?;
+    let suffix = new_id().map_err(|_| io::Error::other("could not name a staged account list"))?;
+    let tmp = dir.join(format!("{name}.{suffix}.tmp"));
+    let mut handle = fs::File::create_new(&tmp)?;
+    let result = handle.write_all(&bytes).and_then(|()| handle.sync_all());
     drop(handle);
-    fs::rename(&tmp, dir.join(FILE))
+    let result = result.and_then(|()| fs::rename(&tmp, dir.join(name)));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_legacy_file_contains_only_tools_the_old_build_knows() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let codex = store.add(Provider::Codex, "Work", None).unwrap();
+        let open = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+        let agy = store
+            .add(Provider::Antigravity, "Antigravity", None)
+            .unwrap();
+        store.remove(&agy.id).unwrap();
+        store.set_costly(Provider::Antigravity, None).unwrap();
+        store
+            .finish_search(vec![(Provider::Antigravity, Some(home.clone()))])
+            .unwrap();
+        let legacy = fs::read_to_string(data.join(FILE)).unwrap();
+        assert!(!legacy.contains("\"opencode\"") && !legacy.contains("\"antigravity\""));
+        let reopened = AccountStore::open(Some(&data), &home);
+        assert_eq!(reopened.accounts(), [codex, open]);
+        assert!(reopened.was_removed(Provider::Antigravity, None));
+    }
+
+    #[test]
+    fn unknown_tools_do_not_hide_known_accounts() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let codex = store.add(Provider::Codex, "Work", None).unwrap();
+        let path = data.join(FILE);
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        file["accounts"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"provider": "future"}));
+        file["removed"] = serde_json::json!([{"provider": "future", "folder": null}]);
+        fs::write(path, file.to_string()).unwrap();
+        assert_eq!(AccountStore::open(Some(&data), &home).accounts(), [codex]);
+        assert!(!fs::read_to_string(data.join(FILE))
+            .unwrap()
+            .contains("future"));
+        assert!(fs::read_to_string(data.join(EXTRA))
+            .unwrap()
+            .contains("future"));
+    }
+
+    #[test]
+    fn a_mixed_build_file_moves_over_in_order_with_its_search_history() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let a = store.add(Provider::Claude, "A", None).unwrap();
+        let b = store.add(Provider::Antigravity, "B", None).unwrap();
+        let c = store.add(Provider::Codex, "C", None).unwrap();
+        let mut mixed = store.file.clone();
+        mixed.searched = true;
+        mixed.removed.push(Saved {
+            provider: Provider::OpenCode,
+            folder: None,
+        });
+        mixed.costly.push(Saved {
+            provider: Provider::Codex,
+            folder: None,
+        });
+        mixed.unchecked.push(Saved {
+            provider: Provider::Antigravity,
+            folder: None,
+        });
+        fs::remove_file(data.join(EXTRA)).unwrap();
+        write_atomic(&data, FILE, &mixed).unwrap();
+        let reopened = AccountStore::open(Some(&data), &home);
+        assert_eq!(reopened.accounts(), [a.clone(), b.clone(), c.clone()]);
+        assert!(reopened.searched() && reopened.was_removed(Provider::OpenCode, None));
+        assert_eq!(reopened.costly(), [home.join(".codex")]);
+        assert_eq!(reopened.unchecked(), [home.join(".gemini")]);
+        let (legacy, _) = read_file(&data, FILE);
+        assert_eq!(legacy.accounts, [a.clone(), c.clone()]);
+        assert!(legacy.removed.is_empty() && legacy.unchecked.is_empty());
+        assert_eq!(AccountStore::open(Some(&data), &home).accounts(), [a, b, c]);
+    }
+
+    #[test]
+    fn one_file_can_be_missing_corrupt_or_newer_without_hiding_the_other() {
+        for (bad, provider) in [(FILE, Provider::OpenCode), (EXTRA, Provider::Claude)] {
+            for contents in [None, Some("broken"), Some(r#"{"version":2,"accounts":[]}"#)] {
+                let (_root, data, home) = folders();
+                let mut store = AccountStore::open(Some(&data), &home);
+                let claude = store.add(Provider::Claude, "Claude", None).unwrap();
+                let open = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+                if let Some(contents) = contents {
+                    fs::write(data.join(bad), contents).unwrap();
+                } else {
+                    fs::remove_file(data.join(bad)).unwrap();
+                }
+                let mut reopened = AccountStore::open(Some(&data), &home);
+                assert_eq!(
+                    reopened.accounts(),
+                    [if provider == Provider::Claude {
+                        claude
+                    } else {
+                        open
+                    }]
+                );
+                if contents.is_some_and(|text| text.contains("version")) {
+                    assert_eq!(
+                        reopened.finish_search(Vec::new()),
+                        Err(AccountError::Failed)
+                    );
+                    assert_eq!(
+                        fs::read_to_string(data.join(bad)).unwrap(),
+                        contents.unwrap()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_commit_keeps_the_previous_list_and_a_published_commit_recovers() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let open = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+        let legacy = fs::read(data.join(FILE)).unwrap();
+        // Make the second rename fail after the extra file has been staged.
+        fs::remove_file(data.join(FILE)).unwrap();
+        fs::create_dir(data.join(FILE)).unwrap();
+        assert_eq!(
+            store.update(&open.id, "Changed", true, false),
+            Err(AccountError::Failed)
+        );
+        fs::remove_dir(data.join(FILE)).unwrap();
+        fs::write(data.join(FILE), &legacy).unwrap();
+        assert_eq!(AccountStore::open(Some(&data), &home).accounts(), [open]);
+        let (extra, _) = read_file(&data, EXTRA);
+        let mut legacy: File = serde_json::from_slice(&legacy).unwrap();
+        legacy.commit = extra.pending.unwrap().commit;
+        write_atomic(&data, FILE, &legacy).unwrap();
+        let reopened = AccountStore::open(Some(&data), &home);
+        assert_eq!(reopened.accounts()[0].name, "Changed");
+        assert!(read_file(&data, EXTRA).0.pending.is_none());
+    }
+
+    #[test]
+    fn account_names_ids_and_capacity_are_shared_across_files() {
+        let (root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let old = store.add(Provider::Claude, "Work", None).unwrap();
+        assert_eq!(
+            store.add(Provider::OpenCode, "work", None),
+            Err(AccountError::NameUsed)
+        );
+        let new = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+        assert_ne!(old.id, new.id);
+        assert_eq!(
+            store.update(&new.id, "WORK", true, false),
+            Err(AccountError::NameUsed)
+        );
+        for index in 2..MAX_ACCOUNTS {
+            let folder = root.path().join(index.to_string());
+            fs::create_dir(&folder).unwrap();
+            store
+                .add(
+                    Provider::Claude,
+                    &format!("Account {index}"),
+                    folder.to_str(),
+                )
+                .unwrap();
+        }
+        let mut store = AccountStore::open(Some(&data), &home);
+        assert_eq!(store.accounts().len(), MAX_ACCOUNTS);
+        assert!(store.full());
+        assert_eq!(
+            store.add(Provider::Antigravity, "Antigravity", None),
+            Err(AccountError::Failed)
+        );
+    }
 
     fn folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let root = tempfile::tempdir().unwrap();
