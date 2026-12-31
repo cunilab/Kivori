@@ -1,10 +1,13 @@
 //! What differs between AI tools: how usage is read, which hooks report events and what they mean.
 //! A new provider is one new file here, one [`Provider`] variant and one line in [`tool`].
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
+pub mod opencode;
 
 use std::cell::Cell;
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -12,7 +15,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::model::{HookTrust, Provider, UsageProblem, UsageWindow};
+use super::model::{HookTrust, Provider, UsageProblem, UsageRead, UsageWindow};
 use super::process::Run;
 use super::sessions::AgentEvent;
 
@@ -28,6 +31,15 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 pub fn version(program: &Path, home: &Path) -> Option<Version> {
     let mut command = Command::new(program);
     command.arg("--version").env(READ_MARKER, "1");
+    match program.file_stem().and_then(|name| name.to_str()) {
+        Some("agy") => {
+            command.env(antigravity::DISABLE_AUTO_UPDATE, "1");
+        }
+        Some("opencode") => {
+            command.arg("--standalone");
+        }
+        _ => {}
+    }
     let mut run = Run::start(command, home, VERSION_TIMEOUT).ok()?;
     run.close_input();
     parse_version(&run.line().ok()??)
@@ -55,7 +67,7 @@ pub struct HookSpec {
 
 /// The only fields of a hook's input that are ever read. Everything else, prompts and replies
 /// included, is skipped by the parser without being kept.
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct HookInput {
     pub hook_event_name: String,
     pub session_id: String,
@@ -71,6 +83,8 @@ pub struct HookInput {
     pub status: Option<String>,
     #[serde(default)]
     pub background_tasks: Option<Vec<BackgroundTask>>,
+    #[serde(skip)]
+    pub normalized_event: Option<AgentEvent>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -148,9 +162,18 @@ pub trait Tool: Sync {
     }
     /// What a hook's input means for the session.
     fn event(&self, input: &HookInput) -> Option<AgentEvent>;
+    fn read_hook(&self, input: &mut dyn BufRead) -> Option<HookInput> {
+        serde_json::from_reader(input).ok()
+    }
     /// The subagent the event is about, if the tool documents that it says so.
     fn agent<'a>(&self, input: &'a HookInput) -> Option<&'a str>;
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem>;
+    fn read_report(&self, context: &ReadContext<'_>) -> Result<UsageRead, UsageProblem> {
+        self.read_usage(context).map(|windows| UsageRead {
+            windows,
+            tokens_today: None,
+        })
+    }
     /// Whether the tool itself says the folder is signed in; `None` = no clear answer. For a read
     /// that does not say so by itself.
     fn signed_in(&self, context: &ReadContext<'_>) -> Option<bool>;
@@ -169,7 +192,31 @@ pub fn tool(provider: Provider) -> &'static dyn Tool {
     match provider {
         Provider::Claude => &claude::Claude,
         Provider::Codex => &codex::Codex,
+        Provider::Antigravity => &antigravity::Antigravity,
+        Provider::OpenCode => &opencode::OpenCode,
     }
+}
+
+/// Reads one JSON document from an official CLI, including pretty-printed output.
+fn command_json<T: serde::de::DeserializeOwned>(
+    command: Command,
+    context: &ReadContext<'_>,
+    timeout: Duration,
+) -> Result<T, UsageProblem> {
+    const MAX_JSON: usize = 4 * 1024 * 1024;
+    let mut run = Run::start(command, context.home, timeout)?;
+    run.close_input();
+    let mut json = String::new();
+    while let Some(line) = run.line()? {
+        if json.len() + line.len() > MAX_JSON {
+            return Err(UsageProblem::BadFormat);
+        }
+        json.push_str(&line);
+    }
+    if json.trim().is_empty() {
+        return Err(UsageProblem::NoAnswer);
+    }
+    serde_json::from_str(&json).map_err(|_| UsageProblem::BadFormat)
 }
 
 /// A percentage as a tool sent it, kept within 0 to 100.
@@ -182,6 +229,12 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::*;
+
+    #[test]
+    fn opencode_is_a_supported_provider() {
+        let provider = Provider::from_token("opencode").expect("OpenCode is supported");
+        assert_eq!(tool(provider).program(), "opencode");
+    }
 
     #[test]
     fn reads_a_version_and_nothing_else() {

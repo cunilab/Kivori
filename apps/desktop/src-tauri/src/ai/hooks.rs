@@ -16,6 +16,8 @@ use serde_json::{json, Map, Value};
 use super::model::{HookState, Provider};
 use super::providers::{tool, HookSpec, Version};
 
+mod special;
+
 /// The forwarder's subcommand.
 pub const SUBCOMMAND: &str = "kivori-agent-hook";
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -127,7 +129,7 @@ fn powershell_quote(text: &str) -> String {
     quoted
 }
 
-fn sh_quote(text: &str) -> String {
+pub(super) fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
@@ -172,6 +174,7 @@ fn handler(target: &Target, spec: &HookSpec) -> Value {
             "type": "command",
             "command": format!("/bin/sh -c {}", sh_quote(&guard)),
         }),
+        Provider::Antigravity | Provider::OpenCode => unreachable!("separate alert format"),
     };
     if spec.background {
         handler["async"] = Value::Bool(true);
@@ -289,6 +292,7 @@ fn own_handler(handler: &Value, provider: Provider) -> Option<(String, String, S
                 .as_ref()
                 .and_then(|(value, rest)| rest.is_empty().then_some(value.as_str()))
         }
+        Provider::Antigravity | Provider::OpenCode => None,
     };
     let (program, account, endpoint) = own_guard(guard?, provider)?;
     Some((program, account.to_string(), endpoint))
@@ -593,6 +597,9 @@ fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval
 
 /// Reads the complete current Kivori lines and the positions Codex uses for trust.
 pub fn approval(target: &Target) -> Option<Approval> {
+    if target.provider.single_account() {
+        return None;
+    }
     let loaded = load(&target.file).ok()?;
     approved(&loaded.document, loaded.path, target)
 }
@@ -622,7 +629,7 @@ fn resolve(file: &Path) -> PathBuf {
     file.to_path_buf()
 }
 
-fn load(file: &Path) -> Result<Loaded, HookError> {
+fn load_raw(file: &Path) -> Result<Loaded, HookError> {
     let path = resolve(file);
     let meta = match fs::metadata(&path) {
         Ok(meta) => meta,
@@ -643,7 +650,19 @@ fn load(file: &Path) -> Result<Loaded, HookError> {
         return Err(HookError::SettingsUnreadable);
     }
     let bytes = read_bytes(&path).map_err(|_| HookError::SettingsUnreadable)?;
-    let text = bytes.strip_prefix(BOM).unwrap_or(&bytes);
+    Ok(Loaded {
+        path,
+        bytes: Some(bytes),
+        document: Value::Null,
+    })
+}
+
+fn load(file: &Path) -> Result<Loaded, HookError> {
+    let mut loaded = load_raw(file)?;
+    let Some(bytes) = loaded.bytes.as_deref() else {
+        return Ok(loaded);
+    };
+    let text = bytes.strip_prefix(BOM).unwrap_or(bytes);
     let document = if text.iter().all(u8::is_ascii_whitespace) {
         Value::Object(Map::new())
     } else {
@@ -652,11 +671,8 @@ fn load(file: &Path) -> Result<Loaded, HookError> {
     if !document.is_object() || !matches!(document["hooks"], Value::Null | Value::Object(_)) {
         return Err(HookError::SettingsUnreadable);
     }
-    Ok(Loaded {
-        path,
-        bytes: Some(bytes),
-        document,
-    })
+    loaded.document = document;
+    Ok(loaded)
 }
 
 fn read_bytes(file: &Path) -> io::Result<Vec<u8>> {
@@ -692,6 +708,9 @@ fn backup_path(path: &Path) -> PathBuf {
 
 #[must_use]
 pub fn state(target: &Target) -> HookState {
+    if target.provider.single_account() {
+        return special::state(target).unwrap_or(HookState::Unreadable);
+    }
     let Ok(loaded) = load(&target.file) else {
         return HookState::Unreadable;
     };
@@ -748,6 +767,9 @@ fn lines(target: &Target) -> Result<String, HookError> {
 }
 
 pub fn preview(target: &Target) -> Result<Preview, HookError> {
+    if target.provider.single_account() {
+        return special::preview(target);
+    }
     let loaded = load(&target.file)?;
     let lines = lines(target)?;
     let mut next = loaded.document.clone();
@@ -768,6 +790,10 @@ pub fn preview(target: &Target) -> Result<Preview, HookError> {
 
 /// Adds the lines the person saw. Doing it again changes nothing.
 pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookError> {
+    if target.provider.single_account() {
+        special::install(target, seen)?;
+        return Ok(None);
+    }
     let loaded = load(&target.file)?;
     let installed = state_in(&loaded.document, target) == HookState::Installed;
     if installed && target.provider != Provider::Codex {
@@ -790,6 +816,9 @@ pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookErro
 
 /// Removes Kivori's lines and nothing else.
 pub fn remove(target: &Target) -> Result<(), HookError> {
+    if target.provider.single_account() {
+        return special::remove(target);
+    }
     let loaded = load(&target.file)?;
     if target.provider == Provider::Codex && removal_moves_handler(&loaded.document) {
         return Err(HookError::SharedPosition(loaded.path));
@@ -801,6 +830,30 @@ pub fn remove(target: &Target) -> Result<(), HookError> {
     strip(&mut next, target.provider);
     let backup = backup_path(&loaded.path);
     write(&target.file, &loaded, &next, Some(&backup))
+}
+
+#[cfg(test)]
+#[test]
+fn antigravity_keeps_the_persons_named_hooks_and_backs_up_before_install() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = Target {
+        provider: Provider::from_token("antigravity").expect("Antigravity is supported"),
+        account_id: "0123456789abcdef".into(),
+        file: dir.path().join("hooks.json"),
+        program: dir.path().join("Kivori desktop"),
+        endpoint: dir.path().join("endpoint.json"),
+        version: None,
+    };
+    let original = br#"{"personal":{"PreInvocation":[{"command":"echo custom"}]}}"#;
+    fs::write(&target.file, original).unwrap();
+    let review = preview(&target).unwrap();
+    install(&target, &review.fingerprint).unwrap();
+    assert_eq!(fs::read(review.backup.unwrap()).unwrap(), original);
+    let after: Value = serde_json::from_slice(&fs::read(&target.file).unwrap()).unwrap();
+    assert_eq!(after["kivori"]["PreToolUse"][0]["matcher"], "ask_question");
+    remove(&target).unwrap();
+    let after: Value = serde_json::from_slice(&fs::read(&target.file).unwrap()).unwrap();
+    assert_eq!(after, serde_json::from_slice::<Value>(original).unwrap());
 }
 
 /// Codex stores the person's trust and off switch at the handler's existing index.
@@ -842,7 +895,16 @@ fn write(
     if original.is_some_and(|old| old.starts_with(BOM)) {
         bytes.splice(0..0, BOM.iter().copied());
     }
-    let tmp = stage(&loaded.path, &bytes).map_err(|_| HookError::Failed)?;
+    write_bytes(file, loaded, &bytes, backup)
+}
+
+fn write_bytes(
+    file: &Path,
+    loaded: &Loaded,
+    bytes: &[u8],
+    backup: Option<&Path>,
+) -> Result<(), HookError> {
+    let tmp = stage(&loaded.path, bytes).map_err(|_| HookError::Failed)?;
     // Writing the new file took a while. Check the original file and the reviewed copy path.
     let taken = backup.is_some_and(|path| {
         !matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
@@ -898,7 +960,7 @@ fn stage(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
 
 /// Whether the file is still the one that was read: the same path behind its links, the same bytes.
 fn unchanged(file: &Path, loaded: &Loaded) -> bool {
-    load(file).is_ok_and(|now| now.path == loaded.path && now.bytes == loaded.bytes)
+    load_raw(file).is_ok_and(|now| now.path == loaded.path && now.bytes == loaded.bytes)
 }
 
 /// Moves the staged file into place.
@@ -1102,6 +1164,8 @@ mod tests {
             version: Some(match provider {
                 Provider::Claude => (2, 1, 357),
                 Provider::Codex => (0, 179, 0),
+                Provider::Antigravity => (1, 6, 7),
+                Provider::OpenCode => (2, 6, 7),
             }),
         }
     }
@@ -1132,7 +1196,7 @@ mod tests {
 
     #[test]
     fn the_question_upgrade_keeps_foreign_groups_and_backs_up_the_previous_lines() {
-        for &provider in Provider::ALL {
+        for provider in [Provider::Claude, Provider::Codex] {
             let folder = tempfile::tempdir().unwrap();
             let mut target = target(folder.path(), provider);
             if provider == Provider::Codex {
@@ -1178,7 +1242,7 @@ mod tests {
 
     #[test]
     fn adds_beside_everything_already_there_once_and_takes_only_its_own_back() {
-        for provider in Provider::ALL.iter().copied() {
+        for provider in [Provider::Claude, Provider::Codex] {
             let dir = tempfile::tempdir().unwrap();
             let target = target(dir.path(), provider);
             let original = existing();
@@ -1229,7 +1293,7 @@ mod tests {
 
     #[test]
     fn only_complete_kivori_commands_are_updated_and_removed() {
-        for &provider in Provider::ALL {
+        for provider in [Provider::Claude, Provider::Codex] {
             let dir = tempfile::tempdir().unwrap();
             let target = target(dir.path(), provider);
             let mut moved = target.clone();

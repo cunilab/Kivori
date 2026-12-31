@@ -48,16 +48,22 @@ export interface Headline {
  */
 export function headline(usage: AiUsageDto, now: number): Headline | null {
   const fresh = usage.windows.filter((window) => !outdated(window, now));
-  const main = fresh.filter((window) => window.kind === 'fiveHour' || window.kind === 'weekly');
+  const main = fresh.filter((window) =>
+    ['fiveHour', 'weekly', 'monthly', 'budget'].includes(window.kind),
+  );
   const candidates = main.length ? main : fresh.filter((window) => window.kind === 'other');
   let best: Headline | null = null;
   for (const window of candidates) {
     const left = percentLeft(window.usedPercent);
     // On a tie, the one that comes back later is the one you are waiting for.
+    const order = !best
+      ? -1
+      : main.length && window.label && best.window.label
+        ? best.window.usedPercent - window.usedPercent
+        : left - best.left;
     if (
-      !best ||
-      left < best.left ||
-      (left === best.left && (window.resetsAt ?? 0) > (best.window.resetsAt ?? 0))
+      order < 0 ||
+      (order === 0 && best && (window.resetsAt ?? 0) > (best.window.resetsAt ?? 0))
     ) {
       best = { left, window };
     }
@@ -71,14 +77,27 @@ export function isStale(usage: AiUsageDto, now: number): boolean {
 }
 
 export function windowName(window: AiWindowDto): string {
-  if (window.kind === 'fiveHour') return t.window.fiveHour;
-  if (window.kind === 'weekly') return t.window.weekly;
+  if (window.kind === 'fiveHour' || window.kind === 'weekly') {
+    const label = t.window[window.kind];
+    return window.label ? format(t.window.group, { name: window.label, window: label }) : label;
+  }
+  if (window.kind === 'monthly' || window.kind === 'budget') return t.window[window.kind];
   if (window.kind === 'scoped') return format(t.window.scoped, { name: window.label ?? '?' });
   const minutes = window.windowMinutes;
   if (!minutes) return t.window.other;
   if (minutes % 1440 === 0) return format(t.window.days, { count: minutes / 1440 });
   if (minutes % 60 === 0) return format(t.window.hours, { count: minutes / 60 });
   return format(t.window.minutes, { count: minutes });
+}
+
+export function tokensToday(count: number): string {
+  return format(t.usage.tokensToday, { count: count.toLocaleString() });
+}
+
+export function unmetered(account: AiAccountDto | undefined): number | undefined {
+  return account?.usageEnabled && account.usage.windows.length === 0
+    ? account.usage.tokensToday?.total
+    : undefined;
 }
 
 export type Tone = 'green' | 'amber' | 'red';

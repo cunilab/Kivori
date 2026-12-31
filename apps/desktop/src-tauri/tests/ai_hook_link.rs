@@ -47,6 +47,25 @@ fn as_the_tool_runs_it(provider: Provider, handler: &Value) -> Command {
             command.args(["-c", line]);
             command
         }
+        Provider::Antigravity if cfg!(windows) => {
+            // cmd.exe has its own rules for an unparsed /c script.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                let mut command = Command::new("cmd.exe");
+                command.args(["/D", "/S", "/C"]);
+                command.raw_arg(format!("\"{line}\""));
+                command
+            }
+            #[cfg(not(windows))]
+            unreachable!()
+        }
+        Provider::Antigravity => {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", line]);
+            command
+        }
+        Provider::OpenCode => unreachable!("OpenCode uses a plugin"),
     }
 }
 
@@ -104,7 +123,7 @@ fn installed_lines_report_through_the_real_program_and_are_silent_without_the_ap
     let input = format!(
         r#"{{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"{PROMPT}"}}"#
     );
-    for &provider in Provider::ALL {
+    for provider in [Provider::Claude, Provider::Codex] {
         let dir = tempfile::tempdir().expect("temp folder");
         // A folder name a person might really have.
         let home = dir.path().join("Zoë's tools (1)");
@@ -145,8 +164,56 @@ fn installed_lines_report_through_the_real_program_and_are_silent_without_the_ap
 }
 
 #[test]
+fn the_antigravity_shell_hook_always_returns_empty_json() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("Workspace with spaces & parentheses (1)");
+    let provider = Provider::Antigravity;
+    let mut target = Target {
+        provider,
+        account_id: ACCOUNT.into(),
+        file: tool(provider).hook_file(&home),
+        program: Path::new(env!("CARGO_BIN_EXE_kivori-desktop")).into(),
+        endpoint: home.join("endpoint.json"),
+        version: None,
+    };
+    let install = |target: &Target| {
+        let preview = hooks::preview(target).unwrap();
+        hooks::install(target, &preview.fingerprint).unwrap();
+        let file = std::fs::read(&target.file).unwrap();
+        serde_json::from_slice::<Value>(&file).unwrap()["kivori"]["PreInvocation"][0].clone()
+    };
+    let (sender, reports) = mpsc::channel();
+    let receiver = Receiver::start(&target.endpoint, move |report| {
+        let _ = sender.send(report);
+    })
+    .unwrap();
+    let input = format!(
+        r#"{{"hookEventName":"PreInvocation","conversationId":"s1","rootConversationId":"s1","invocationNum":0,"lastUserInput":"{PROMPT}"}}"#
+    );
+    let check = |output: Output| {
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "{}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+    };
+    let line = install(&target);
+    check(run(as_the_tool_runs_it(provider, &line), &input).0);
+    assert_eq!(
+        reports.recv_timeout(LIMIT).unwrap().event,
+        AgentEvent::Started
+    );
+    let mut marked = as_the_tool_runs_it(provider, &line);
+    marked.env(READ_MARKER, "1");
+    check(run(marked, &input).0);
+    assert!(reports.recv_timeout(Duration::from_millis(100)).is_err());
+    drop(receiver);
+    check(run(as_the_tool_runs_it(provider, &line), &input).0);
+    target.program = home.join("removed Kivori.exe");
+    check(run(as_the_tool_runs_it(provider, &install(&target)), &input).0);
+}
+
+#[test]
 fn installed_lines_are_silent_when_the_program_has_been_removed() {
-    for &provider in Provider::ALL {
+    for provider in [Provider::Claude, Provider::Codex] {
         let dir = tempfile::tempdir().expect("temp folder");
         let handler = installed_line(provider, dir.path(), &dir.path().join("kivori-gone"));
         let (output, took) = run(as_the_tool_runs_it(provider, &handler), "{}");

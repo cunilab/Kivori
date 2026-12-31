@@ -10,7 +10,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
 use super::model::Provider;
-use super::providers::{tool, HookInput, READ_MARKER};
+use super::providers::{tool, READ_MARKER};
 use super::receiver::loopback;
 use super::sessions::AgentEvent;
 use super::wire::{valid_session, Endpoint, QuestionCall, Report};
@@ -23,6 +23,8 @@ const BOM: &[u8] = b"\xef\xbb\xbf";
 /// Runs one hook. Every failure is silent: a hook must never disturb the agent.
 pub fn run(args: impl Iterator<Item = OsString>) {
     std::panic::set_hook(Box::new(|_| {}));
+    let mut args = args.peekable();
+    let antigravity = args.peek().is_some_and(|arg| arg == "antigravity");
     let at = super::clock::up_ms();
     let mut input = io::stdin().lock();
     if std::env::var_os(READ_MARKER).is_none() {
@@ -30,6 +32,9 @@ pub fn run(args: impl Iterator<Item = OsString>) {
     }
     // Read to the end, so the tool never finds the pipe closed while still writing.
     let _ = io::copy(&mut input, &mut io::sink());
+    if antigravity {
+        let _ = io::stdout().write_all(b"{}\n");
+    }
 }
 
 fn forward(args: impl Iterator<Item = OsString>, input: &mut impl BufRead, at: u64) -> Option<()> {
@@ -56,7 +61,7 @@ fn forward_with(
         input.consume(BOM.len());
     }
     // Fields that are not named in `HookInput` are skipped without being stored.
-    let mut hook: HookInput = serde_json::from_reader(input).ok()?;
+    let mut hook = tool(provider).read_hook(input)?;
     let mut event = tool(provider).event(&hook)?;
     if event == AgentEvent::AsyncQuestionShown && !endpoint.async_questions {
         return None;
@@ -89,8 +94,13 @@ fn forward_with(
     if !valid_session(&hook.session_id) || !hook.agent_id.as_deref().is_none_or(valid_session) {
         return None;
     }
-    let mut stream = connect(&loopback(endpoint.port), WAIT).ok()?;
-    stream.set_write_timeout(Some(WAIT)).ok()?;
+    let wait = if provider == Provider::Antigravity {
+        Duration::from_millis(20)
+    } else {
+        WAIT
+    };
+    let mut stream = connect(&loopback(endpoint.port), wait).ok()?;
+    stream.set_write_timeout(Some(wait)).ok()?;
     let mut message = serde_json::to_vec(&Report {
         token: endpoint.token,
         provider,
@@ -99,6 +109,7 @@ fn forward_with(
         session: hook.session_id,
         event,
         question_call,
+        source_event: None,
         at,
         origin: endpoint
             .capture_origin
@@ -159,6 +170,52 @@ mod tests {
         assert_eq!(report.agent.as_deref(), Some("a1"));
         assert_eq!(report.event, crate::ai::sessions::AgentEvent::Finished);
         assert_eq!((report.token.as_str(), report.at), ("t", 42));
+    }
+
+    #[test]
+    fn antigravity_child_stop_does_not_finish_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(loopback(0)).unwrap();
+        let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        let mut sessions = crate::ai::sessions::Sessions::default();
+        for (i, (name, conversation, idle, state)) in [
+            ("PreInvocation", "root", true, "working"),
+            ("PreInvocation", "child", true, "working"),
+            ("Stop", "child", true, "working"),
+            ("Stop", "root", false, "working"),
+            ("Stop", "root", true, "finished"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let hook = serde_json::json!({
+                "hookEventName": name, "conversationId": conversation,
+                "rootConversationId": "root", "invocationNum": 0,
+                "fullyIdle": idle, "terminationReason": "COMPLETED",
+                "lastUserInput": PROMPT,
+            });
+            let at = i as u64 + 1;
+            assert!(forward(
+                args("antigravity", &file),
+                &mut input(&hook.to_string()),
+                at
+            )
+            .is_some());
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut sent = String::new();
+            stream.read_to_string(&mut sent).unwrap();
+            assert!(!sent.contains(PROMPT));
+            let report: Report = serde_json::from_str(&sent).unwrap();
+            sessions.apply_event(
+                &report.account,
+                &report.session,
+                report.agent.as_deref().unwrap_or(""),
+                (report.event, report.question_call.as_ref()),
+                at,
+                at,
+            );
+            assert_eq!(sessions.list()[0].state.token(), state);
+        }
     }
 
     #[test]

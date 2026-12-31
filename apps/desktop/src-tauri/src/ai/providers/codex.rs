@@ -572,6 +572,7 @@ mod tests {
                     .then(|| QUESTION.to_string()),
                 status: status.map(str::to_string),
                 background_tasks: None,
+                normalized_event: None,
             })
         };
         use AgentEvent as E;

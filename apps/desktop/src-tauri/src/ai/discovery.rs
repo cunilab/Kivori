@@ -14,6 +14,9 @@ pub struct Around {
     pub claude_env: Option<PathBuf>,
     /// `CODEX_HOME` as Kivori got it.
     pub codex_env: Option<PathBuf>,
+    pub opencode_config: Option<PathBuf>,
+    pub xdg_config: Option<PathBuf>,
+    pub xdg_data: Option<PathBuf>,
     /// Where apps keep their data: `%APPDATA%`, `~/Library/Application Support` or `~/.config`.
     pub app_data: Option<PathBuf>,
 }
@@ -26,8 +29,17 @@ impl Around {
         Self {
             claude_env: named("CLAUDE_CONFIG_DIR"),
             codex_env: named("CODEX_HOME"),
+            opencode_config: named("OPENCODE_CONFIG_DIR").filter(|path| path.is_absolute()),
+            xdg_config: named("XDG_CONFIG_HOME").filter(|path| path.is_absolute()),
+            xdg_data: named("XDG_DATA_HOME").filter(|path| path.is_absolute()),
             app_data,
         }
+    }
+
+    pub fn opencode_folder(&self) -> Option<PathBuf> {
+        self.opencode_config
+            .clone()
+            .or_else(|| self.xdg_config.as_ref().map(|path| path.join("opencode")))
     }
 }
 
@@ -98,6 +110,25 @@ fn is_copy(provider: Provider, folder: &Path, around: &Around) -> bool {
 pub fn candidates(home: &Path, around: &Around) -> Vec<Candidate> {
     let mut found = Vec::new();
     for &provider in Provider::ALL {
+        if provider == Provider::OpenCode {
+            let folder = around.opencode_folder();
+            let config = folder
+                .clone()
+                .unwrap_or_else(|| default_folder(provider, home));
+            let data = around
+                .xdg_data
+                .clone()
+                .unwrap_or_else(|| home.join(".local/share"))
+                .join("opencode");
+            if config.is_dir() || data.is_dir() {
+                found.push(Candidate {
+                    provider,
+                    folder,
+                    copy: false,
+                });
+            }
+            continue;
+        }
         if default_folder(provider, home).is_dir() {
             found.push(Candidate {
                 provider,
@@ -108,6 +139,7 @@ pub fn candidates(home: &Path, around: &Around) -> Vec<Candidate> {
         let named = match provider {
             Provider::Claude => &around.claude_env,
             Provider::Codex => &around.codex_env,
+            Provider::Antigravity | Provider::OpenCode => continue,
         };
         let mut others: Vec<PathBuf> = named.iter().cloned().collect();
         for place in PROFILE_APPS.iter().filter(|p| p.provider == provider) {
@@ -165,9 +197,47 @@ mod tests {
             claude_env: Some(root.path().join("none")),
             codex_env: Some(PathBuf::from(".")),
             app_data: Some(root.path().join("data")),
+            ..Around::default()
         };
         assert_eq!(candidates(&root.path().join("home"), &around), []);
         assert_eq!(candidates(root.path(), &Around::default()), []);
+    }
+
+    #[test]
+    fn opencode_uses_one_config_even_when_multiple_folders_exist() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let custom = root.path().join("custom");
+        let xdg = root.path().join("xdg");
+        let data = root.path().join("data");
+        for folder in [
+            home.join(".gemini"),
+            home.join(".config/opencode"),
+            xdg.join("opencode"),
+            data.join("opencode"),
+            custom.clone(),
+        ] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let mut around = Around {
+            opencode_config: Some(custom.clone()),
+            xdg_config: Some(xdg.clone()),
+            xdg_data: Some(data),
+            ..Around::default()
+        };
+        assert_eq!(
+            candidates(&home, &around),
+            [
+                found(Provider::Antigravity, None),
+                found(Provider::OpenCode, Some(&custom)),
+            ]
+        );
+        around.opencode_config = None;
+        assert_eq!(
+            candidates(&home, &around)[1].folder,
+            Some(xdg.join("opencode"))
+        );
+        assert_eq!(candidates(&home, &Around::default())[1].folder, None);
     }
 
     #[test]
@@ -180,6 +250,7 @@ mod tests {
             claude_env: None,
             codex_env: Some(copy.join(".")),
             app_data: Some(data),
+            ..Around::default()
         };
         let home = root.path().join("home");
         let named = candidates(&home, &around);
@@ -218,6 +289,7 @@ mod tests {
             claude_env: Some(named.clone()),
             codex_env: None,
             app_data: Some(data),
+            ..Around::default()
         };
         assert_eq!(
             candidates(&home, &around),

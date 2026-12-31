@@ -105,12 +105,25 @@ fn headline(usage: &UsageDto, wall: u64) -> Option<&UsageWindow> {
             .filter(|window| {
                 current(window, wall)
                     && if choose_main {
-                        matches!(window.kind, WindowKind::Weekly | WindowKind::FiveHour)
+                        matches!(
+                            window.kind,
+                            WindowKind::Weekly
+                                | WindowKind::FiveHour
+                                | WindowKind::Monthly
+                                | WindowKind::Budget
+                        )
                     } else {
                         window.kind == WindowKind::Other
                     }
             })
-            .min_by_key(|window| (left(window).unwrap_or(u8::MAX), Reverse(window.resets_at)))
+            .min_by(|a, b| {
+                let by_usage = if choose_main && a.label.is_some() && b.label.is_some() {
+                    b.used_percent.total_cmp(&a.used_percent)
+                } else {
+                    left(a).cmp(&left(b))
+                };
+                by_usage.then_with(|| b.resets_at.cmp(&a.resets_at))
+            })
     };
     best(true).or_else(|| best(false))
 }
@@ -130,6 +143,30 @@ fn alert_window(usage: &UsageDto, kind: WindowKind, wall: u64) -> Option<&UsageW
     } else {
         window_kind(usage, kind, wall).filter(|window| current(window, wall))
     }
+}
+
+type WindowKey = (WindowKind, Option<String>);
+
+fn alert_windows(reading: &Reading, wall: u64) -> Vec<(WindowKey, &UsageWindow)> {
+    let usage = &reading.usage;
+    if reading.provider == Provider::Antigravity {
+        return usage
+            .windows
+            .iter()
+            .filter(|window| current(window, wall))
+            .map(|window| ((window.kind, window.label.clone()), window))
+            .collect();
+    }
+    [
+        WindowKind::Weekly,
+        WindowKind::FiveHour,
+        WindowKind::Other,
+        WindowKind::Monthly,
+        WindowKind::Budget,
+    ]
+    .into_iter()
+    .filter_map(|kind| alert_window(usage, kind, wall).map(|window| ((kind, None), window)))
+    .collect()
 }
 
 fn limits(reading: &Reading, wall: u64) -> Account {
@@ -162,7 +199,15 @@ fn limits(reading: &Reading, wall: u64) -> Account {
             window_kind(usage, WindowKind::FiveHour, wall),
             Limit::Absent,
         ),
-        headline: limit(headline(usage, wall), Limit::Unknown),
+        headline: if reading.enabled && usage.windows.is_empty() {
+            usage
+                .tokens_today
+                .map_or(Limit::Unknown, |tokens| Limit::NoLimit {
+                    tokens: tokens.total,
+                })
+        } else {
+            limit(headline(usage, wall), Limit::Unknown)
+        },
     }
 }
 
@@ -170,6 +215,8 @@ fn display_name(reading: &Reading, accounts: &[Reading]) -> Name {
     let provider = match reading.provider {
         Provider::Claude => "Claude",
         Provider::Codex => "Codex",
+        Provider::Antigravity => "Antigravity",
+        Provider::OpenCode => "OpenCode",
     };
     if accounts
         .iter()
@@ -198,7 +245,7 @@ enum Subject {
     Test(u64),
     Usage {
         account: String,
-        windows: Vec<(WindowKind, Option<u64>)>,
+        windows: Vec<(WindowKey, Option<u64>)>,
     },
 }
 
@@ -226,13 +273,14 @@ impl Notice {
                 reading.id == *account
                     && reading.enabled
                     && !is_stale(&reading.usage, wall)
-                    && windows.iter().any(|&(kind, reset)| {
-                        alert_window(&reading.usage, kind, wall).is_some_and(|window| {
-                            same_reset(window.resets_at, reset)
-                                && (self.kind == AlertKind::LimitReset
-                                    || left(window).is_some_and(|left| left <= 20))
+                    && alert_windows(reading, wall)
+                        .into_iter()
+                        .any(|(key, window)| {
+                            windows.iter().any(|(wanted, reset)| {
+                                *wanted == key && same_reset(window.resets_at, *reset)
+                            }) && (self.kind == AlertKind::LimitReset
+                                || left(window).is_some_and(|left| left <= 20))
                         })
-                    })
             }),
         }
     }
@@ -273,7 +321,7 @@ pub struct Host {
     next_handle: u16,
     agents: HashMap<AgentKey, (SessionState, u64)>,
     observed: bool,
-    windows: HashMap<(String, WindowKind), KnownWindow>,
+    windows: HashMap<(String, WindowKey), KnownWindow>,
     /// The state start identifies which request is being postponed. `None` means opened.
     settled: HashMap<AgentKey, (u64, Option<u64>)>,
     notices: VecDeque<Notice>,
@@ -424,11 +472,8 @@ impl Host {
         }
         let mut reset = Vec::new();
         let mut low = Vec::new();
-        for kind in [WindowKind::Weekly, WindowKind::FiveHour, WindowKind::Other] {
-            let Some(window) = alert_window(&reading.usage, kind, now.wall) else {
-                continue;
-            };
-            let key = (reading.id.clone(), kind);
+        for (window_key, window) in alert_windows(reading, now.wall) {
+            let key = (reading.id.clone(), window_key.clone());
             let old = self.windows.get(&key).copied();
             let next = KnownWindow {
                 resets_at: window.resets_at,
@@ -450,10 +495,10 @@ impl Host {
                         && !same_reset(Some(at), next.resets_at)
                 });
             if rolled {
-                reset.push((kind, next.resets_at));
+                reset.push((window_key.clone(), next.resets_at));
             }
             if next.low && (rolled || !old.is_some_and(|old| old.low)) {
-                low.push((kind, next.resets_at));
+                low.push((window_key, next.resets_at));
             }
         }
         for (kind, windows) in [(AlertKind::LimitReset, reset), (AlertKind::UsageLow, low)] {
@@ -1120,6 +1165,7 @@ mod tests {
             enabled: true,
             usage: UsageDto {
                 windows: vec![],
+                tokens_today: None,
                 read_at: Some(1),
                 problem: None,
                 stale: false,

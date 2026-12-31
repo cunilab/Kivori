@@ -23,6 +23,8 @@ const HOUR = 60 * MINUTE;
 const HOOK_FILES: Record<AiProvider, [string, string]> = {
   claude: ['.claude', 'settings.json'],
   codex: ['.codex', 'hooks.json'],
+  antigravity: ['.gemini', 'config\\hooks.json'],
+  opencode: ['.config\\opencode', 'plugins\\kivori\\index.js'],
 };
 
 function hookFile(provider: AiProvider, folder: string | null): string {
@@ -89,6 +91,49 @@ function account(
 }
 
 const SEARCHED: AiSearchDto = { state: 'done', unchecked: [], costly: [], full: false };
+
+function allProviders(now: number): AiSnapshotDto {
+  const snapshot = sample(now);
+  const agy = usage(now, 72, 40);
+  return {
+    search: SEARCHED,
+    accounts: [
+      snapshot.accounts[0]!,
+      snapshot.accounts[2]!,
+      {
+        ...account('agy', 'antigravity', 'Antigravity', null, {
+          ...agy,
+          windows: agy.windows.map((window) => ({ ...window, label: 'Gemini Models' })),
+        }),
+        asksAlerts: true,
+      },
+      {
+        ...account('oc', 'opencode', 'OpenCode', null, {
+          ...UNREAD,
+          readAt: now,
+          tokensToday: { total: 29448, cacheRead: 47872, cacheWrite: 0 },
+        }),
+        asksAlerts: true,
+      },
+    ],
+    sessions: [
+      {
+        id: 'agy-session',
+        accountId: 'agy',
+        state: 'needsYou',
+        since: now - 2 * MINUTE,
+        startedAt: now - 5 * MINUTE,
+      },
+      {
+        id: 'oc-session',
+        accountId: 'oc',
+        state: 'working',
+        since: now - MINUTE,
+        startedAt: now - MINUTE,
+      },
+    ],
+  };
+}
 
 function sample(now: number): AiSnapshotDto {
   const alerts = (value: AiAccountDto): AiAccountDto => ({
@@ -191,7 +236,9 @@ function current(): AiSnapshotDto {
           ? endedSample(Date.now())
           : wanted === 'alert-update'
             ? alertUpdate(Date.now())
-            : { accounts: [], sessions: [], search: { ...SEARCHED, state: 'never' } };
+            : wanted === 'providers'
+              ? allProviders(Date.now())
+              : { accounts: [], sessions: [], search: { ...SEARCHED, state: 'never' } };
   }
   return state;
 }
@@ -320,6 +367,40 @@ export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
   const value = find(id);
   if (value.hooks === 'installed') {
     return { accountId: id, file: value.hookFile, backup: null, lines: '', fingerprint: 'mock' };
+  }
+  if (value.provider === 'opencode') {
+    return {
+      accountId: id,
+      file: value.hookFile,
+      backup: null,
+      lines:
+        '// Managed by Kivori. Agent alerts only.\nexport default { id: "kivori", setup(ctx) { /* listens for agent events */ } };',
+      fingerprint: 'mock',
+    };
+  }
+  if (value.provider === 'antigravity') {
+    const command =
+      'if exist "kivori-desktop.exe" (start "" /b /wait "kivori-desktop.exe" kivori-agent-hook antigravity agy "endpoint.json" >nul 2>nul & echo {} & exit /b 0) else (echo {} & exit /b 0)';
+    const handler = { type: 'command', command, timeout: 1 };
+    const question = { matcher: 'ask_question', hooks: [handler] };
+    return {
+      accountId: id,
+      file: value.hookFile,
+      backup: value.hookFile + '.kivori-backup',
+      lines: JSON.stringify(
+        {
+          kivori: {
+            PreInvocation: [handler],
+            Stop: [handler],
+            PreToolUse: [question],
+            PostToolUse: [question],
+          },
+        },
+        null,
+        2,
+      ),
+      fingerprint: 'mock',
+    };
   }
   const script = `if (Test-Path -LiteralPath 'C:\\Program Files\\Kivori\\kivori-desktop.exe' -PathType Leaf) { & 'C:\\Program Files\\Kivori\\kivori-desktop.exe' kivori-agent-hook ${value.provider} ${value.id} | Out-Null }; exit 0`;
   const handler =

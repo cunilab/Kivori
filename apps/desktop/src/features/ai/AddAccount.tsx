@@ -26,12 +26,13 @@ export function AddAccount(): ReactElement {
   const [path, setPath] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const customFolder = provider !== 'antigravity' && ownFolder;
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     setBusy(true);
     setProblem(null);
-    addAiAccount({ provider, name, folder: ownFolder ? path.trim() : null })
+    addAiAccount({ provider, name, folder: customFolder ? path.trim() : null })
       .then(() => {
         setName('');
         setPath('');
@@ -81,39 +82,46 @@ export function AddAccount(): ReactElement {
             />
           </div>
 
-          <fieldset className="space-y-2">
-            <legend id="ai-add-folder" className="text-sm font-medium">
-              {t.folder}
-            </legend>
-            <RadioGroup
-              aria-labelledby="ai-add-folder"
-              value={ownFolder ? 'other' : 'default'}
-              onValueChange={(value) => setOwnFolder(value === 'other')}
-              className="flex flex-wrap gap-4"
-            >
-              <label className="flex items-center gap-2 text-sm">
-                <RadioGroupItem value="default" />
-                {t.folderDefault}
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <RadioGroupItem value="other" />
-                {t.folderOther}
-              </label>
-            </RadioGroup>
-            {ownFolder ? (
-              <Input
-                aria-label={t.folderPath}
-                value={path}
-                required
-                spellCheck={false}
-                placeholder={t.folderPath}
-                onChange={(event) => setPath(event.target.value)}
-              />
-            ) : null}
+          {provider === 'antigravity' ? null : (
+            <fieldset className="space-y-2">
+              <legend id="ai-add-folder" className="text-sm font-medium">
+                {t.folder}
+              </legend>
+              <RadioGroup
+                aria-labelledby="ai-add-folder"
+                value={ownFolder ? 'other' : 'default'}
+                onValueChange={(value) => setOwnFolder(value === 'other')}
+                className="flex flex-wrap gap-4"
+              >
+                <label className="flex items-center gap-2 text-sm">
+                  <RadioGroupItem value="default" />
+                  {t.folderDefault}
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <RadioGroupItem value="other" />
+                  {t.folderOther}
+                </label>
+              </RadioGroup>
+              {ownFolder ? (
+                <Input
+                  aria-label={t.folderPath}
+                  value={path}
+                  required
+                  spellCheck={false}
+                  placeholder={t.folderPath}
+                  onChange={(event) => setPath(event.target.value)}
+                />
+              ) : null}
+              <p className="text-sm text-muted-foreground">
+                {signInHelp({ provider, folder: ownFolder ? path : null })}
+              </p>
+            </fieldset>
+          )}
+          {provider === 'antigravity' ? (
             <p className="text-sm text-muted-foreground">
-              {signInHelp({ provider, folder: ownFolder ? path : null })}
+              {signInHelp({ provider, folder: null })}
             </p>
-          </fieldset>
+          ) : null}
 
           {problem ? (
             <p role="alert" className="text-sm text-destructive">

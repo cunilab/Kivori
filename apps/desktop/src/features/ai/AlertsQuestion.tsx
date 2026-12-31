@@ -15,7 +15,7 @@ import { Card, CardContent } from '@kivori/ui/components/card';
 import { format, strings } from '@/lib/i18n/strings';
 import { installAiHooks, previewAiHooks } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
-import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
+import { AlertDetails, AlertLines, AlertRefusal, alertSetup } from './AlertDetails';
 import { errorText, namesSettingsFile, needsRecovery } from './errors';
 
 const t = strings.ai;
@@ -107,7 +107,9 @@ export function AlertsQuestion({
 
   const names = accounts.map((account) => account.name).join(', ');
   const ready = steps?.some((step) => !('problem' in step)) ?? false;
-  const codex = steps?.some((step) => 'preview' in step && step.account.provider === 'codex');
+  const tools = [
+    ...new Set(steps?.flatMap((step) => ('preview' in step ? [step.account.provider] : []))),
+  ];
   const titleOf = ({ provider, name }: AiAccountDto): string =>
     format(t.accountTitle, { tool: t.tool[provider], name });
 
@@ -148,7 +150,10 @@ export function AlertsQuestion({
             <AlertDialogTitle>{updating ? t.updateAlerts.review : t.turnOn.title}</AlertDialogTitle>
             <AlertDialogDescription>
               {updating ? t.updateAlerts.what : t.turnOn.what}{' '}
-              {codex ? t.turnOn.codex : updating ? null : t.turnOn.safe}
+              {tools
+                .filter((tool) => tool !== 'claude' || tools.length === 1)
+                .map(alertSetup)
+                .join(' ')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {/* What the person must know before the yes stays in sight. */}
@@ -178,6 +183,7 @@ export function AlertsQuestion({
                   {step.preview.lines ? (
                     <AlertLines
                       preview={step.preview}
+                      provider={step.account.provider}
                       label={`${t.lines.label}: ${titleOf(step.account)}`}
                     />
                   ) : (

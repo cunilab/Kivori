@@ -22,10 +22,13 @@ fn extra_folders(home: &Path) -> Vec<PathBuf> {
         home.join(".claude").join("local"),
         home.join(".npm-global").join("bin"),
         home.join(".bun").join("bin"),
+        home.join(".opencode").join("bin"),
     ];
     if cfg!(windows) {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            folders.push(PathBuf::from(local).join("Programs/OpenAI/Codex/bin"));
+            let local = PathBuf::from(local);
+            folders.push(local.join("Programs/OpenAI/Codex/bin"));
+            folders.push(local.join("agy/bin"));
         }
         if let Some(roaming) = std::env::var_os("APPDATA") {
             folders.push(PathBuf::from(roaming).join("npm"));

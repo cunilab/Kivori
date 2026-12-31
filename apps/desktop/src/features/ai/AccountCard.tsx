@@ -41,8 +41,8 @@ import {
   type AiHookPreviewDto,
   type AiTestAlertResult,
 } from '@/lib/ipc/types';
-import { AlertDetails, AlertLines, AlertRefusal } from './AlertDetails';
-import { duration, outdated, percentLeft, when, windowName } from './buoy';
+import { AlertDetails, AlertLines, AlertRefusal, alertSetup } from './AlertDetails';
+import { duration, headline, outdated, percentLeft, tokensToday, when, windowName } from './buoy';
 import { errorText, movesAnotherHook } from './errors';
 
 const t = strings.ai;
@@ -55,20 +55,28 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
   const { usage, provider, usageEnabled } = account;
   const tool = t.tool[provider];
   if (!usageEnabled) return <p className="text-sm text-muted-foreground">{t.usage.off}</p>;
+  const main = provider === 'antigravity' ? headline(usage, now)?.window : undefined;
+  const windows = main
+    ? [main, ...usage.windows.filter((window) => window !== main)]
+    : usage.windows;
+  const tokens = usage.tokensToday;
   return (
     <div className="space-y-1 text-sm">
       {usage.windows.length ? (
         <ul className="space-y-0.5 tabular-nums">
-          {usage.windows.map((window) => {
+          {windows.map((window, index) => {
             const ended = outdated(window, now);
             return (
-              <li key={`${window.kind}:${window.label}:${window.windowMinutes}`}>
+              <li key={`${window.kind}:${window.label}:${index}`}>
                 <span className={ended ? 'text-muted-foreground' : 'font-medium'}>
                   {ended
                     ? format(t.usage.ended, { window: windowName(window) })
-                    : format(t.usage.line, {
+                    : format(window.kind === 'budget' ? t.usage.spent : t.usage.line, {
                         window: windowName(window),
-                        percent: percentLeft(window.usedPercent),
+                        percent:
+                          window.kind === 'budget'
+                            ? Math.floor(window.usedPercent)
+                            : percentLeft(window.usedPercent),
                       })}
                 </span>
                 {window.resetsAt === null ? null : (
@@ -84,6 +92,18 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
           })}
         </ul>
       ) : null}
+      {tokens ? (
+        <div className="space-y-0.5 tabular-nums">
+          {windows.length === 0 ? <p className="font-medium">{t.usage.noLimit}</p> : null}
+          <p>{tokensToday(tokens.total)}</p>
+          <p className="text-muted-foreground">
+            {format(t.usage.cache, {
+              read: tokens.cacheRead.toLocaleString(),
+              write: tokens.cacheWrite.toLocaleString(),
+            })}
+          </p>
+        </div>
+      ) : null}
       <div role="status" className="space-y-1">
         {usage.reading ? <p className="text-muted-foreground">{t.usage.reading}</p> : null}
         {usage.problem ? (
@@ -97,7 +117,7 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
             {format(t.usage.stale, { when: when(usage.readAt, now) })}
           </p>
         ) : null}
-        {!usage.windows.length && !usage.problem && !usage.reading ? (
+        {!usage.windows.length && !tokens && !usage.problem && !usage.reading ? (
           <p className="text-muted-foreground">{t.usage.never}</p>
         ) : null}
       </div>
@@ -416,11 +436,13 @@ export function AccountCard({
               {hooks === 'outdated' ? t.lines.updateTitle : t.turnOn.title}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t.turnOn.what} {provider === 'codex' ? t.turnOn.codex : t.turnOn.safe}
+              {t.turnOn.what} {alertSetup(provider)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDetails>
-            {preview ? <AlertLines preview={preview} label={t.lines.label} /> : null}
+            {preview ? (
+              <AlertLines preview={preview} label={t.lines.label} provider={provider} />
+            ) : null}
           </AlertDetails>
           <AlertDialogFooter>
             <AlertDialogCancel>{t.actions.cancel}</AlertDialogCancel>
@@ -452,7 +474,9 @@ export function AccountCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{t.turnOff.title}</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
-              {format(t.turnOff.body, { file: account.hookFile })}{' '}
+              {format(provider === 'opencode' ? t.turnOff.plugin : t.turnOff.body, {
+                file: account.hookFile,
+              })}{' '}
               {provider === 'codex' ? t.turnOff.codex : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -490,7 +514,11 @@ export function AccountCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{format(t.removal.title, { account: title })}</AlertDialogTitle>
             <AlertDialogDescription>
-              {linesStay ? format(t.removal.linesStay, { file: account.hookFile }) : t.removal.body}
+              {linesStay
+                ? format(provider === 'opencode' ? t.removal.pluginStays : t.removal.linesStay, {
+                    file: account.hookFile,
+                  })
+                : t.removal.body}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {removalProblem ? (

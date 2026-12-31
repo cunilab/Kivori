@@ -41,6 +41,8 @@ tokens! {
     Provider {
         Claude => "claude",
         Codex => "codex",
+        Antigravity => "antigravity",
+        OpenCode => "opencode",
     }
 }
 
@@ -52,6 +54,8 @@ tokens! {
         /// A narrower weekly limit, for example one model's.
         Scoped => "scoped",
         Other => "other",
+        Monthly => "monthly",
+        Budget => "budget",
     }
 }
 
@@ -116,6 +120,26 @@ pub struct UsageWindow {
     /// Unix milliseconds.
     pub resets_at: Option<u64>,
     pub window_minutes: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UsageRead {
+    pub windows: Vec<UsageWindow>,
+    pub tokens_today: Option<TokensToday>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokensToday {
+    pub total: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+impl Provider {
+    pub const fn single_account(self) -> bool {
+        matches!(self, Self::Antigravity | Self::OpenCode)
+    }
 }
 
 /// One sign-in of one tool, told apart by its configuration folder.

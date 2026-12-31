@@ -991,7 +991,7 @@
   },
   {
     "path": "apps/desktop/src/features/ai/AccountCard.tsx",
-    "text": "import { duration, outdated, percentLeft, when, windowName } from './buoy';",
+    "text": "import { duration, headline, outdated, percentLeft, tokensToday, when, windowName } from './buoy';",
     "count": 1,
     "reason": "Exact import of a usage preview module or its stylesheet."
   },
@@ -1006,12 +1006,6 @@
     "text": "import './buoy.css';",
     "count": 1,
     "reason": "Exact import of a usage preview module or its stylesheet."
-  },
-  {
-    "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "description: 'Usage and alerts from Claude Code and Codex, previewed as Buoy will show them.',",
-    "count": 1,
-    "reason": "Product-facing copy for the usage preview."
   },
   {
     "path": "apps/desktop/src/lib/i18n/strings.ts",

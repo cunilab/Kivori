@@ -18,6 +18,8 @@ import {
   percentLeft,
   readings,
   tone,
+  tokensToday,
+  unmetered,
   suggestNext,
   when,
   windowName,
@@ -319,6 +321,17 @@ function detail(account: AiAccountDto | undefined, now: number): Drawing {
   };
 }
 
+function tokenDisplay(account: AiAccountDto | undefined, tokens: number): Drawing {
+  return {
+    art: null,
+    lines: [
+      { text: account ? strings.ai.short[account.provider] : '', y: 79, size: 17, color: GREY },
+      { text: strings.ai.usage.noLimit, y: 129, size: 30, weight: 600 },
+      { text: tokensToday(tokens), y: 157, size: 16, color: GREY },
+    ],
+  };
+}
+
 function allAccounts(accounts: readonly AiAccountDto[], now: number): Drawing {
   const shown = accounts.filter((account) => account.usageEnabled);
   if (!shown.length) return empty(t.noReading);
@@ -328,6 +341,7 @@ function allAccounts(accounts: readonly AiAccountDto[], now: number): Drawing {
   const bars = rows.map((account, index) => {
     const y = first + index * gap;
     const found = headline(account.usage, now);
+    const tokens = unmetered(account);
     const stale = isStale(account.usage, now);
     const full = displayName(account, accounts);
     const long = [...full].length > 13;
@@ -339,20 +353,27 @@ function allAccounts(accounts: readonly AiAccountDto[], now: number): Drawing {
       anchor: 'start',
     });
     lines.push({
-      text: found ? format(t.left, { percent: found.left }) : strings.unknown,
+      text: found
+        ? format(t.left, { percent: found.left })
+        : tokens === undefined
+          ? strings.unknown
+          : strings.ai.usage.noLimit,
       x: 200,
       y,
       size: 18,
       anchor: 'end',
       weight: 600,
-      color: found && !stale ? WHITE : DIM,
+      color: (found || tokens !== undefined) && !stale ? WHITE : DIM,
     });
     lines.push({
-      text: !found
-        ? missing([account], now)
-        : found.left === 0
-          ? `${windowName(found.window)} · ${backLine(found.window.resetsAt, now)}`
-          : windowName(found.window),
+      text:
+        tokens !== undefined
+          ? tokensToday(tokens)
+          : !found
+            ? missing([account], now)
+            : found.left === 0
+              ? `${windowName(found.window)} · ${backLine(found.window.resetsAt, now)}`
+              : windowName(found.window),
       x: 200,
       y: y + 15,
       size: 11,
@@ -558,13 +579,18 @@ export function BuoyScreen({
   const { accounts } = snapshot;
   const chosen = accounts.find((account) => account.id === accountId);
   const automatic = closestToEmpty(accounts, now);
+  const selected =
+    chosen ?? automatic?.account ?? accounts.find((account) => unmetered(account) !== undefined);
+  const tokens = unmetered(selected);
   const draw = (): Drawing => {
     switch (screen) {
       case 'level': {
+        if (tokens !== undefined) return tokenDisplay(selected, tokens);
         const reading = chosen ? (readings([chosen], now)[0] ?? null) : automatic;
         return level(reading, chosen, accounts, now, clipId);
       }
       case 'detail':
+        if (tokens !== undefined) return tokenDisplay(selected, tokens);
         return detail(chosen ?? automatic?.account, now);
       case 'all':
         return allAccounts(accounts, now);

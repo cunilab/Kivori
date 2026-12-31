@@ -1,9 +1,13 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Button } from '@kivori/ui/components/button';
 import { format, strings } from '@/lib/i18n/strings';
-import type { AiHookPreviewDto } from '@/lib/ipc/types';
+import type { AiHookPreviewDto, AiProvider } from '@/lib/ipc/types';
 
 const t = strings.ai;
+
+export function alertSetup(provider: AiProvider): string {
+  return provider === 'claude' ? t.turnOn.safe : t.turnOn[provider];
+}
 
 export function AlertRefusal({
   title,
@@ -54,9 +58,11 @@ export function AlertDetails({
 export function AlertLines({
   preview,
   label,
+  provider,
 }: {
   preview: AiHookPreviewDto;
   label: string;
+  provider: AiProvider;
 }): ReactElement {
   if (!preview.lines) {
     return (
@@ -68,7 +74,7 @@ export function AlertLines({
   return (
     <>
       <p className="wrap-anywhere text-muted-foreground">
-        {format(t.lines.body, { file: preview.file })}{' '}
+        {format(provider === 'opencode' ? t.lines.plugin : t.lines.body, { file: preview.file })}{' '}
         {preview.backup ? format(t.lines.backup, { backup: preview.backup }) : t.lines.newFile}
       </p>
       <pre

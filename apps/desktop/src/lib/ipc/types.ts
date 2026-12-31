@@ -265,6 +265,7 @@ export const CAPABILITY_NAMES = [
   'heldTurnModeV1',
   'buoyLinkV1',
   'buoyDisplaysV1',
+  'usageTokensV1',
   'usageScreenV1',
 ] as const;
 export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
@@ -952,7 +953,7 @@ export interface BuoySettingsDto {
 // AI accounts. The native core reads usage, receives agent events and owns every file; the
 // webview only shows the result. No prompt, reply or credential ever appears in these shapes.
 
-export const AI_PROVIDERS = ['claude', 'codex'] as const;
+export const AI_PROVIDERS = ['claude', 'codex', 'antigravity', 'opencode'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 export const AI_TEST_ALERT_RESULTS = [
@@ -965,7 +966,14 @@ export const AI_TEST_ALERT_RESULTS = [
 export type AiTestAlertResult = (typeof AI_TEST_ALERT_RESULTS)[number];
 
 /** Which limit a window is. `scoped` is a narrower weekly limit (for example one model). */
-export const AI_WINDOW_KINDS = ['fiveHour', 'weekly', 'scoped', 'other'] as const;
+export const AI_WINDOW_KINDS = [
+  'fiveHour',
+  'weekly',
+  'scoped',
+  'other',
+  'monthly',
+  'budget',
+] as const;
 export type AiWindowKind = (typeof AI_WINDOW_KINDS)[number];
 
 export const AI_USAGE_PROBLEMS = [
@@ -1001,6 +1009,7 @@ export interface AiWindowDto {
 export interface AiUsageDto {
   /** The last good reading, kept while `problem` explains why it is not newer. */
   windows: AiWindowDto[];
+  tokensToday?: { total: number; cacheRead: number; cacheWrite: number };
   readAt: number | null;
   problem: AiUsageProblem | null;
   stale: boolean;

@@ -1877,7 +1877,7 @@ pub const fn availability_token(
 }
 
 /// Every capability flag with the name the diagnostics page lists it by, in bit order.
-const CAPABILITY_TABLE: [(Capabilities, &str); 25] = [
+const CAPABILITY_TABLE: [(Capabilities, &str); 26] = [
     (Capabilities::MASCOT_INTERACTION, "mascotInteraction"),
     (Capabilities::PHYSICAL_INPUT_V1, "physicalInputV1"),
     (Capabilities::PRESENTATION_V1, "presentationV1"),
@@ -1902,6 +1902,7 @@ const CAPABILITY_TABLE: [(Capabilities, &str); 25] = [
     (Capabilities::HELD_TURN_MODE_V1, "heldTurnModeV1"),
     (Capabilities::BUOY_LINK_V1, "buoyLinkV1"),
     (Capabilities::BUOY_DISPLAYS_V1, "buoyDisplaysV1"),
+    (Capabilities::USAGE_TOKENS_V1, "usageTokensV1"),
     (Capabilities::USAGE_SCREEN_V1, "usageScreenV1"),
 ];
 

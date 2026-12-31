@@ -200,15 +200,20 @@ export const strings = {
   ai: {
     disconnected: 'Connect your device to read AI usage and change alerts.',
     title: 'AI accounts',
-    description: 'Usage and alerts from Claude Code and Codex, previewed as Buoy will show them.',
+    description: 'Usage and alerts from Claude Code, Codex, Antigravity CLI and OpenCode.',
     tabsLabel: 'AI account sections',
     tabs: { accounts: 'Accounts', preview: 'Buoy preview' },
-    tool: { claude: 'Claude Code', codex: 'Codex' },
-    short: { claude: 'Claude', codex: 'Codex' },
+    tool: {
+      claude: 'Claude Code',
+      codex: 'Codex',
+      antigravity: 'Antigravity CLI',
+      opencode: 'OpenCode',
+    },
+    short: { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' },
     accountTitle: '{tool} · {name}',
     online: {
       title: 'What goes online',
-      body: 'Looking for accounts and reading usage run the official Claude Code or Codex program on this computer, and that program contacts its own company’s service. Kivori sends nothing online itself, and alerts never leave this computer.',
+      body: 'Kivori uses the official Claude Code, Codex, Antigravity CLI and OpenCode programs to check accounts and read usage. Those programs may contact their own services. Alert events stay on this computer.',
     },
     limits: {
       title: 'What Kivori cannot tell',
@@ -216,7 +221,9 @@ export const strings = {
       question:
         'A question written as ordinary text looks like finished work, so it shows as finished.',
       approval:
-        'No tool reports that you approved something. “Needs you” stays until the approved tool has finished, which can take minutes.',
+        'For Claude Code and Codex, “Needs you” can stay until the approved tool finishes. OpenCode reports permission replies, including denials.',
+      antigravity:
+        'Antigravity CLI shows questions and finishes. Permission waits are not shown. A run that stops reporting goes quiet after 60 minutes of working or 12 hours of waiting for an answer.',
       parallel: 'A general permission notice can clear while another request still waits.',
       folders: 'Alerts come only from sessions that use an account’s folder.',
       headless:
@@ -224,8 +231,8 @@ export const strings = {
     },
     search: {
       notStarted: 'No account search has finished yet.',
-      looking: 'Looking for Claude Code and Codex…',
-      none: 'Kivori found no signed-in Claude Code or Codex on this computer.',
+      looking: 'Looking for Claude Code, Codex, Antigravity CLI and OpenCode…',
+      none: 'Kivori found no supported AI accounts on this computer.',
       unchecked: 'Kivori could not check these folders. Look again later.',
       costly:
         'Kivori could not check these folders and will not try again by itself, as it may cost money.',
@@ -242,8 +249,11 @@ export const strings = {
     turnOn: {
       button: 'Turn on alerts',
       title: 'Turn on alerts?',
-      what: 'Kivori uses a few lines in your settings to hear when work finishes or needs you.',
+      what: 'Kivori adds alerts to hear when work finishes or needs you.',
       codex: 'In Codex it also marks its own lines, and no others, as trusted.',
+      antigravity:
+        'Antigravity CLI gets a Kivori entry in its hooks file, for questions and work status.',
+      opencode: 'OpenCode gets a Kivori plugin file for work status, permissions and questions.',
       safe: 'Everything already there stays.',
       details: 'Show details',
     },
@@ -251,6 +261,9 @@ export const strings = {
       fiveHour: '5-hour',
       weekly: 'weekly',
       scoped: 'weekly, {name}',
+      monthly: 'monthly',
+      budget: 'Console budget',
+      group: '{name} · {window}',
       other: 'limit',
       days: '{count}-day',
       hours: '{count}-hour',
@@ -258,6 +271,10 @@ export const strings = {
     },
     usage: {
       line: '{window}: {percent}% left',
+      spent: '{window}: {percent}% spent',
+      noLimit: 'No limit',
+      tokensToday: '{count} tokens today',
+      cache: 'Cache: {read} read, {write} written',
       resets: 'resets {when}',
       ended: '{window}: out of date',
       resetPassed: 'reset time {when} has passed',
@@ -336,15 +353,23 @@ export const strings = {
       folderPath: 'Full path of the folder',
       usageOn: 'Read usage starts on.',
       signIn: 'Sign in with the tool’s own steps. Kivori never sees or stores your password.',
-      signInDefault: { claude: 'Run claude, then type /login.', codex: 'Run codex login.' },
+      signInDefault: {
+        claude: 'Run claude, then type /login.',
+        codex: 'Run codex login.',
+        antigravity: 'Open Antigravity CLI and follow its sign-in steps.',
+        opencode: 'Open OpenCode and connect a provider if your model requires it.',
+      },
       signInOther: {
         claude: 'Set CLAUDE_CONFIG_DIR to that folder, run claude, then type /login.',
         codex: 'Set CODEX_HOME to that folder, then run codex login.',
+        antigravity: 'Antigravity CLI uses its global hooks folder.',
+        opencode: 'Set OPENCODE_CONFIG_DIR to that folder before starting OpenCode.',
       },
     },
     lines: {
       updateTitle: 'Update the alert lines?',
       body: 'Kivori will write these alert lines to {file} and keep your other settings.',
+      plugin: 'Kivori will write its OpenCode plugin to {file}.',
       backup: 'A copy of the previous file is kept as {backup}.',
       newFile: 'The file does not exist yet, so Kivori creates it.',
       present: 'The lines are already in {file}.',
@@ -354,6 +379,7 @@ export const strings = {
     turnOff: {
       title: 'Turn alerts off?',
       body: 'Kivori removes its own lines from {file} and leaves everything else.',
+      plugin: 'Kivori removes its OpenCode plugin at {file}.',
       codex: 'Codex keeps its note that it trusted them, which does nothing without the lines.',
     },
     updateAlerts: {
@@ -368,6 +394,8 @@ export const strings = {
       body: 'Kivori forgets this account and removes its own alert lines. The tool, its sign-in and its folder stay as they are.',
       linesStay:
         'Kivori forgets this account but cannot read {file}, so its alert lines stay there. They do nothing without the account. To take them out, delete the entries that contain “kivori-agent-hook”.',
+      pluginStays:
+        'Kivori forgets this account. If the Kivori OpenCode plugin stays at {file}, you can remove it there.',
       confirm: 'Remove account',
     },
     errors: {

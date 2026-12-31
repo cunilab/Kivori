@@ -406,6 +406,7 @@ fn a_still_open_request_recovers_silently_after_lost_renewals_and_actions() {
 
 fn sample_data() -> Snapshot {
     let usage = |used_percent| UsageDto {
+        tokens_today: None,
         read_at: Some(1),
         windows: vec![UsageWindow {
             kind: WindowKind::Weekly,

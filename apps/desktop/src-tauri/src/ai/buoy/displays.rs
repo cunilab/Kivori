@@ -135,7 +135,7 @@ fn observed(window: &UsageWindow, at: u64, wall: u64) -> Option<(u64, u64, Readi
 
 #[derive(Default)]
 pub struct UsageHistory {
-    five_hours: HashMap<String, History>,
+    five_hours: HashMap<(String, Option<String>), History>,
     /// Ignores the last pre-suspend reading when we reconnect before the vendor has answered.
     sleep_at: Option<u64>,
 }
@@ -160,24 +160,35 @@ impl UsageHistory {
             ..Default::default()
         };
         self.five_hours
-            .retain(|id, _| snapshot.accounts.iter().any(|account| &account.id == id));
+            .retain(|(id, _), _| snapshot.accounts.iter().any(|account| &account.id == id));
         for (account, detail) in snapshot.accounts.iter().zip(&mut result.accounts) {
             let usage = &account.usage;
             let fresh = usage
                 .read_at
                 .filter(|_| account.enabled && !is_stale(usage, now.wall));
-            let five = window_kind(usage, WindowKind::FiveHour, now.wall);
-            let history = fresh
-                .filter(|&at| self.sleep_at.is_none_or(|sleep| at > sleep))
-                .zip(five)
-                .and_then(|(at, window)| observed(window, at, now.wall));
-            if let Some((_, reset, reading)) = history {
-                self.five_hours
-                    .entry(account.id.clone())
-                    .or_default()
-                    .observe(reset, reading);
-            } else if !account.enabled {
-                self.five_hours.remove(&account.id);
+            if !account.enabled {
+                self.five_hours.retain(|(id, _), _| *id != account.id);
+            }
+            if let Some(at) = fresh.filter(|&at| self.sleep_at.is_none_or(|sleep| at > sleep)) {
+                let mut observe = |window: &UsageWindow| {
+                    if let Some((_, reset, reading)) = observed(window, at, now.wall) {
+                        self.five_hours
+                            .entry((account.id.clone(), window.label.clone()))
+                            .or_default()
+                            .observe(reset, reading);
+                    }
+                };
+                if account.provider == super::Provider::Antigravity {
+                    for window in usage
+                        .windows
+                        .iter()
+                        .filter(|window| window.kind == WindowKind::FiveHour)
+                    {
+                        observe(window);
+                    }
+                } else if let Some(window) = window_kind(usage, WindowKind::FiveHour, now.wall) {
+                    observe(window);
+                }
             }
             let Some(window) = headline(usage, now.wall).filter(|_| account.enabled) else {
                 continue;
@@ -189,7 +200,7 @@ impl UsageHistory {
                 }
                 Some((_, reset, reading)) if window.kind == WindowKind::FiveHour => self
                     .five_hours
-                    .get(&account.id)
+                    .get(&(account.id.clone(), window.label.clone()))
                     .filter(|history| same_reset(Some(history.reset), Some(reset)))
                     .map_or(Estimate::Learning, |history| {
                         history.estimate(reading, reset)
@@ -229,7 +240,10 @@ impl UsageHistory {
                 headline: match window.kind {
                     WindowKind::Weekly => LimitKind::Week,
                     WindowKind::FiveHour => LimitKind::FiveHours,
-                    WindowKind::Other | WindowKind::Scoped => LimitKind::Other,
+                    WindowKind::Other
+                    | WindowKind::Scoped
+                    | WindowKind::Monthly
+                    | WindowKind::Budget => LimitKind::Other,
                 },
                 reset_minute: reset.map(|(minute, _)| minute),
                 reset_weekday: reset.and_then(|(_, weekday)| weekday),
@@ -694,6 +708,7 @@ mod tests {
                 provider: Provider::Claude,
                 enabled: true,
                 usage: UsageDto {
+                    tokens_today: None,
                     windows: vec![UsageWindow {
                         kind,
                         label: None,

@@ -15,7 +15,7 @@
   "aiHookStates": ["notInstalled", "installed", "outdated", "unreadable"],
   "aiHookTrust": ["trusted", "off", "needed"],
   "aiNameMax": 16,
-  "aiProviders": ["claude", "codex"],
+  "aiProviders": ["claude", "codex", "antigravity", "opencode"],
   "aiSessionStates": ["idle", "working", "needsYou", "finished", "failed"],
   "aiUsageProblems": [
     "notInstalled",
@@ -27,7 +27,7 @@
     "costReported",
     "failed"
   ],
-  "aiWindowKinds": ["fiveHour", "weekly", "scoped", "other"],
+  "aiWindowKinds": ["fiveHour", "weekly", "scoped", "other", "monthly", "budget"],
   "capabilityNames": [
     "mascotInteraction",
     "physicalInputV1",
@@ -53,6 +53,7 @@
     "heldTurnModeV1",
     "buoyLinkV1",
     "buoyDisplaysV1",
+    "usageTokensV1",
     "usageScreenV1"
   ],
   "chipModels": ["esp32c3", "rp2040"],

@@ -25,6 +25,7 @@ virtual-device = ["device-studio"]
 debug-payloads = []
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 kivori-model = { path = "../../../crates/kivori-model" }
 kivori-assets = { path = "../../../crates/kivori-assets" }
 kivori-framebuffer = { path = "../../../crates/kivori-framebuffer" }

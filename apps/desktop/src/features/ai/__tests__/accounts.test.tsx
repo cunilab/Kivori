@@ -69,8 +69,8 @@ describe('AI accounts', () => {
   it('searches when first opened and says when it finds nothing', async () => {
     const user = open();
     const first = render(<AiPage />);
-    expect(await screen.findByText(/found no signed-in Claude Code or Codex/)).toBeInTheDocument();
-    expect(screen.getByText(/contacts its own company’s service/)).toBeInTheDocument();
+    expect(await screen.findByText(/found no supported AI accounts/)).toBeInTheDocument();
+    expect(screen.getByText(/may contact their own services/)).toBeInTheDocument();
     expect(searchAiAccounts).toHaveBeenCalledExactlyOnceWith(false);
     expect(screen.queryByLabelText('Short name')).not.toBeInTheDocument();
     first.unmount();
@@ -95,6 +95,27 @@ describe('AI accounts', () => {
     expect(installAiHooks).not.toHaveBeenCalled();
   });
 
+  it('shows unmetered OpenCode tokens and reviews its plugin alongside Antigravity hooks', async () => {
+    const user = open('?ai=providers');
+    render(<AiPage />);
+    const openCode = await card('OpenCode · OpenCode');
+    expect(within(openCode).getByText('No limit')).toBeVisible();
+    expect(within(openCode).getByText((29448).toLocaleString() + ' tokens today')).toBeVisible();
+    expect(
+      within(openCode).getByText('Cache: ' + (47872).toLocaleString() + ' read, 0 written'),
+    ).toBeVisible();
+    expect(within(openCode).queryByText(/%|Not read yet/)).not.toBeInTheDocument();
+    const agy = await card('Antigravity CLI · Antigravity');
+    expect(within(agy).getAllByText(/Gemini Models/)[0]).toHaveTextContent('5-hour');
+    const question = screen.getByTestId('ai-alerts-question');
+    await user.click(within(question).getByRole('button', { name: 'Turn on alerts' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Antigravity CLI gets a Kivori entry');
+    expect(dialog).toHaveTextContent('OpenCode gets a Kivori plugin file');
+    await user.click(within(dialog).getByText('Show details'));
+    expect(within(dialog).getByText(/plugins\\kivori\\index.js/)).toBeVisible();
+  });
+
   it('says which folders it will not try again because of a possible charge', async () => {
     vi.mocked(getAiSnapshot).mockResolvedValueOnce({
       accounts: [],
@@ -114,7 +135,7 @@ describe('AI accounts', () => {
     await user.click(await screen.findByRole('button', { name: 'Turn on alerts' }));
     let dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveAccessibleDescription(
-      'Kivori uses a few lines in your settings to hear when work finishes or needs you. In Codex it also marks its own lines, and no others, as trusted.',
+      'Kivori adds alerts to hear when work finishes or needs you. In Codex it also marks its own lines, and no others, as trusted.',
     );
     const lines = within(dialog).getByLabelText('Lines to be added: Claude Code · Claude');
     expect(lines).toHaveTextContent('kivori-agent-hook claude f-claude');

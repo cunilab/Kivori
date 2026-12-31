@@ -89,6 +89,8 @@ pub fn default_folder(provider: Provider, home: &Path) -> PathBuf {
     home.join(match provider {
         Provider::Claude => ".claude",
         Provider::Codex => ".codex",
+        Provider::Antigravity => ".gemini",
+        Provider::OpenCode => ".config/opencode",
     })
 }
 
@@ -97,6 +99,8 @@ const fn tool_name(provider: Provider) -> &'static str {
     match provider {
         Provider::Claude => "Claude",
         Provider::Codex => "Codex",
+        Provider::Antigravity => "Antigravity",
+        Provider::OpenCode => "OpenCode",
     }
 }
 
@@ -200,6 +204,9 @@ impl AccountStore {
 
     /// One folder of one tool, however it is spelled.
     pub(crate) fn folder_identity(&self, provider: Provider, folder: Option<&Path>) -> String {
+        if provider.single_account() {
+            return provider.token().to_string();
+        }
         match folder {
             Some(folder) => identity(folder),
             None => identity(&default_folder(provider, &self.home)),

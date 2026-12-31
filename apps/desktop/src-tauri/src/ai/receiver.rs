@@ -4,14 +4,16 @@
 //! 127.0.0.1, wants the token of this run, reads a few kilobytes at most and never answers, so it
 //! can neither approve, deny nor slow an agent.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::model::Provider;
 use super::wire::{valid_session, Endpoint, Report, MAX_MESSAGE};
 
 /// How long one connection may take to deliver its message.
@@ -55,6 +57,7 @@ impl Receiver {
         let token: Arc<str> = token.into();
         let on_report: Arc<dyn Fn(Report) + Send + Sync> = Arc::new(on_report);
         let open = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::new(Mutex::new(VecDeque::new()));
         let launched = std::thread::Builder::new()
             .name("ai-receiver".into())
             .spawn(move || {
@@ -73,9 +76,24 @@ impl Receiver {
                     }
                     let (token, on_report) = (Arc::clone(&token), Arc::clone(&on_report));
                     let open = Arc::clone(&open);
+                    let seen = Arc::clone(&seen);
                     std::thread::spawn(move || {
                         if let Some(report) = receive(stream, &token) {
-                            on_report(report);
+                            if report.source_event.as_ref().is_none_or(|id| {
+                                let mut seen = seen
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                if seen.contains(id) {
+                                    return false;
+                                }
+                                if seen.len() >= 2048 {
+                                    seen.pop_front();
+                                }
+                                seen.push_back(id.clone());
+                                true
+                            }) {
+                                on_report(report);
+                            }
                         }
                         open.fetch_sub(1, Ordering::SeqCst);
                     });
@@ -164,8 +182,15 @@ fn receive(mut stream: TcpStream, token: &str) -> Option<Report> {
     let account =
         report.account.len() <= 32 && report.account.bytes().all(|b| b.is_ascii_hexdigit());
     let ids = valid_session(&report.session) && report.agent.as_deref().is_none_or(valid_session);
+    let source = if report.provider == Provider::OpenCode {
+        let now = super::clock::Now::read();
+        report.at = now.up.saturating_sub(now.wall.saturating_sub(report.at));
+        report.source_event.as_deref().is_some_and(valid_session)
+    } else {
+        report.source_event.is_none()
+    };
     report.origin = report.origin.filter(|origin| origin.valid());
-    (same(&report.token, token) && account && ids).then_some(report)
+    (same(&report.token, token) && account && ids && source).then_some(report)
 }
 
 #[cfg(test)]
@@ -173,7 +198,6 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
-    use crate::ai::model::Provider;
     use crate::ai::sessions::AgentEvent;
 
     fn started() -> (
@@ -202,6 +226,7 @@ mod tests {
             agent: None,
             event: AgentEvent::Started,
             question_call: None,
+            source_event: None,
             at: 1,
             origin: None,
         })
@@ -221,6 +246,23 @@ mod tests {
         let listener = TcpListener::bind(loopback(0)).unwrap();
         assert_eq!(listener.local_addr().unwrap().ip(), Ipv4Addr::LOCALHOST);
         assert!(loopback(80).ip().is_loopback());
+    }
+
+    #[test]
+    fn two_opencode_folders_report_the_same_event_only_once() {
+        let (_dir, _receiver, endpoint, reports) = started();
+        for (id, event) in [("evt-start", "started"), ("evt-finish", "finished")] {
+            let message = serde_json::json!({
+                "token": endpoint.token, "provider": "opencode", "account": "0123456789abcdef",
+                "session": "root", "event": event, "source_event": id, "at": super::super::now_ms()
+            })
+            .to_string();
+            send(endpoint.port, message.as_bytes());
+            send(endpoint.port, message.as_bytes());
+            let report = reports.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert_eq!(report.source_event.as_deref(), Some(id));
+            assert!(reports.recv_timeout(Duration::from_millis(100)).is_err());
+        }
     }
 
     #[test]

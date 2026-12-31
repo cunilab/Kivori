@@ -15,7 +15,8 @@ use super::discovery::{self, Around, Candidate};
 use super::hooks::{self, HookError, Target};
 
 use super::model::{
-    Account, HookState, HookTrust, Provider, SessionState, UsageProblem, UsageWindow,
+    Account, HookState, HookTrust, Provider, SessionState, TokensToday, UsageProblem, UsageRead,
+    UsageWindow,
 };
 use super::process::find_program;
 use super::providers::{self, tool, Alerts, ReadContext, Tool, TrustGuard, TrustRead, Version};
@@ -68,7 +69,7 @@ struct PendingTestAlert {
 }
 
 /// Reads one account's usage and, given its alert lines, looks at how they stand. Replaced in tests.
-pub type Reader = dyn Fn(Provider, Option<&Path>, Option<&Alerts>) -> Result<Vec<UsageWindow>, UsageProblem>
+pub type Reader = dyn Fn(Provider, Option<&Path>, Option<&Alerts>) -> Result<UsageRead, UsageProblem>
     + Send
     + Sync;
 /// Has the tool trust Kivori's own alert lines and says how they stand. Replaced in tests.
@@ -124,6 +125,8 @@ pub struct SearchDto {
 #[serde(rename_all = "camelCase")]
 pub struct UsageDto {
     pub windows: Vec<UsageWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens_today: Option<TokensToday>,
     pub read_at: Option<u64>,
     pub problem: Option<UsageProblem>,
     pub stale: bool,
@@ -202,6 +205,7 @@ pub struct AccountChange {
 #[derive(Debug, Default)]
 struct Usage {
     windows: Vec<UsageWindow>,
+    tokens_today: Option<TokensToday>,
     /// When the read that gave these numbers began.
     read_at: Option<u64>,
     problem: Option<UsageProblem>,
@@ -314,6 +318,7 @@ impl State {
         let read_at = usage.and_then(|usage| usage.read_at);
         UsageDto {
             windows: usage.map(|usage| usage.windows.clone()).unwrap_or_default(),
+            tokens_today: usage.and_then(|usage| usage.tokens_today),
             read_at: read_at.map(|at| self.wall(at)),
             problem: billed.or_else(|| usage.and_then(|usage| usage.problem)),
             stale: read_at.is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
@@ -354,7 +359,7 @@ impl State {
     }
 
     /// Takes one read's answer into one account.
-    fn apply(&mut self, id: &str, result: Result<Vec<UsageWindow>, UsageProblem>) {
+    fn apply(&mut self, id: &str, result: Result<UsageRead, UsageProblem>) {
         // Removed while it was being read.
         let Some(usage) = self.usage.get_mut(id) else {
             return;
@@ -365,8 +370,9 @@ impl State {
             _ => 0,
         };
         match result {
-            Ok(windows) => {
-                usage.windows = windows;
+            Ok(read) => {
+                usage.windows = read.windows;
+                usage.tokens_today = read.tokens_today;
                 // Not the end: the computer can sleep between the answer and here.
                 usage.read_at = usage.started;
                 usage.problem = None;
@@ -376,6 +382,7 @@ impl State {
                 // These say the old numbers belong to a sign-in that no longer has them.
                 if matches!(problem, UsageProblem::SignedOut | UsageProblem::NoLimits) {
                     usage.windows.clear();
+                    usage.tokens_today = None;
                     usage.read_at = None;
                 }
                 if problem == UsageProblem::CostReported && self.store.set_billed(id, true).is_err()
@@ -457,9 +464,9 @@ fn read_with_tool(
     provider: Provider,
     folder: Option<&Path>,
     alerts: Option<&Alerts>,
-) -> Result<Vec<UsageWindow>, UsageProblem> {
+) -> Result<UsageRead, UsageProblem> {
     with_tool(places, provider, folder, alerts, |tool, context| {
-        tool.read_usage(context)
+        tool.read_report(context)
     })?
 }
 
@@ -706,10 +713,18 @@ impl AiService {
 
     fn target(&self, state: &State, account: &Account) -> Target {
         let places = &self.shared.places;
+        let config = if account.provider == Provider::OpenCode && account.folder.is_none() {
+            places
+                .around
+                .opencode_folder()
+                .unwrap_or_else(|| state.store.config_dir(account))
+        } else {
+            state.store.config_dir(account)
+        };
         Target {
             provider: account.provider,
             account_id: account.id.clone(),
-            file: tool(account.provider).hook_file(&state.store.config_dir(account)),
+            file: tool(account.provider).hook_file(&config),
             program: places.program.clone(),
             endpoint: places.data.clone().unwrap_or_default().join(ENDPOINT_FILE),
             version: state.versions.get(&account.provider).copied(),
@@ -1151,7 +1166,7 @@ impl AiService {
         candidate: &Candidate,
         key: &Key,
         started: u64,
-        answer: Result<Vec<UsageWindow>, UsageProblem>,
+        answer: Result<UsageRead, UsageProblem>,
         signed_in: Option<bool>,
     ) {
         let (provider, folder) = (candidate.provider, candidate.folder.as_deref());
@@ -1192,19 +1207,20 @@ impl AiService {
                 tracing::warn!("a possible charge could not be saved yet");
             }
         };
-        let (windows, problem) = match answer {
-            Ok(windows) => (windows, None),
+        let (read, problem) = match answer {
+            Ok(read) => (read, None),
             // A sign-in without plan limits, or one that asking may have cost something.
             Err(problem @ (UsageProblem::NoLimits | UsageProblem::CostReported))
                 if signed_in == Some(true) =>
             {
-                (Vec::new(), Some(problem))
+                (UsageRead::default(), Some(problem))
             }
             // A cost warning proves no sign-in.
             Err(UsageProblem::CostReported) => return remember_cost(&mut state),
             // Not a sign-in, or no tool to ask.
             Err(UsageProblem::SignedOut | UsageProblem::NotInstalled) => return,
             Err(UsageProblem::NoLimits) if signed_in == Some(false) => return,
+            Err(problem) if provider.single_account() => (UsageRead::default(), Some(problem)),
             Err(_) => {
                 let unclear = (provider, candidate.folder.clone());
                 state.search.unchecked.push(unclear);
@@ -1226,7 +1242,8 @@ impl AiService {
         };
         let usage = Usage {
             read_at: problem.is_none().then_some(started),
-            windows,
+            windows: read.windows,
+            tokens_today: read.tokens_today,
             problem,
             started: Some(started),
             ..Usage::default()
@@ -1435,7 +1452,7 @@ impl AiService {
     fn finish_read(
         &self,
         key: &Key,
-        result: &Result<Vec<UsageWindow>, UsageProblem>,
+        result: &Result<UsageRead, UsageProblem>,
         stands: Option<(String, u64, TrustRead)>,
     ) {
         {
@@ -1953,7 +1970,12 @@ mod tests {
             }
             let (answer, wait) = mpsc::channel();
             let _ = lock(&ask).send((folder.map(Path::to_path_buf), answer));
-            wait.recv().unwrap_or(Err(UsageProblem::Failed))
+            wait.recv()
+                .unwrap_or(Err(UsageProblem::Failed))
+                .map(|windows| UsageRead {
+                    windows,
+                    tokens_today: None,
+                })
         });
         let told = Arc::new(Mutex::new(Vec::new()));
         let telling = Arc::clone(&told);
@@ -2157,6 +2179,7 @@ mod tests {
                 agent: None,
                 event,
                 question_call: None,
+                source_event: None,
                 at: self.now().up - late,
                 origin: None,
             });
@@ -2421,6 +2444,7 @@ mod tests {
             agent: None,
             event: AgentEvent::Started,
             question_call: None,
+            source_event: None,
             at: setup.now().up,
             origin: None,
         });
@@ -2741,6 +2765,7 @@ mod tests {
                     agent: None,
                     event,
                     question_call: super::super::wire::QuestionCall::new("call".into()),
+                    source_event: None,
                     at: setup.now().up,
                     origin: None,
                 });
@@ -3559,7 +3584,10 @@ mod tests {
             places,
             Box::new(move |provider, folder: Option<&Path>, _: Option<&Alerts>| {
                 lock(&noted).push((provider, folder.map(Path::to_path_buf)));
-                answer(provider, folder)
+                answer(provider, folder).map(|windows| UsageRead {
+                    windows,
+                    tokens_today: None,
+                })
             }),
             Box::new(sign_in),
             Box::new(|_, _, _| HookTrust::Needed),
@@ -3764,6 +3792,7 @@ mod tests {
             Err(match provider {
                 Provider::Claude => UsageProblem::CostReported,
                 Provider::Codex => UsageProblem::Timeout,
+                Provider::Antigravity | Provider::OpenCode => UsageProblem::NotInstalled,
             })
         });
         let snapshot = computer.search(false);
