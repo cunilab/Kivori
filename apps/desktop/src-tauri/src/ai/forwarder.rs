@@ -58,6 +58,9 @@ fn forward_with(
     // Fields that are not named in `HookInput` are skipped without being stored.
     let mut hook: HookInput = serde_json::from_reader(input).ok()?;
     let mut event = tool(provider).event(&hook)?;
+    if event == AgentEvent::AsyncQuestionShown && !endpoint.async_questions {
+        return None;
+    }
     if !endpoint.question_ids {
         event = match event {
             AgentEvent::QuestionPermission => AgentEvent::NeedsYou,
@@ -70,6 +73,7 @@ fn forward_with(
         };
     }
     let question_call = match event {
+        AgentEvent::AsyncQuestionShown => hook.tool_use_id.take().and_then(QuestionCall::new),
         AgentEvent::QuestionShown | AgentEvent::QuestionAnswered if endpoint.question_ids => {
             hook.tool_use_id.take().and_then(QuestionCall::new)
         }
@@ -220,6 +224,29 @@ mod tests {
             )
             .is_none());
         }
+
+        // Both endpoint versions without async support skip this question's hooks.
+        for question_ids in [false, true] {
+            std::fs::write(
+                &file,
+                serde_json::json!({"port": 9, "token": "t", "question_ids": question_ids})
+                    .to_string(),
+            )
+            .unwrap();
+            for name in ["PreToolUse", "PostToolUse"] {
+                let hook = serde_json::json!({
+                    "hook_event_name": name, "session_id": "s",
+                    "tool_name": "request_user_input_async", "tool_use_id": "call",
+                });
+                assert!(forward_with(
+                    args("codex", &file),
+                    &mut input(&hook.to_string()),
+                    42,
+                    |_, _| panic!("this receiver cannot track async questions"),
+                )
+                .is_none());
+            }
+        }
     }
 
     #[test]
@@ -243,6 +270,7 @@ mod tests {
                 for id in ["42 / call".to_string(), "x".repeat(129)] {
                     let hook = serde_json::json!({
                         "hook_event_name": name, "session_id": "s", "tool_name": tool,
+                        "agent_id": "child",
                         "tool_use_id": id, "tool_input": PROMPT, "tool_response": PROMPT,
                     })
                     .to_string();
@@ -259,10 +287,82 @@ mod tests {
                         event
                     };
                     assert_eq!(report.event, expected);
+                    assert_eq!(report.agent.as_deref(), Some("child"));
                     assert_eq!(report.question_call, call);
                     assert!(!format!("{report:?}").contains("42 / call"));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn codex_async_question_at_turn_end_waits_for_the_next_prompt() {
+        use crate::ai::model::SessionState as S;
+        use crate::ai::sessions::Sessions;
+
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(loopback(0)).unwrap();
+        let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        std::fs::write(
+            &file,
+            serde_json::json!({
+                "port": listener.local_addr().unwrap().port(), "token": "t",
+                "question_ids": true, "async_questions": true,
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let mut sessions = Sessions::default();
+        for (at, name, tool, forward_it, state, changed) in [
+            (0, "UserPromptSubmit", None, true, S::Working, true),
+            (
+                2400,
+                "PreToolUse",
+                Some("request_user_input_async"),
+                true,
+                S::NeedsYou,
+                true,
+            ),
+            (
+                2900,
+                "PostToolUse",
+                Some("request_user_input_async"),
+                false,
+                S::NeedsYou,
+                false,
+            ),
+            (4800, "Stop", None, true, S::NeedsYou, false),
+            (6000, "UserPromptSubmit", None, true, S::Working, true),
+        ] {
+            let hook = serde_json::json!({
+                "hook_event_name": name, "session_id": "s", "tool_name": tool,
+                "tool_use_id": "opaque-call", "tool_response": "{\"accepted\":true}",
+                "tool_input": {"questions":[{"title":"tea or coffee?","options":["Tea","Coffee"]}]},
+                "prompt": "Tea",
+            });
+            let sent = forward(args("codex", &file), &mut input(&hook.to_string()), at);
+            assert_eq!(sent.is_some(), forward_it, "{name}");
+            if forward_it {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut sent = String::new();
+                stream.read_to_string(&mut sent).unwrap();
+                assert!(!sent.contains("Tea"));
+                let report: Report = serde_json::from_str(&sent).unwrap();
+                assert_eq!(
+                    sessions.apply_event(
+                        &report.account,
+                        &report.session,
+                        "",
+                        (report.event, report.question_call.as_ref()),
+                        report.at,
+                        at,
+                    ),
+                    changed,
+                    "{name}"
+                );
+            }
+            assert_eq!(sessions.list()[0].state, state, "{name}");
         }
     }
 

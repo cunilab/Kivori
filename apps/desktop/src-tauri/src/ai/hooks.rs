@@ -1168,7 +1168,10 @@ mod tests {
                     .find(|line| line.event == "PreToolUse")
                     .unwrap();
                 assert_eq!(question.group_index, 1);
-                assert_eq!(question.matcher, Some("^request_user_input$"));
+                assert_eq!(
+                    question.matcher,
+                    Some("^(request_user_input|request_user_input_async)$")
+                );
             }
         }
     }

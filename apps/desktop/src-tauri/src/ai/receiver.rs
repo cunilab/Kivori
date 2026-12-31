@@ -45,6 +45,7 @@ impl Receiver {
             &serde_json::to_vec(&Endpoint {
                 capture_origin: cfg!(windows),
                 question_ids: true,
+                async_questions: true,
                 port,
                 token: token.clone(),
             })?,
@@ -227,6 +228,7 @@ mod tests {
         let (_dir, receiver, endpoint, reports) = started();
         assert_eq!(endpoint.port, receiver.port);
         assert!(endpoint.question_ids);
+        assert!(endpoint.async_questions);
         let good = report(&endpoint.token, "good");
         let wrong = report(&"0".repeat(64), "wrong token");
         let empty = report("", "no token");

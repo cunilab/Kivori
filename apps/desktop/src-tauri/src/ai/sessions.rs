@@ -62,6 +62,8 @@ pub enum AgentEvent {
     Finished,
     NeedsYou,
     QuestionShown,
+    /// A question that can remain open after its tool and turn complete.
+    AsyncQuestionShown,
     /// A permission notice for a question when the tool supplies no call id.
     QuestionPermission,
     /// A form or page of an MCP server waits for the person.
@@ -94,6 +96,7 @@ enum Ask {
     Permission,
     /// A question asked through the agent tool, including a request to approve a plan.
     Question,
+    AsyncQuestion,
     /// A form or page of an MCP server.
     Form,
     /// Only the tool's general reminder, which names no agent.
@@ -160,6 +163,7 @@ pub struct Session {
     /// The requests that wait for the person. Not empty exactly when `state` is `NeedsYou`.
     waiting: Vec<Wait>,
     answered: VecDeque<AnsweredQuestion>,
+    answered_async: VecDeque<(String, QuestionCall)>,
     /// Whether anything reported shows it.
     open: bool,
     /// Whether it closed. Only a new prompt opens it again.
@@ -182,6 +186,7 @@ impl Session {
             main_heard: 0,
             waiting: Vec::new(),
             answered: VecDeque::new(),
+            answered_async: VecDeque::new(),
             open: false,
             closed: false,
         }
@@ -251,12 +256,17 @@ impl Session {
     }
 
     fn wait(&mut self, ask: Ask, report: &Report) {
-        let call = report.call.as_ref().filter(|_| ask == Ask::Question);
+        let call = report
+            .call
+            .as_ref()
+            .filter(|_| matches!(ask, Ask::Question | Ask::AsyncQuestion));
         let room = self.waiting.len() < MAX_WAITS;
         let known = self.waiting.iter_mut().find(|wait| {
             wait.ask == ask
                 && match (wait.call.as_ref(), call) {
-                    (Some(waiting), Some(call)) => waiting == call,
+                    (Some(waiting), Some(call)) => {
+                        waiting == call && (ask != Ask::AsyncQuestion || wait.agent == report.agent)
+                    }
                     _ => wait.agent == report.agent,
                 }
         });
@@ -299,6 +309,22 @@ impl Session {
         });
     }
 
+    fn clear_async_questions(&mut self, agent: &str) {
+        self.waiting.retain(|wait| {
+            if wait.ask != Ask::AsyncQuestion || wait.agent != agent {
+                return true;
+            }
+            if let Some(call) = &wait.call {
+                if self.answered_async.len() == MAX_ANSWERED_QUESTIONS {
+                    self.answered_async.pop_front();
+                }
+                self.answered_async
+                    .push_back((wait.agent.clone(), call.clone()));
+            }
+            false
+        });
+    }
+
     /// Takes one agent's news into the waits and into the main agent's own state.
     fn note(&mut self, report: &Report) {
         use AgentEvent as E;
@@ -313,9 +339,22 @@ impl Session {
             ..
         } = *report;
         let main = agent.is_empty();
+        if matches!(event, E::Started | E::Interrupted | E::AgentEnded) {
+            self.clear_async_questions(agent);
+        }
         match event {
             E::NeedsYou => self.wait(Ask::Permission, report),
             E::QuestionShown | E::QuestionPermission => self.wait(Ask::Question, report),
+            E::AsyncQuestionShown => {
+                if call.as_ref().is_none_or(|call| {
+                    !self
+                        .answered_async
+                        .iter()
+                        .any(|(seen_agent, seen_call)| seen_agent == agent && seen_call == call)
+                }) {
+                    self.wait(Ask::AsyncQuestion, report);
+                }
+            }
             E::QuestionAnswered => {
                 self.answer_question(agent, call.as_ref());
                 if let Some(call) = call
@@ -355,7 +394,7 @@ impl Session {
             }
             E::Recovered => {}
             // The main agent only ends its turn like this when no other agent is left.
-            E::Finished if main => self.waiting.clear(),
+            E::Finished if main => self.waiting.retain(|wait| wait.ask == Ask::AsyncQuestion),
             // The person typed, so no request of the main agent is on screen any more.
             E::Started if main => {
                 if self.main != S::Working {
@@ -428,13 +467,22 @@ impl Session {
         }
         let stopped = self.main_heard;
         let before = self.waiting.len();
-        self.waiting
-            .retain(|wait| now < wait.news.max(stopped) + ABANDONED_LIMIT);
+        self.waiting.retain(|wait| {
+            wait.ask == Ask::AsyncQuestion || now < wait.news.max(stopped) + ABANDONED_LIMIT
+        });
         let gone = before != self.waiting.len();
         if gone {
             self.show(now, now);
         }
         gone
+    }
+
+    fn expired(&self, now: u64) -> bool {
+        now >= self.expires_at
+            && self
+                .waiting
+                .iter()
+                .all(|wait| wait.ask != Ask::AsyncQuestion)
     }
 
     fn slept(&mut self, time: u64) {
@@ -697,10 +745,10 @@ impl Sessions {
             }
         }
         let before = self.list.len();
-        for gone in self.list.iter().filter(|s| now >= s.expires_at) {
+        for gone in self.list.iter().filter(|s| s.expired(now)) {
             self.tracks.retain(|track| !track.is(gone));
         }
-        self.list.retain(|s| now < s.expires_at);
+        self.list.retain(|s| !s.expired(now));
         self.forget(now);
         changed || before != self.list.len()
     }
@@ -746,6 +794,75 @@ mod tests {
 
     fn state(sessions: &Sessions) -> Option<SessionState> {
         sessions.list().first().map(|s| s.state)
+    }
+
+    #[test]
+    fn async_questions_survive_work_failure_and_expiry_until_a_clear_signal() {
+        for (clear, expected) in [
+            (E::Started, Some(S::Working)),
+            (E::Interrupted, Some(S::Idle)),
+            (E::Ended, None),
+        ] {
+            let mut sessions = run(&[
+                (E::Started, 0),
+                (E::AsyncQuestionShown, 1),
+                (E::Resumed, 2),
+                (E::StillWorking, 3),
+                (E::Failed, 4),
+            ]);
+            let late = T + NEEDS_YOU_LIMIT + 5;
+            assert!(!sessions.expire(late));
+            assert_eq!(state(&sessions), Some(S::NeedsYou));
+            assert_eq!(sessions.list()[0].since, T + 1);
+            assert!(sessions.apply("a", "s", "", clear, late, late));
+            assert_eq!(state(&sessions), expected);
+            assert!(!sessions.apply("a", "s", "", E::AsyncQuestionShown, T + 1, late));
+            assert_eq!(state(&sessions), expected);
+        }
+    }
+
+    #[test]
+    fn reordered_prompts_and_late_duplicates_leave_the_newer_async_question_waiting() {
+        let first = QuestionCall::new("first".into()).unwrap();
+        let second = QuestionCall::new("second".into()).unwrap();
+        let mut sessions = run(&[(E::Started, 0)]);
+        for (at, event, call) in [
+            (3, E::AsyncQuestionShown, Some(&second)),
+            (2, E::Started, None),
+            (1, E::AsyncQuestionShown, Some(&first)),
+            (4, E::AsyncQuestionShown, Some(&first)),
+            (5, E::Finished, None),
+        ] {
+            sessions.apply_event("a", "s", "", (event, call), T + at, T + 5);
+            assert_eq!(state(&sessions), Some(S::NeedsYou));
+            assert_eq!(sessions.list()[0].since, T + 3);
+        }
+        sessions.apply("a", "s", "", E::Started, T + 6, T + 6);
+        assert_eq!(state(&sessions), Some(S::Working));
+    }
+
+    #[test]
+    fn async_questions_keep_sessions_and_named_agents_apart() {
+        let mut sessions = Sessions::default();
+        let call = QuestionCall::new("same-call-id".into()).unwrap();
+        for (offset, session, agent) in [(1, "s", ""), (2, "s", "child"), (3, "other", "")] {
+            sessions.apply_event(
+                "a",
+                session,
+                agent,
+                (E::AsyncQuestionShown, Some(&call)),
+                T + offset,
+                T + offset,
+            );
+        }
+        sessions.apply("a", "s", "", E::Started, T + 4, T + 4);
+        sessions.apply("a", "s", "", E::Finished, T + 5, T + 5);
+        assert_eq!(sessions.list()[0].state, S::NeedsYou);
+        assert_eq!(sessions.list()[0].since, T + 2);
+        sessions.apply("a", "s", "child", E::Started, T + 6, T + 6);
+        assert_eq!(sessions.list()[0].state, S::Finished);
+        assert_eq!(sessions.list()[1].state, S::NeedsYou);
+        assert_eq!(sessions.list()[1].since, T + 3);
     }
 
     #[test]

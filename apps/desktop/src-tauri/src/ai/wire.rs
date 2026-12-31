@@ -21,6 +21,8 @@ pub struct Endpoint {
     pub capture_origin: bool,
     #[serde(default)]
     pub question_ids: bool,
+    #[serde(default)]
+    pub async_questions: bool,
 }
 
 /// One event, sent as one line of JSON.

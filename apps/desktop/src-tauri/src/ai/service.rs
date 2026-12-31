@@ -2544,6 +2544,86 @@ mod tests {
     }
 
     #[test]
+    fn update_alerts_reviews_an_installed_sync_only_codex_matcher() {
+        let setup = setup();
+        let id = setup.codex("work", false);
+        let target = setup.legacy_codex_hooks(&id);
+        let preview = hooks::preview(&target).unwrap();
+        hooks::install(&target, &preview.fingerprint).unwrap();
+        let mut old: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&target.file).unwrap()).unwrap();
+        old["hooks"]["PreToolUse"][0]["matcher"] = "^request_user_input$".into();
+        let old = serde_json::to_vec(&old).unwrap();
+        std::fs::write(&target.file, &old).unwrap();
+        lock(&setup.service.shared.state)
+            .versions
+            .insert(Provider::Codex, (0, 180, 0));
+
+        assert!(setup.dto(&id).question_update);
+        let preview = setup.service.preview_hooks(&id).unwrap();
+        assert!(preview.lines.contains("request_user_input_async"));
+        assert_eq!(std::fs::read(&target.file).unwrap(), old);
+        let backup = PathBuf::from(preview.backup.unwrap());
+        assert!(!backup.exists());
+        assert!(lock(&setup.trusted).is_empty());
+
+        setup
+            .service
+            .install_hooks(&id, &preview.fingerprint, true)
+            .unwrap();
+        assert!(!setup.dto(&id).question_update);
+        assert_eq!(setup.dto(&id).hooks, HookState::Installed);
+        assert_eq!(std::fs::read(backup).unwrap(), old);
+        assert_eq!(setup.trust_of(&id), Some(HookTrust::Trusted));
+    }
+
+    #[test]
+    fn both_codex_question_tools_use_the_normal_buoy_alert_once() {
+        use kivori_protocol::{buoy::AlertKind, Message};
+
+        for (question, clear) in [
+            (AgentEvent::QuestionShown, AgentEvent::QuestionAnswered),
+            (AgentEvent::AsyncQuestionShown, AgentEvent::Started),
+        ] {
+            let setup = setup();
+            let id = setup.codex("work", false);
+            setup.turn_on(&id);
+            let mut host = super::super::buoy::Host::default();
+            let mut send = |event| {
+                setup.pass(1_000);
+                setup.service.report(&Report {
+                    token: String::new(),
+                    provider: Provider::Codex,
+                    account: id.clone(),
+                    session: "s".into(),
+                    agent: None,
+                    event,
+                    question_call: super::super::wire::QuestionCall::new("call".into()),
+                    at: setup.now().up,
+                    origin: None,
+                });
+                host.refresh(1, &setup.service.buoy_snapshot(), setup.now(), None)
+                    .into_iter()
+                    .find_map(|message| match message {
+                        Message::BuoyAlert(alert) => Some(alert),
+                        _ => None,
+                    })
+            };
+
+            assert!(send(AgentEvent::Started).is_none());
+            let alert = send(question).unwrap();
+            assert_eq!(alert.kind, AlertKind::NeedsYou);
+            assert_eq!(send(question), Some(alert));
+            if question == AgentEvent::AsyncQuestionShown {
+                assert_eq!(send(AgentEvent::Finished), Some(alert));
+            }
+            let cleared = send(clear).unwrap();
+            assert_eq!(cleared.kind, AlertKind::Cleared);
+            assert_eq!(cleared.id, alert.id);
+        }
+    }
+
+    #[test]
     fn an_update_reviewed_before_alerts_were_disabled_cannot_turn_them_back_on() {
         let setup = setup();
         let id = setup.codex("work", false);

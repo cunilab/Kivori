@@ -36,12 +36,13 @@ const fn hook(event: &'static str, background: bool, timeout_s: u32) -> HookSpec
 }
 
 const QUESTION: &str = "request_user_input";
+const ASYNC_QUESTION: &str = "request_user_input_async";
 
 const HOOKS: [HookSpec; 8] = [
     hook("UserPromptSubmit", true, 10),
     HookSpec {
-        matcher: Some("^request_user_input$"),
-        // The released source at this version dispatches the built-in under this matcher.
+        matcher: Some("^(request_user_input|request_user_input_async)$"),
+        // The released source at this version dispatches both built-ins under their bare names.
         since: Some((0, 180, 0)),
         ..hook("PreToolUse", true, 10)
     },
@@ -71,10 +72,14 @@ impl Tool for Codex {
 
     fn event(&self, input: &HookInput) -> Option<AgentEvent> {
         let question = input.tool_name.as_deref() == Some(QUESTION);
+        let async_question = input.tool_name.as_deref() == Some(ASYNC_QUESTION);
         Some(match input.hook_event_name.as_str() {
             "UserPromptSubmit" => AgentEvent::Started,
+            "PreToolUse" if async_question => AgentEvent::AsyncQuestionShown,
             "PreToolUse" | "PermissionRequest" if question => AgentEvent::QuestionShown,
             "PermissionRequest" => AgentEvent::NeedsYou,
+            // The async tool reports that it delivered the question. The reply is a prompt.
+            "PostToolUse" if async_question => return None,
             "PostToolUse" if question => AgentEvent::QuestionAnswered,
             "PostToolUse" => AgentEvent::Resumed,
             "PostModelRequest" => match input.status.as_deref() {
@@ -89,9 +94,9 @@ impl Tool for Codex {
         })
     }
 
-    /// Codex names no agent for an approval or a tool, and gives subagents their parent's session.
-    fn agent<'a>(&self, _: &'a HookInput) -> Option<&'a str> {
-        None
+    /// Thread-spawn hooks share the root session ID and carry their own agent ID.
+    fn agent<'a>(&self, input: &'a HookInput) -> Option<&'a str> {
+        input.agent_id.as_deref()
     }
 
     fn signed_in(&self, context: &ReadContext<'_>) -> Option<bool> {
