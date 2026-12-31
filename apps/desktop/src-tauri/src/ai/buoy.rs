@@ -591,6 +591,18 @@ impl Host {
         }
     }
 
+    pub fn action_before_refresh(&self, action: Action) -> bool {
+        if matches!(action.kind, ActionKind::Seen(_)) {
+            return true;
+        }
+        // Deliver the test's reply before a real alert can take its place on the device.
+        self.session == Some(action.session)
+            && self.current.as_ref().is_some_and(|current| {
+                matches!(current.notice.subject, Subject::Test(_))
+                    && matches!(action.kind, ActionKind::OpenAlert(id) | ActionKind::Later(id) if id == current.id)
+            })
+    }
+
     /// Handles a wire action. A focus request can complete now or through `finish_open`.
     pub fn action(
         &mut self,

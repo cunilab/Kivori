@@ -511,14 +511,16 @@ impl BuoyRuntime {
                 self.send_open_result(session, link, result)?;
             }
         }
-        for &action in actions
-            .iter()
-            .filter(|action| matches!(action.kind, ActionKind::Seen(_)))
-        {
+        let (early, actions): (Vec<_>, _) = actions
+            .into_iter()
+            .partition(|&action| self.host.action_before_refresh(action));
+        for action in early {
             if let (Some(ai), Some(id)) = (&ai, self.host.test_receipt(action)) {
                 ai.finish_test_alert(id, true);
             }
-            self.host.action(action, now.up, || None);
+            if let Some(result) = self.host.action(action, now.up, || None) {
+                self.send_open_result(session, link, result)?;
+            }
         }
         if refresh {
             self.revision = revision;
@@ -556,10 +558,7 @@ impl BuoyRuntime {
                 self.send_displays(session, link, nonce, now.up)?;
             }
         }
-        for action in actions
-            .into_iter()
-            .filter(|action| !matches!(action.kind, ActionKind::Seen(_)))
-        {
+        for action in actions {
             if let Some(result) = self.host.action(action, now.up, || None) {
                 self.send_open_result(session, link, result)?;
             }
