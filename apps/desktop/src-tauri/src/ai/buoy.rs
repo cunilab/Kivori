@@ -748,6 +748,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn usage_lists_the_first_twelve_accounts_and_agents_can_still_report_from_the_rest() {
+        let mut snapshot = Snapshot {
+            accounts: (0..=kivori_protocol::buoy::ACCOUNTS)
+                .map(|index| Reading {
+                    id: format!("id-{index}"),
+                    name: format!("Work {index}"),
+                    ..account()
+                })
+                .collect(),
+            ..Snapshot::default()
+        };
+        let overflow = snapshot.accounts.last().unwrap();
+        let mut working = agent(SessionState::Working, 1);
+        working.key.account.clone_from(&overflow.id);
+        snapshot.sessions.push(working);
+        let rows = Host::default().refresh(1, &snapshot, at(1), None);
+        let Message::BuoyUsage(usage) = &rows[0] else {
+            panic!("expected usage rows");
+        };
+        assert_eq!(usize::from(usage.count), kivori_protocol::buoy::ACCOUNTS);
+        for (row, reading) in usage.accounts.iter().zip(&snapshot.accounts) {
+            assert_eq!(row.name, display_name(reading, &snapshot.accounts));
+        }
+        let Message::BuoyAgents(agents) = &rows[1] else {
+            panic!("expected agent rows");
+        };
+        assert_eq!(agents.total, 1);
+    }
+
+    #[test]
     fn real_alerts_preempt_a_test_and_never_wait_behind_one() {
         for state in [SessionState::NeedsYou, SessionState::Finished] {
             let mut host = Host::default();

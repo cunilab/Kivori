@@ -64,16 +64,12 @@ struct File {
     /// Folders for which the last search got no clear answer about a sign-in.
     #[serde(default)]
     unchecked: Vec<Saved>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    commit: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     order: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opencode_plugin: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unknown: Vec<Unknown>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pending: Option<Box<File>>,
 }
 
 /// A folder of one tool, as saved.
@@ -145,7 +141,8 @@ pub struct AccountStore {
     home: PathBuf,
     /// What is saved.
     file: File,
-    /// The extra file's committed state, used if a combined write does not commit.
+    /// The files as last read or written. Either can be saved on its own.
+    saved_legacy: File,
     saved_extra: File,
     /// A pause or a possible charge that is kept here but could not be saved yet.
     unsaved: bool,
@@ -210,35 +207,31 @@ impl AccountStore {
             dir: dir.map(Path::to_path_buf),
             home: home.to_path_buf(),
             file: File::empty(),
+            saved_legacy: File::empty(),
             saved_extra: File::empty(),
             unsaved: false,
         };
         let Some(dir) = dir else { return store };
-        let (mut legacy, legacy_writable) = read_file(dir, FILE);
-        let (mut extra, extra_writable) = read_file(dir, EXTRA);
-        if !legacy_writable || !extra_writable {
+        let old = read_file(dir, FILE, None);
+        let new = read_file(dir, EXTRA, old.commit.as_deref());
+        if !old.writable || !new.writable {
             store.dir = None;
         }
-        let pending = extra.pending.take();
-        if let Some(pending) = pending {
-            if pending.commit == legacy.commit && legacy.commit.is_some() {
-                extra = *pending;
-                extra.commit = None;
-                // Resolve this before an old build has a chance to write away the commit field.
-                if extra_writable && write_atomic(dir, EXTRA, &extra).is_err() {
-                    store.dir = None;
-                }
-            }
+        let mut legacy = old.file;
+        let mut extra = new.file;
+        // Test 15's staged copy must stand on its own before an old writer can drop its marker.
+        if new.recovered_pending && write_atomic(dir, EXTRA, &extra).is_err() {
+            store.dir = None;
         }
-        legacy.commit = None;
-        let migrate = legacy != legacy.partition(false);
+        store.saved_legacy.clone_from(&legacy);
         store.saved_extra.clone_from(&extra);
+        let migrate = legacy != legacy.partition(false);
         legacy.accounts.append(&mut extra.accounts);
-        legacy.removed.append(&mut extra.removed);
-        legacy.costly.append(&mut extra.costly);
-        legacy.unchecked.append(&mut extra.unchecked);
-        legacy.unknown.append(&mut extra.unknown);
-        legacy.opencode_plugin = extra.opencode_plugin;
+        merge_unique(&mut legacy.removed, extra.removed);
+        merge_unique(&mut legacy.costly, extra.costly);
+        merge_unique(&mut legacy.unchecked, extra.unchecked);
+        merge_unique(&mut legacy.unknown, extra.unknown);
+        legacy.opencode_plugin = extra.opencode_plugin.or(legacy.opencode_plugin);
         let mut ids = HashSet::new();
         let mut names = HashSet::new();
         legacy.accounts.retain_mut(|account| {
@@ -281,7 +274,7 @@ impl AccountStore {
 
     #[must_use]
     pub fn accounts(&self) -> &[Account] {
-        &self.file.accounts[..self.file.accounts.len().min(MAX_ACCOUNTS)]
+        &self.file.accounts
     }
 
     #[must_use]
@@ -563,7 +556,11 @@ impl AccountStore {
         if !enabled && account.provider == Provider::OpenCode {
             next.opencode_plugin = None;
         }
-        self.save(next)
+        // The hook file has already changed. Use the current switch and retry saving it if needed.
+        self.file.clone_from(&next);
+        let saved = self.save(next);
+        self.unsaved |= saved.is_err();
+        saved
     }
 
     pub fn opencode_plugin(&self) -> Option<&Path> {
@@ -571,13 +568,18 @@ impl AccountStore {
     }
 
     /// Record the reviewed path before writing the plugin, so a restart can always find it.
-    pub fn remember_opencode_plugin(&mut self, path: &Path) -> Result<(), AccountError> {
-        if self.opencode_plugin() == Some(path) {
+    pub fn set_opencode_plugin(&mut self, path: Option<&Path>) -> Result<(), AccountError> {
+        if self.opencode_plugin() == path {
             return Ok(());
         }
         let mut next = self.file.clone();
-        next.opencode_plugin = Some(path.to_path_buf());
-        self.save(next)
+        next.opencode_plugin = path.map(Path::to_path_buf);
+        if path.is_none() {
+            self.file.clone_from(&next);
+        }
+        let saved = self.save(next);
+        self.unsaved |= path.is_none() && saved.is_err();
+        saved
     }
 
     /// A billed read is remembered at once, saved or not. See [`Self::retry_save`].
@@ -625,29 +627,26 @@ impl AccountStore {
         self.save(next)
     }
 
-    /// Writes `next` and adopts it only if the write succeeded.
+    /// Each tool's records move together. Only the optional display order spans the two files.
     fn save(&mut self, next: File) -> Result<(), AccountError> {
         let dir = self.dir.as_deref().ok_or(AccountError::Failed)?;
-        let mut legacy = next.partition(false);
-        let mut extra = next.partition(true);
+        let legacy = next.partition(false);
+        let extra = next.partition(true);
         let extra_changed = extra != self.saved_extra;
         if extra_changed {
-            // The old build ignores the commit marker. Until it is published, reopening uses the
-            // previous extra file. The staging write keeps both versions in a single atomic file.
-            legacy.commit = Some(new_id()?);
-            extra.commit.clone_from(&legacy.commit);
-            let mut staged = self.saved_extra.clone();
-            staged.pending = Some(Box::new(extra.clone()));
-            write_atomic(dir, EXTRA, &staged).map_err(|_| AccountError::Failed)?;
-        }
-        write_atomic(dir, FILE, &legacy).map_err(|_| AccountError::Failed)?;
-        if extra_changed {
-            extra.commit = None;
-            if write_atomic(dir, EXTRA, &extra).is_err() {
-                // The commit is already visible. Finish this before writing away its marker.
-                self.dir = None;
-            }
+            write_atomic(dir, EXTRA, &extra).map_err(|_| AccountError::Failed)?;
             self.saved_extra = extra;
+        }
+        if legacy != self.saved_legacy {
+            if write_atomic(dir, FILE, &legacy).is_err() {
+                if extra_changed {
+                    // Retain the part already written and retry the rest on the next save.
+                    self.file = next;
+                    self.unsaved = true;
+                }
+                return Err(AccountError::Failed);
+            }
+            self.saved_legacy = legacy;
         }
         self.file = next;
         self.unsaved = false;
@@ -655,7 +654,37 @@ impl AccountStore {
     }
 }
 
-fn read_file(dir: &Path, name: &str) -> (File, bool) {
+fn merge_unique<T: PartialEq>(target: &mut Vec<T>, incoming: Vec<T>) {
+    if target.is_empty() {
+        *target = incoming;
+    } else {
+        for entry in incoming {
+            if !target.contains(&entry) {
+                target.push(entry);
+            }
+        }
+    }
+}
+
+struct LoadedFile {
+    file: File,
+    writable: bool,
+    commit: Option<String>,
+    recovered_pending: bool,
+}
+
+impl LoadedFile {
+    fn empty(writable: bool) -> Self {
+        Self {
+            file: File::empty(),
+            writable,
+            commit: None,
+            recovered_pending: false,
+        }
+    }
+}
+
+fn read_file(dir: &Path, name: &str, published: Option<&str>) -> LoadedFile {
     let path = dir.join(name);
     let read = || -> io::Result<Vec<u8>> {
         let handle = fs::File::open(&path)?;
@@ -668,13 +697,31 @@ fn read_file(dir: &Path, name: &str) -> (File, bool) {
     };
     let bytes = match read() {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return (File::empty(), true),
-        Err(_) => return (File::empty(), false),
+        Err(error) => return LoadedFile::empty(error.kind() == io::ErrorKind::NotFound),
     };
     if bytes.len() as u64 <= MAX_BYTES {
         if let Ok(mut document) = serde_json::from_slice::<serde_json::Value>(&bytes) {
             match document.get("version").and_then(serde_json::Value::as_u64) {
                 Some(1) => {
+                    let marker = |value: &serde_json::Value| {
+                        value
+                            .get("commit")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                    };
+                    let commit = marker(&document);
+                    let mut recovered_pending = false;
+                    if name == EXTRA {
+                        if let Some(pending) = document
+                            .as_object_mut()
+                            .and_then(|root| root.shift_remove("pending"))
+                        {
+                            if published.is_some() && marker(&pending).as_deref() == published {
+                                document = pending;
+                                recovered_pending = true;
+                            }
+                        }
+                    }
                     let mut unknown = Vec::new();
                     for list in ["accounts", "removed", "costly", "unchecked"] {
                         if let Some(entries) = document
@@ -698,10 +745,17 @@ fn read_file(dir: &Path, name: &str) -> (File, bool) {
                     }
                     if let Ok(mut file) = serde_json::from_value::<File>(document) {
                         file.unknown.extend(unknown);
-                        return (file, true);
+                        if file.version == 1 {
+                            return LoadedFile {
+                                file,
+                                writable: true,
+                                commit,
+                                recovered_pending,
+                            };
+                        }
                     }
                 }
-                Some(version) if version > 1 => return (File::empty(), false),
+                Some(version) if version > 1 => return LoadedFile::empty(false),
                 _ => {}
             }
         }
@@ -711,10 +765,7 @@ fn read_file(dir: &Path, name: &str) -> (File, bool) {
         now_ms(),
         new_id().unwrap_or_default()
     ));
-    (
-        File::empty(),
-        !aside.exists() && fs::rename(path, aside).is_ok(),
-    )
+    LoadedFile::empty(!aside.exists() && fs::rename(path, aside).is_ok())
 }
 
 fn write_atomic(dir: &Path, name: &str, file: &File) -> io::Result<()> {
@@ -812,7 +863,7 @@ mod tests {
         assert!(reopened.searched() && reopened.was_removed(Provider::OpenCode, None));
         assert_eq!(reopened.costly(), [home.join(".codex")]);
         assert_eq!(reopened.unchecked(), [home.join(".gemini")]);
-        let (legacy, _) = read_file(&data, FILE);
+        let legacy = read_file(&data, FILE, None).file;
         assert_eq!(legacy.accounts, [a.clone(), c.clone()]);
         assert!(legacy.removed.is_empty() && legacy.unchecked.is_empty());
         assert_eq!(AccountStore::open(Some(&data), &home).accounts(), [a, b, c]);
@@ -855,28 +906,115 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_commit_keeps_the_previous_list_and_a_published_commit_recovers() {
+    fn an_extra_only_save_survives_a_legacy_writer_between_builds() {
         let (_root, data, home) = folders();
         let mut store = AccountStore::open(Some(&data), &home);
+        let old = store.add(Provider::Claude, "Work", None).unwrap();
         let open = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
-        let legacy = fs::read(data.join(FILE)).unwrap();
-        // Make the second rename fail after the extra file has been staged.
-        fs::remove_file(data.join(FILE)).unwrap();
-        fs::create_dir(data.join(FILE)).unwrap();
+        let legacy = data.join(FILE);
+        let before = fs::read(&legacy).unwrap();
+        fs::remove_file(&legacy).unwrap();
+        fs::create_dir(&legacy).unwrap();
+        // There is no Claude or Codex change to write.
+        assert_eq!(store.remove(&open.id), Ok(()));
+        fs::remove_dir(&legacy).unwrap();
+        fs::write(&legacy, before).unwrap();
+        let reopened = AccountStore::open(Some(&data), &home);
+        assert_eq!(reopened.accounts(), [old]);
+        assert!(reopened.was_removed(Provider::OpenCode, None));
+    }
+
+    #[test]
+    fn a_published_test_15_pending_list_keeps_its_known_accounts() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let old = store.add(Provider::Claude, "Work", None).unwrap();
+        let open = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+        let mut legacy = serde_json::to_value(store.file.partition(false)).unwrap();
+        legacy["commit"] = serde_json::json!("published");
+        fs::write(data.join(FILE), legacy.to_string()).unwrap();
+        let mut extra = serde_json::to_value(store.file.partition(true)).unwrap();
+        let mut pending = extra.clone();
+        pending["commit"] = serde_json::json!("published");
+        pending["accounts"][0]["name"] = serde_json::json!("Changed");
+        pending["accounts"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"provider": "future", "id": "future-id"}));
+        extra["pending"] = pending;
+        fs::write(data.join(EXTRA), extra.to_string()).unwrap();
+
+        let store = AccountStore::open(Some(&data), &home);
+        assert_eq!(store.accounts().len(), 2);
+        assert_eq!(store.accounts()[0], old);
+        assert_eq!(store.get(&open.id).unwrap().name, "Changed");
+        let saved = fs::read_to_string(data.join(EXTRA)).unwrap();
+        assert!(saved.contains("future-id"));
+        assert!(!saved.contains("\"pending\""));
+    }
+
+    #[test]
+    fn every_saved_account_remains_visible_and_editable_when_the_list_is_full() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let extra = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+        let mut legacy = File::empty();
+        for index in 0..MAX_ACCOUNTS {
+            legacy.accounts.push(Account {
+                id: format!("{index:016x}"),
+                name: format!("Work {index}"),
+                provider: Provider::Codex,
+                folder: Some(home.join(index.to_string())),
+                ..extra.clone()
+            });
+        }
+        write_atomic(&data, FILE, &legacy).unwrap();
+        let mut store = AccountStore::open(Some(&data), &home);
+        assert_eq!(store.accounts().len(), MAX_ACCOUNTS + 1);
         assert_eq!(
-            store.update(&open.id, "Changed", true, false),
+            store.add(Provider::Antigravity, "Antigravity", None),
             Err(AccountError::Failed)
         );
+        let last = format!("{:016x}", MAX_ACCOUNTS - 1);
+        store.update(&last, "Still here", false, false).unwrap();
+        store.remove(&extra.id).unwrap();
+        assert_eq!(store.accounts().len(), MAX_ACCOUNTS);
+    }
+
+    #[test]
+    fn a_failed_write_reports_failure_and_retries_only_the_missing_file() {
+        let (_root, data, home) = folders();
+        let mut store = AccountStore::open(Some(&data), &home);
+        let work = store.add(Provider::Claude, "Work", None).unwrap();
+        let open = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+        let legacy = fs::read(data.join(FILE)).unwrap();
+        let extra = fs::read(data.join(EXTRA)).unwrap();
+        let mut next = store.file.clone();
+        next.accounts[0].name = "Still Work".into();
+        next.accounts[1].name = "Changed".into();
+
+        fs::remove_file(data.join(EXTRA)).unwrap();
+        fs::create_dir(data.join(EXTRA)).unwrap();
+        assert_eq!(store.save(next.clone()), Err(AccountError::Failed));
+        assert_eq!(fs::read(data.join(FILE)).unwrap(), legacy);
+        assert_eq!(store.accounts(), [work.clone(), open.clone()]);
+        fs::remove_dir(data.join(EXTRA)).unwrap();
+        fs::write(data.join(EXTRA), extra).unwrap();
+
+        fs::remove_file(data.join(FILE)).unwrap();
+        fs::create_dir(data.join(FILE)).unwrap();
+        assert_eq!(store.save(next), Err(AccountError::Failed));
         fs::remove_dir(data.join(FILE)).unwrap();
         fs::write(data.join(FILE), &legacy).unwrap();
-        assert_eq!(AccountStore::open(Some(&data), &home).accounts(), [open]);
-        let (extra, _) = read_file(&data, EXTRA);
-        let mut legacy: File = serde_json::from_slice(&legacy).unwrap();
-        legacy.commit = extra.pending.unwrap().commit;
-        write_atomic(&data, FILE, &legacy).unwrap();
         let reopened = AccountStore::open(Some(&data), &home);
-        assert_eq!(reopened.accounts()[0].name, "Changed");
-        assert!(read_file(&data, EXTRA).0.pending.is_none());
+        assert_eq!(reopened.get(&work.id).unwrap().name, "Work");
+        assert_eq!(reopened.get(&open.id).unwrap().name, "Changed");
+
+        let saved_extra = fs::read(data.join(EXTRA)).unwrap();
+        store.retry_save();
+        let reopened = AccountStore::open(Some(&data), &home);
+        assert_eq!(reopened.get(&work.id).unwrap().name, "Still Work");
+        assert_eq!(fs::read(data.join(EXTRA)).unwrap(), saved_extra);
     }
 
     #[test]
