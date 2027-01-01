@@ -360,6 +360,15 @@ mod tests {
     /// keeps what it was sent in `sent.jsonl`.
     fn fake_app_server(dir: &Path) -> PathBuf {
         if cfg!(windows) {
+            // The first PowerShell of a fresh machine can take longer to start than the app waits
+            // for Codex. That start happens here, outside the time a test measures.
+            static WARM: std::sync::Once = std::sync::Once::new();
+            WARM.call_once(|| {
+                let started = std::process::Command::new("powershell")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", "exit"])
+                    .status();
+                assert!(started.is_ok_and(|status| status.success()));
+            });
             std::fs::write(
                 dir.join("server.ps1"),
                 "$replies = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'replies.jsonl'))\n\
