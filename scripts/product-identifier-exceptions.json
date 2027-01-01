@@ -84,16 +84,70 @@
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
-    "path": "apps/desktop/src-tauri/Cargo.toml",
-    "text": "usage-screen-renderer = { package = \"kivori-buoy\", path = \"../../../firmware/buoy\", default-features = false }",
-    "count": 1,
-    "reason": "Uses the same hardware-free renderer as the device for live screen frames."
-  },
-  {
     "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
     "text": "use kivori_protocol::buoy::displays::{ClockFace, UsageFace};",
     "count": 1,
     "reason": "Names choices from the existing usage display wire contract in the renderer response."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/picture.rs",
+    "text": "use kivori_protocol::buoy::displays::{Load, Media, UsageDetail, Welcome};",
+    "count": 1,
+    "reason": "Reuses the negotiated usage display wire types in the drawing inputs."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/picture.rs",
+    "text": "pub use kivori_protocol::buoy::screen::Notice as Sign;",
+    "count": 1,
+    "reason": "Reuses the screen report wire type for device notices."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/picture.rs",
+    "text": "use kivori_protocol::buoy::{Agents, Alert, LocalTime, Usage};",
+    "count": 1,
+    "reason": "Reuses the negotiated usage display wire types in the drawing inputs."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/picture.rs",
+    "text": "UpdateBuoy,",
+    "count": 1,
+    "reason": "Preserves the device-specific update state and its existing display."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/report.rs",
+    "text": "use kivori_protocol::buoy::displays::{ClockFace, UsageFace};",
+    "count": 1,
+    "reason": "Converts existing negotiated screen reports without changing their wire types."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/report.rs",
+    "text": "use kivori_protocol::buoy::screen::{Face, Motion, Report, Surface};",
+    "count": 1,
+    "reason": "Converts existing negotiated screen reports without changing their wire types."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/screens.rs",
+    "text": "use kivori_protocol::buoy::displays::{",
+    "count": 1,
+    "reason": "Draws the display from existing negotiated wire types."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/screens.rs",
+    "text": "use kivori_protocol::buoy::{Account, AgentState, Alert, AlertKind, Limit, LocalTime, ResultKind};",
+    "count": 1,
+    "reason": "Draws the display from existing negotiated wire types."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/screens.rs",
+    "text": "LinkState::UpdateBuoy => card(canvas, \"Update Buoy\", \"In Kivori on your PC\", \"\", AMBER),",
+    "count": 1,
+    "reason": "Preserves the model name already shown on the device during updates."
+  },
+  {
+    "path": "crates/kivori-usage-renderer/src/screens.rs",
+    "text": "LinkState::Updating => card(canvas, \"Updating Buoy\", \"\", \"\", BLUE),",
+    "count": 1,
+    "reason": "Preserves the model name already shown on the device during updates."
   },
   {
     "path": "crates/kivori-protocol/src/usage_screen.rs",

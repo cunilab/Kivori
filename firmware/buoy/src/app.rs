@@ -7,11 +7,13 @@ use kivori_protocol::buoy::displays::{
     ClockFace, Control, ControlKind, ControlStatus, Display, DisplaySettings, Hold, Load, Media,
     MediaState, UsageDetail, UsageDetails, UsageFace, Welcome,
 };
-pub use kivori_protocol::buoy::screen::Notice as Sign;
 use kivori_protocol::buoy::{
     Action, ActionKind, AgentState, Agents, Alert, AlertKind, LocalTime, ResultKind, Usage,
 };
 use kivori_protocol::Message;
+pub use kivori_usage_renderer::picture::{
+    Extras, Focus, Layer, LinkState, Picture, Screen, Sign, TouchMotion,
+};
 
 const DATA_MS: u64 = 3_000;
 const SIGN_MS: u64 = 1_800;
@@ -23,157 +25,42 @@ const PAGE_MS: u64 = 4_000;
 const FOCUS_MS: u64 = 25 * 60_000;
 const SLIDE_MS: u64 = 105;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LinkState {
-    #[default]
-    Waiting,
-    Connected(u32),
-    Closed,
-    Sleeping,
-    UpdateApp,
-    UpdateBuoy,
-    Updating,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Screen {
-    #[default]
-    LivingSea,
-    AllAccounts,
-    Clock,
-    Agents,
-    SeaA,
-    Rings,
-    FuelDial,
-    Forecast,
-    Hands,
-    ClockWithUsage,
-    Focus,
-    Music,
-    Load,
-}
-
-impl Screen {
-    const fn display(self) -> Display {
-        match self {
-            Self::LivingSea
-            | Self::AllAccounts
-            | Self::SeaA
-            | Self::Rings
-            | Self::FuelDial
-            | Self::Forecast => Display::Usage,
-            Self::Clock | Self::Hands | Self::ClockWithUsage => Display::Clock,
-            Self::Agents => Display::Agents,
-            Self::Focus => Display::Focus,
-            Self::Music => Display::Music,
-            Self::Load => Display::Load,
-        }
-    }
-
-    const fn for_display(display: Display, settings: DisplaySettings) -> Self {
-        match display {
-            Display::Usage => match settings.usage_face {
-                UsageFace::LivingSeaB => Self::LivingSea,
-                UsageFace::LivingSeaA => Self::SeaA,
-                UsageFace::Rings => Self::Rings,
-                UsageFace::FuelDial => Self::FuelDial,
-                UsageFace::AllAccounts => Self::AllAccounts,
-                UsageFace::WillItLast => Self::Forecast,
-            },
-            Display::Clock => match settings.clock_face {
-                ClockFace::Digital => Self::Clock,
-                ClockFace::Hands => Self::Hands,
-                ClockFace::ClockWithUsage => Self::ClockWithUsage,
-            },
-            Display::Agents => Self::Agents,
-            Display::Focus => Self::Focus,
-            Display::Music => Self::Music,
-            Display::Load => Self::Load,
-        }
+const fn display_for_screen(screen: Screen) -> Display {
+    match screen {
+        Screen::LivingSea
+        | Screen::AllAccounts
+        | Screen::SeaA
+        | Screen::Rings
+        | Screen::FuelDial
+        | Screen::Forecast => Display::Usage,
+        Screen::Clock | Screen::Hands | Screen::ClockWithUsage => Display::Clock,
+        Screen::Agents => Display::Agents,
+        Screen::Focus => Display::Focus,
+        Screen::Music => Display::Music,
+        Screen::Load => Display::Load,
     }
 }
 
-/// Everything needed to draw, taken as a small copy before starting the display transfer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Picture {
-    pub link: LinkState,
-    pub screen: Screen,
-    pub account: usize,
-    pub page: usize,
-    pub show_date: bool,
-    pub usage: Usage,
-    pub has_usage: bool,
-    pub agents: Option<Agents>,
-    pub time: Option<LocalTime>,
-    pub alert: Option<Alert>,
-    pub sign: Option<Sign>,
-    pub extras: Extras,
-    pub motion: TouchMotion,
-}
-
-/// What a picture shows on top. Drawing and touch both take it from [`Picture::layer`], so a touch
-/// cannot be for something that another thing covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layer {
-    /// A passing sign, over everything else.
-    Sign(Sign),
-    /// The plain screen that says there is no link.
-    Offline,
-    Welcome(Welcome),
-    Alert(Alert),
-    Display(Screen),
-}
-
-impl Picture {
-    pub fn layer(&self) -> Layer {
-        if let Some(sign @ (Sign::FocusDone | Sign::FocusReset)) = self.sign {
-            return Layer::Sign(sign);
-        }
-        let connected = matches!(self.link, LinkState::Connected(_));
-        // Without the link only a running or paused focus timer is left to show.
-        if !connected && !self.extras.focus.started {
-            return Layer::Offline;
-        }
-        if let Some(sign) = self.sign {
-            Layer::Sign(sign)
-        } else if !connected {
-            Layer::Display(Screen::Focus)
-        } else if let Some(welcome) = self.extras.welcome {
-            Layer::Welcome(welcome)
-        } else if let Some(alert) = self.alert {
-            Layer::Alert(alert)
-        } else {
-            Layer::Display(self.screen)
-        }
+const fn screen_for_display(display: Display, settings: DisplaySettings) -> Screen {
+    match display {
+        Display::Usage => match settings.usage_face {
+            UsageFace::LivingSeaB => Screen::LivingSea,
+            UsageFace::LivingSeaA => Screen::SeaA,
+            UsageFace::Rings => Screen::Rings,
+            UsageFace::FuelDial => Screen::FuelDial,
+            UsageFace::AllAccounts => Screen::AllAccounts,
+            UsageFace::WillItLast => Screen::Forecast,
+        },
+        Display::Clock => match settings.clock_face {
+            ClockFace::Digital => Screen::Clock,
+            ClockFace::Hands => Screen::Hands,
+            ClockFace::ClockWithUsage => Screen::ClockWithUsage,
+        },
+        Display::Agents => Screen::Agents,
+        Display::Focus => Screen::Focus,
+        Display::Music => Screen::Music,
+        Display::Load => Screen::Load,
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TouchMotion {
-    #[default]
-    Still,
-    Nudge,
-    Slide(i32),
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Extras {
-    pub detail: UsageDetail,
-    pub twelve_hour: bool,
-    pub focus: Focus,
-    pub music: Option<Media>,
-    pub music_level: u8,
-    pub load: Option<Load>,
-    pub memory: bool,
-    pub welcome: Option<Welcome>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Focus {
-    pub seconds: u16,
-    pub running: bool,
-    /// There is a timer to show on a powered board without the host.
-    pub started: bool,
 }
 
 struct Timer {
@@ -271,7 +158,7 @@ impl DisplayData {
             .into_iter()
             .find(|&display| self.settings.shows(display))
             .map_or(Screen::LivingSea, |display| {
-                Screen::for_display(display, self.settings)
+                screen_for_display(display, self.settings)
             })
     }
 
@@ -279,12 +166,12 @@ impl DisplayData {
         let order = self.settings.order;
         let index = order
             .iter()
-            .position(|&display| display == screen.display())
+            .position(|&display| display == display_for_screen(screen))
             .unwrap_or(0);
         for offset in 1..=order.len() {
             let display = order[(index + offset) % order.len()];
             if self.settings.shows(display) {
-                return Screen::for_display(display, self.settings);
+                return screen_for_display(display, self.settings);
             }
         }
         self.first()
@@ -636,14 +523,14 @@ impl App {
         if !first && self.displays.settings == settings {
             return;
         }
-        let current = self.screen.display();
+        let current = display_for_screen(self.screen);
         let volume_changed = !first && self.displays.settings.volume != settings.volume;
         self.displays.settings = settings;
         self.screen =
             if !settings.shows(current) || (first && !self.displays.timer.view(now).started) {
                 self.displays.first()
             } else {
-                Screen::for_display(current, settings)
+                screen_for_display(current, settings)
             };
         self.screen_at = now;
         self.last_touch = now;

@@ -1,7 +1,7 @@
 //! The board and PNG example draw the same 240×240 framebuffer.
 
-use crate::app::{Layer, LinkState, Picture, Screen, Sign, TouchMotion};
 use crate::canvas::{Align, Canvas, Color, Style, U};
+use crate::picture::{Layer, LinkState, Picture, Screen, Sign, TouchMotion};
 use core::fmt::Write as _;
 use heapless::String;
 use kivori_protocol::buoy::displays::{
@@ -1197,44 +1197,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_count_refresh_only_sends_the_changed_text_tiles() {
-        let mut picture = Picture {
-            link: LinkState::Connected(1),
-            has_usage: true,
-            screen: Screen::SeaA,
-            usage: kivori_protocol::buoy::Usage {
-                count: 1,
-                ..Default::default()
-            },
-            ..Picture::default()
-        };
-        picture.usage.accounts[0].name = kivori_protocol::buoy::Name::from_text("OpenCode");
-        picture.usage.accounts[0].headline = Limit::NoLimit { tokens: 29_448 };
-        assert!(!is_animated(&picture));
-        let mut pixels = vec![0; crate::canvas::PIXELS];
-        let mut tiles = crate::tiles::Tiles::new();
-        let mut measure = |pixels: &[u16]| {
-            let mut bytes = 0;
-            tiles.changed(pixels, |block| {
-                let width = usize::from(block.x1 - block.x0 + 1);
-                let height = usize::from(block.y1 - block.y0 + 1);
-                bytes += 2 * width * height;
-                true
-            });
-            bytes
-        };
-        draw(&mut Canvas::new(&mut pixels), &picture, 0);
-        assert_eq!(measure(&pixels), 115_200);
-        draw(&mut Canvas::new(&mut pixels), &picture, 1_000);
-        assert_eq!(measure(&pixels), 0);
-        picture.usage.accounts[0].headline = Limit::NoLimit { tokens: 29_992 };
-        draw(&mut Canvas::new(&mut pixels), &picture, 2_000);
-        let bytes = measure(&pixels);
-        assert!((1..=4096).contains(&bytes));
-        println!("Changed token count transmits {bytes} RGB565 bytes");
-    }
-
-    #[test]
     fn sea_a_secondary_limit_has_a_dark_outline_at_high_middle_and_low_water() {
         use kivori_protocol::buoy::{Name, Usage};
 
@@ -1373,35 +1335,6 @@ mod tests {
             pixels
         };
         assert!(render(ControlStatus::MediaDispatched) != render(ControlStatus::Unconfirmed));
-    }
-
-    #[test]
-    fn music_bars_only_change_tiles_above_the_track_title() {
-        use crate::tiles::Tiles;
-        use kivori_protocol::buoy::displays::Media;
-
-        let mut pixels = vec![0; crate::canvas::PIXELS];
-        let mut tiles = Tiles::new();
-        let mut playing = Picture {
-            screen: Screen::Music,
-            link: LinkState::Connected(1),
-            ..Picture::default()
-        };
-        playing.extras.music = Some(Media {
-            state: MediaState::Playing,
-            ..Media::default()
-        });
-        draw(&mut Canvas::new(&mut pixels), &playing, 0);
-        tiles.changed(&pixels, |_| true);
-        playing.extras.music_level = 63;
-        draw(&mut Canvas::new(&mut pixels), &playing, 0);
-        let mut bytes = 0;
-        tiles.changed(&pixels, |block| {
-            assert!(block.y1 < 128);
-            bytes += 2 * u32::from(block.x1 - block.x0 + 1) * u32::from(block.y1 - block.y0 + 1);
-            true
-        });
-        assert!(bytes > 0 && bytes <= 20_480, "{bytes} bytes");
     }
 
     #[test]

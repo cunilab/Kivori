@@ -73,12 +73,14 @@ jobs:
         with:
           targets: thumbv6m-none-eabi
           components: rustfmt, clippy
-      - name: Check wire tags and no_std in both feature configurations
+      - name: Check the shared usage display renderer and both protocol feature configurations
         run: |
           cargo test --locked -p kivori-protocol --no-default-features
           cargo test --locked -p kivori-protocol --no-default-features --features usage-display
           cargo check --locked -p kivori-protocol --target thumbv6m-none-eabi --no-default-features
           cargo check --locked -p kivori-protocol --target thumbv6m-none-eabi --no-default-features --features usage-display
+          cargo check --locked -p kivori-usage-renderer --target thumbv6m-none-eabi
+          cargo test --locked -p kivori-usage-renderer
       - name: Format, lint and test the usage display firmware
         working-directory: firmware/buoy
         run: |
@@ -87,6 +89,7 @@ jobs:
           cargo clippy --locked --target "$host_target" --all-targets -- -D warnings
           cargo clippy --locked --target thumbv6m-none-eabi --features embedded -- -D warnings
           cargo test --locked --target "$host_target"
+          cargo test --locked --target "$host_target" --example screens
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2

@@ -70,6 +70,7 @@ on:
       - 'apps/desktop/src-tauri/catalog_build.rs'
       - 'products/**'
       - 'firmware/**'
+      - 'crates/kivori-usage-renderer/**'
       - 'apps/desktop/src-tauri/src/firmware_bundle.rs'
       - 'apps/desktop/src-tauri/src/firmware_marker.rs'
       - 'scripts/check-release-surface.sh'

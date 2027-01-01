@@ -46,6 +46,7 @@ embedded = [
 [dependencies]
 kivori-protocol = { path = "../../crates/kivori-protocol", features = ["usage-display"] }
 kivori-model = { path = "../../crates/kivori-model" }
+kivori-usage-renderer = { path = "../../crates/kivori-usage-renderer" }
 heapless = "0.9"
 rp2040-hal = { version = "0.11", default-features = false, features = ["rt", "critical-section-impl"], optional = true }
 rp2040-boot2 = { version = "0.3", optional = true }

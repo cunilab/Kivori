@@ -2224,6 +2224,7 @@ dependencies = [
  "heapless 0.9.3",
  "kivori-model",
  "kivori-protocol",
+ "kivori-usage-renderer",
 ]
 
 [[package]]
@@ -2238,11 +2239,11 @@ dependencies = [
  "io-kit-sys",
  "kivori-asset-compiler",
  "kivori-assets",
- "kivori-buoy",
  "kivori-framebuffer",
  "kivori-model",
  "kivori-protocol",
  "kivori-renderer",
+ "kivori-usage-renderer",
  "libc",
  "libpulse-binding",
  "png 0.18.1",
@@ -2340,6 +2341,15 @@ dependencies = [
  "kivori-framebuffer",
  "kivori-model",
  "postcard",
+]
+
+[[package]]
+name = "kivori-usage-renderer"
+version = "0.3.1"
+dependencies = [
+ "heapless 0.9.3",
+ "kivori-model",
+ "kivori-protocol",
 ]
 
 [[package]]

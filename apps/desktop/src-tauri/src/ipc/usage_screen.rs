@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 use kivori_model::Rgb565;
 use kivori_protocol::buoy::displays::{ClockFace, UsageFace};
 use kivori_protocol::usage_screen::{Face, Notice, Report, Surface};
+use kivori_usage_renderer::canvas::{Canvas, PIXELS};
+use kivori_usage_renderer::{report, screens};
 use tauri::{ipc::Response, State};
-use usage_screen_renderer::canvas::{Canvas, PIXELS};
-use usage_screen_renderer::{report, screens};
 
 use crate::runtime::state::AppState;
 

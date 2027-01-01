@@ -9,7 +9,7 @@
 set -euo pipefail
 
 BANNED=(tauri tokio serialport tokio-serial axum tower sqlx resvg usvg tiny-skia image png)
-SHARED=(kivori-model kivori-protocol kivori-framebuffer kivori-renderer kivori-assets)
+SHARED=(kivori-model kivori-protocol kivori-framebuffer kivori-renderer kivori-assets kivori-usage-renderer)
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "error: jq is required for the crate-boundary check" >&2

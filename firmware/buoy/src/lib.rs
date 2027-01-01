@@ -7,12 +7,10 @@
 
 pub mod app;
 pub mod brightness;
-pub mod canvas;
 pub mod config;
-pub mod font;
 pub mod gesture;
 pub mod link;
 pub mod melody;
-pub mod report;
-pub mod screens;
 pub mod tiles;
+
+pub use kivori_usage_renderer::{canvas, font, report, screens};

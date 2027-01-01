@@ -1,6 +1,6 @@
 //! Converts between the device's renderer inputs and the negotiated screen report.
 
-use crate::app::{Focus, Layer, LinkState, Picture, Screen, Sign, TouchMotion};
+use crate::picture::{Focus, Layer, LinkState, Picture, Screen, Sign, TouchMotion};
 use kivori_protocol::buoy::displays::{ClockFace, UsageFace};
 use kivori_protocol::buoy::screen::{Face, Motion, Report, Surface};
 

@@ -33,6 +33,7 @@ build:
 # Compile the shared crates for thumbv6m (no_std / no-alloc isolation proof).
 fw-check:
     cd firmware/pip && cargo build -p kivori-model -p kivori-protocol -p kivori-framebuffer -p kivori-renderer -p kivori-assets
+    cargo check --locked -p kivori-usage-renderer --target thumbv6m-none-eabi
 
 # The flashable binary needs `--features embedded` at minimum: the bin target declares it in
 # `required-features`, so a plain `cargo build --release` silently builds only the library and
