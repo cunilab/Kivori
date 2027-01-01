@@ -333,6 +333,7 @@ export const strings = {
       missing: 'The alert lines are no longer in the settings file.',
       unreadable: 'The settings file could not be read, so Kivori left it alone.',
       on: 'Alerts are on.',
+      questionVersionUnknown: 'Kivori could not read the tool version. Questions may not be shown.',
       switchedOff:
         'Some Kivori lines are switched off in Codex, so some alerts will not arrive. To get them, type /hooks in Codex and switch them on.',
       untrusted: 'Codex has not confirmed that Kivori’s alert lines are trusted.',

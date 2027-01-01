@@ -85,6 +85,7 @@ function account(
     alertsNeedVersion: null,
     hookFile: hookFile(provider, folder),
     questionUpdate: false,
+    questionVersionUnknown: false,
     lastEventAt: null,
     asksAlerts: false,
   };

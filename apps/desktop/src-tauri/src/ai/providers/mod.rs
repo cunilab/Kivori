@@ -45,9 +45,13 @@ pub fn version(program: &Path, home: &Path) -> Option<Version> {
     parse_version(&run.line().ok()??)
 }
 
-/// The version at the start of a line such as `2.1.357 (Claude Code)`.
+/// The first complete version in the tool's first output line.
 fn parse_version(line: &str) -> Option<Version> {
-    let version = semver::Version::parse(line.split_whitespace().next()?).ok()?;
+    let version = line.lines().next()?.split_whitespace().find_map(|word| {
+        let word = word.strip_prefix('v').unwrap_or(word);
+        let word = word.strip_suffix('.').unwrap_or(word);
+        semver::Version::parse(word).ok()
+    })?;
     Some((version.major, version.minor, version.patch))
 }
 
@@ -238,22 +242,39 @@ mod tests {
 
     #[test]
     fn reads_a_version_and_nothing_else() {
-        assert_eq!(
-            parse_version("2.1.357 (Claude Code)\r\n"),
-            Some((2, 1, 357))
-        );
-        for other in ["", "claude 2.1.357", "2.1", "latest"] {
+        for (line, expected) in [
+            ("2.1.358 (Claude Code)", (2, 1, 358)),
+            ("codex-cli 0.180.0", (0, 180, 0)),
+            ("1.6.7", (1, 6, 7)),
+            ("opencode v2.7.0", (2, 7, 0)),
+            ("GitHub Copilot CLI 1.0.129.", (1, 0, 129)),
+            ("tool 2.3.4 library 5.6.7", (2, 3, 4)),
+        ] {
+            assert_eq!(parse_version(line), Some(expected), "{line:?}");
+        }
+        for other in [
+            "",
+            "2.1",
+            "latest",
+            "tool=2.1.357",
+            "latest 2.1.357..",
+            "message\n2.1.357",
+        ] {
             assert_eq!(parse_version(other), None, "{other:?}");
         }
+    }
+
+    #[test]
+    fn asks_the_program_for_its_version() {
         let dir = tempfile::tempdir().unwrap();
         let program = fake(
             dir.path(),
             // Answers only when asked for its version and nothing else.
             "@echo off\nif not \"%~1\"==\"--version\" exit /b 1\nif not \"%~2\"==\"\" exit /b 1\n\
-             echo 2.1.334 (Claude Code)\n",
-            "[ \"$*\" = --version ] || exit 1\necho \"2.1.334 (Claude Code)\"\n",
+             echo codex-cli 0.180.0\n",
+            "[ \"$*\" = --version ] || exit 1\necho \"codex-cli 0.180.0\"\n",
         );
-        assert_eq!(version(&program, dir.path()), Some((2, 1, 334)));
+        assert_eq!(version(&program, dir.path()), Some((0, 180, 0)));
         assert_eq!(version(&dir.path().join("none"), dir.path()), None);
     }
 
@@ -515,6 +536,74 @@ mod tests {
             Some(trusted_hashes(&listed_lines(&alerts, "untrusted")))
         );
         assert_eq!(sent(root)[2]["params"], json!({"cwds": [root]}));
+    }
+
+    #[test]
+    fn codex_question_upgrade_preserves_both_foreign_hooks_and_their_trust() {
+        use crate::ai::{hooks, model::HookState};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut alerts = alerts(root);
+        let mut reported = listed_lines(&alerts, "trusted");
+        let file = alerts.approved.path.clone();
+        let theirs = json!([
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "first foreign hook"}]},
+            {"matcher": "Edit", "hooks": [{"type": "command", "command": "second foreign hook"}]}
+        ]);
+        let mut legacy: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        legacy["hooks"]["PreToolUse"] = theirs.clone();
+        std::fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        assert_eq!(hooks::state(&alerts.target), HookState::Installed);
+
+        alerts.target.version = parse_version("codex-cli 0.180.0");
+        assert_eq!(hooks::state(&alerts.target), HookState::Outdated);
+        let preview = hooks::preview(&alerts.target).unwrap();
+        alerts.approved = hooks::install(&alerts.target, &preview.fingerprint)
+            .unwrap()
+            .unwrap();
+        let upgraded: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let groups = upgraded["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(groups.len(), 3);
+        assert_eq!(&groups[..2], theirs.as_array().unwrap());
+        let question = alerts
+            .approved
+            .lines
+            .iter()
+            .find(|line| line.event == "PreToolUse")
+            .unwrap();
+        assert_eq!((question.group_index, question.handler_index), (2, 0));
+
+        for (index, command) in ["first foreign hook", "second foreign hook"]
+            .into_iter()
+            .enumerate()
+        {
+            let key = format!("{}:pre_tool_use:{index}:0", file.display());
+            reported.push(listed(&file, &key, "PreToolUse", command, "trusted", true));
+        }
+        let key = format!("{}:pre_tool_use:2:0", file.display());
+        let mut added = listed(
+            &file,
+            &key,
+            "PreToolUse",
+            &question.command,
+            "untrusted",
+            true,
+        );
+        let expected = trusted_hashes(&[added.clone()]);
+        reported.push(added.clone());
+        let first = list(10, &reported);
+        added["trustStatus"] = json!("trusted");
+        *reported.last_mut().unwrap() = added;
+        assert_eq!(
+            trust(
+                root,
+                &alerts,
+                &[first, WRITTEN.to_string(), list(12, &reported)]
+            ),
+            HookTrust::Trusted
+        );
+        assert_eq!(written(root), Some(expected));
     }
 
     #[test]

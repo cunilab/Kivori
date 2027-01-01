@@ -154,7 +154,7 @@ function Alerts({
   checkingTrust: boolean;
 }): ReactElement | null {
   const { hooks, hookTrust, alertsEnabled, lastEventAt, provider, questionUpdate } = account;
-  const { alertsNeedVersion } = account;
+  const { alertsNeedVersion, questionVersionUnknown } = account;
   // Said before alerts are turned on too.
   const oldTool =
     alertsNeedVersion === null ? null : (
@@ -171,7 +171,7 @@ function Alerts({
       if (hookTrust === 'off') return t.hooks.switchedOff;
       if (hookTrust !== 'trusted') return t.hooks.unchecked;
     }
-    return alertsNeedVersion === null ? t.hooks.on : null;
+    return alertsNeedVersion === null && !questionVersionUnknown ? t.hooks.on : null;
   };
   const message =
     hooks === 'installed'
@@ -197,6 +197,7 @@ function Alerts({
   return (
     <div className="space-y-1 text-sm text-muted-foreground">
       {oldTool}
+      {alertsEnabled && questionVersionUnknown ? <p>{t.hooks.questionVersionUnknown}</p> : null}
       <p>
         {message} {hooks === 'installed' && !untrusted ? heard : null}
       </p>

@@ -865,6 +865,14 @@ pub fn supports_question_alerts(target: &Target) -> bool {
         .any(|spec| spec.event == "PreToolUse" && target.knows(spec))
 }
 
+pub fn question_version_unknown(target: &Target) -> bool {
+    target.version.is_none()
+        && tool(target.provider)
+            .hooks()
+            .iter()
+            .any(|spec| spec.event == "PreToolUse" && !target.knows(spec))
+}
+
 fn state_in(document: &Value, target: &Target) -> HookState {
     let mut found = installed(document, target.provider);
     if found.is_empty() {

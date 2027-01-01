@@ -225,6 +225,11 @@ describe('AI accounts', () => {
     vi.mocked(getAiSnapshot).mockResolvedValueOnce({
       accounts: [
         account('Trusted', [], { ...on, hookTrust: 'trusted' }),
+        account('Version unknown', [], {
+          ...on,
+          hookTrust: 'trusted',
+          questionVersionUnknown: true,
+        }),
         account('Off', [], { ...on, hookTrust: 'off' }),
         account('Unknown', [], on),
         account('Heard', [], { ...on, lastEventAt: 1 }),
@@ -236,6 +241,9 @@ describe('AI accounts', () => {
     open();
     render(<AiPage />);
     expect(await card('Codex · Trusted')).toHaveTextContent('Alerts are on.');
+    const versionUnknown = await card('Codex · Version unknown');
+    expect(versionUnknown).toHaveTextContent('Questions may not be shown.');
+    expect(versionUnknown).not.toHaveTextContent('Alerts are on.');
     expect(await card('Codex · Off')).toHaveTextContent('switched off in Codex');
     expect(await card('Codex · Off')).not.toHaveTextContent('Alerts are on');
     expect(await card('Codex · Unknown')).toHaveTextContent('has not checked them with Codex');

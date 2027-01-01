@@ -1038,6 +1038,7 @@ export interface AiAccountDto {
   /** The settings file the alert lines live in. */
   hookFile: string;
   questionUpdate: boolean;
+  questionVersionUnknown: boolean;
   lastEventAt: number | null;
   /** A search found it and alerts were never turned on: the one question covers it. */
   asksAlerts: boolean;

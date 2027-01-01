@@ -157,6 +157,7 @@ pub struct AccountDto {
     pub hook_file: String,
     /// An enabled account has older lines and this version supports question alerts.
     pub question_update: bool,
+    pub question_version_unknown: bool,
     pub last_event_at: Option<u64>,
     /// A search found it and alerts were never turned on: the one question covers it, once no search
     /// is running.
@@ -829,6 +830,7 @@ impl AiService {
                     question_update: account.alerts_enabled
                         && hooks == HookState::Outdated
                         && hooks::supports_question_alerts(&target),
+                    question_version_unknown: hooks::question_version_unknown(&target),
                     last_event_at: state.heard.get(&account.id).map(|at| state.wall(*at)),
                     // Not while a search runs: one question for all that it finds.
                     asks_alerts: state.search.running.is_none()
@@ -3074,13 +3076,18 @@ mod tests {
     #[test]
     fn looking_for_a_new_codex_version_offers_questions_without_touching_old_lines() {
         let setup = setup();
-        *lock(&setup.version) = Some((0, 179, 0));
         let id = setup.codex("work", false);
         let target = setup.legacy_codex_hooks(&id);
         let old = std::fs::read(&target.file).unwrap();
         let state = &setup.service.shared.state;
+        assert_eq!(setup.dto(&id).hooks, HookState::Installed);
+        assert!(setup.dto(&id).question_version_unknown);
+        assert!(!setup.dto(&id).question_update);
+        wait_for(|| lock(state).versions_checking.is_empty());
+        *lock(&setup.version) = Some((0, 179, 0));
         setup.service.check_versions();
         wait_for(|| lock(state).versions.get(&Provider::Codex) == Some(&(0, 179, 0)));
+        assert!(!setup.dto(&id).question_version_unknown);
         assert!(!setup.dto(&id).question_update);
 
         *lock(&setup.version) = Some((0, 180, 0));

@@ -37,6 +37,7 @@ export function account(
     alertsNeedVersion: null,
     hookFile: 'settings.json',
     questionUpdate: false,
+    questionVersionUnknown: false,
     lastEventAt: null,
     asksAlerts: false,
     ...change,
