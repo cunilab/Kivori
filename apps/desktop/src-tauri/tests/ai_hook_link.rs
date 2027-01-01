@@ -1,7 +1,7 @@
 //! The hook lines Kivori adds, run the way each tool runs them, against the real program and a real
 //! receiver (ADR-0020).
 
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
@@ -69,8 +69,25 @@ fn as_the_tool_runs_it(provider: Provider, handler: &Value) -> Command {
     }
 }
 
+/// Runs a hook that must read all of its input.
+fn run(command: Command, input: &str) -> (Output, Duration) {
+    let (output, elapsed, written) = run_hook(command, input);
+    written.expect("the hook reads its input");
+    (output, elapsed)
+}
+
+/// Runs the line of a removed program. Only a shell is left, and it may end before it gets the
+/// input.
+fn run_removed(command: Command, input: &str) -> (Output, Duration) {
+    let (output, elapsed, written) = run_hook(command, input);
+    if let Err(error) = written {
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe, "{error}");
+    }
+    (output, elapsed)
+}
+
 /// Runs a hook with `input`, ending it if it does not leave by itself.
-fn run(mut command: Command, input: &str) -> (Output, Duration) {
+fn run_hook(mut command: Command, input: &str) -> (Output, Duration, std::io::Result<()>) {
     let started = Instant::now();
     let mut child = command
         .stdin(Stdio::piped())
@@ -78,12 +95,11 @@ fn run(mut command: Command, input: &str) -> (Output, Duration) {
         .stderr(Stdio::piped())
         .spawn()
         .expect("the hook starts");
-    child
+    let written = child
         .stdin
         .take()
         .expect("stdin")
-        .write_all(input.as_bytes())
-        .expect("the hook reads its input");
+        .write_all(input.as_bytes());
     while child.try_wait().expect("wait").is_none() {
         if started.elapsed() > LIMIT {
             let _ = child.kill();
@@ -92,7 +108,7 @@ fn run(mut command: Command, input: &str) -> (Output, Duration) {
         std::thread::sleep(Duration::from_millis(5));
     }
     let elapsed = started.elapsed();
-    (child.wait_with_output().expect("output"), elapsed)
+    (child.wait_with_output().expect("output"), elapsed, written)
 }
 
 fn silent_success(output: &Output) {
@@ -208,7 +224,7 @@ fn the_antigravity_shell_hook_always_returns_empty_json() {
     drop(receiver);
     check(run(as_the_tool_runs_it(provider, &line), &input).0);
     target.program = home.join("removed Kivori.exe");
-    check(run(as_the_tool_runs_it(provider, &install(&target)), &input).0);
+    check(run_removed(as_the_tool_runs_it(provider, &install(&target)), &input).0);
 }
 
 #[test]
@@ -244,7 +260,7 @@ fn installed_lines_are_silent_when_the_program_has_been_removed() {
     for provider in [Provider::Claude, Provider::Codex] {
         let dir = tempfile::tempdir().expect("temp folder");
         let handler = installed_line(provider, dir.path(), &dir.path().join("kivori-gone"));
-        let (output, took) = run(as_the_tool_runs_it(provider, &handler), "{}");
+        let (output, took) = run_removed(as_the_tool_runs_it(provider, &handler), "{}");
         silent_success(&output);
         println!("{provider:?}: program removed, left in {took:?}");
     }
