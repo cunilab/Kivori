@@ -112,6 +112,7 @@ function allProviders(now: number, limitsUnavailable = false): AiSnapshotDto {
           ...UNREAD,
           readAt: now,
           tokensToday: { total: 29448, cacheRead: 47872, cacheWrite: 0 },
+          tokensReadAt: now,
           unlimited: !limitsUnavailable,
           limitsUnavailable,
         }),

@@ -1011,6 +1011,7 @@ export interface AiUsageDto {
   /** The last good reading, kept while `problem` explains why it is not newer. */
   windows: AiWindowDto[];
   tokensToday?: { total: number; cacheRead: number; cacheWrite: number };
+  tokensReadAt?: number;
   tokensStale?: boolean;
   unlimited?: boolean;
   limitsUnavailable?: boolean;

@@ -275,6 +275,7 @@ export const strings = {
       noLimit: 'No limit',
       limitsUnavailable: 'Limits unavailable now.',
       tokensToday: '{count} tokens today',
+      tokensRead: 'Tokens read at {time}.',
       cache: 'Cache: {read} read, {write} written',
       resets: 'resets {when}',
       ended: '{window}: out of date',

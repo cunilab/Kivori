@@ -136,6 +136,27 @@ describe('AI accounts', () => {
     expect(within(tile).queryByText('No limit')).not.toBeInTheDocument();
   });
 
+  it('shows when OpenCode tokens were read even when the limits are fresh', async () => {
+    const openCode = account('OpenCode', [], { provider: 'opencode' });
+    openCode.usage = {
+      ...openCode.usage,
+      unlimited: true,
+      readAt: Date.now(),
+      tokensToday: { total: 27, cacheRead: 2, cacheWrite: 1 },
+      tokensReadAt: Date.now() - 10 * 60_000,
+    };
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [openCode],
+      sessions: [],
+      search: DONE,
+    });
+    open();
+    render(<AiPage />);
+    const tile = await card('OpenCode · OpenCode');
+    expect(within(tile).getByText('27 tokens today')).toBeVisible();
+    expect(within(tile).getByText(/Tokens read/)).toBeVisible();
+  });
+
   it('says which folders it will not try again because of a possible charge', async () => {
     vi.mocked(getAiSnapshot).mockResolvedValueOnce({
       accounts: [],

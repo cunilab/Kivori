@@ -16,6 +16,21 @@ describe('AI payloads from the native side', () => {
     expect(parseAiHookPreview(JSON.parse(JSON.stringify(preview)))).toEqual(preview);
   });
 
+  it('keeps OpenCode limits, cached tokens and their own read time from the native side', () => {
+    const snapshot = JSON.parse(JSON.stringify(mockAiSnapshot()));
+    const usage = {
+      unlimited: false,
+      limitsUnavailable: true,
+      tokensToday: { total: 27, cacheRead: 2, cacheWrite: 1 },
+      tokensReadAt: 1_800_000_000_000,
+      tokensStale: true,
+    };
+    Object.assign(snapshot.accounts[0].usage, usage);
+    expect(parseAiSnapshot(snapshot).accounts[0]?.usage).toMatchObject(usage);
+    snapshot.accounts[0].usage.tokensToday.total = -1;
+    expect(() => parseAiSnapshot(snapshot)).toThrow(/Kivori:/);
+  });
+
   it('drops fields the webview has no use for, so a prompt could never reach it', () => {
     const snapshot = JSON.parse(JSON.stringify(mockAiSnapshot()));
     snapshot.sessions[0].prompt = 'secret';

@@ -96,6 +96,11 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
       {tokens ? (
         <div className="space-y-0.5 tabular-nums">
           <p>{tokensToday(tokens.total)}</p>
+          {usage.tokensReadAt === undefined ? null : (
+            <p className="text-muted-foreground">
+              {format(t.usage.tokensRead, { time: when(usage.tokensReadAt, now) })}
+            </p>
+          )}
           <p className="text-muted-foreground">
             {format(t.usage.cache, {
               read: tokens.cacheRead.toLocaleString(),

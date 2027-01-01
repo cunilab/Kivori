@@ -905,13 +905,28 @@ function aiWindow(raw: unknown): AiWindowDto {
 
 function aiUsage(raw: unknown): AiUsageDto {
   const r = record('usage', raw);
-  return {
+  const usage: AiUsageDto = {
     windows: list('usage windows', r.windows).map(aiWindow),
     readAt: timeOrNull('read time', r.readAt),
     problem: r.problem === null ? null : oneOf('usage problem', AI_USAGE_PROBLEMS, r.problem),
     stale: bool('stale', r.stale),
     reading: bool('reading', r.reading),
   };
+  if (r.tokensToday !== undefined) {
+    const tokens = record('tokens today', r.tokensToday);
+    usage.tokensToday = {
+      total: count('total tokens', tokens.total),
+      cacheRead: count('tokens read from cache', tokens.cacheRead),
+      cacheWrite: count('tokens written to cache', tokens.cacheWrite),
+    };
+  }
+  if (r.tokensReadAt !== undefined) usage.tokensReadAt = time('token read time', r.tokensReadAt);
+  if (r.tokensStale !== undefined) usage.tokensStale = bool('stale tokens', r.tokensStale);
+  if (r.unlimited !== undefined) usage.unlimited = bool('unlimited usage', r.unlimited);
+  if (r.limitsUnavailable !== undefined) {
+    usage.limitsUnavailable = bool('unavailable limits', r.limitsUnavailable);
+  }
+  return usage;
 }
 
 function aiAccount(raw: unknown): AiAccountDto {
