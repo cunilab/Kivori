@@ -207,13 +207,13 @@ impl UsageHistory {
                     }),
                 _ => Estimate::Unavailable,
             };
-            let mut local_parts = |at: u64| {
+            let local_parts = |at: u64| {
                 local_at(at).map(|time| {
                     let minute = u16::from(time.time.hour) * 60 + u16::from(time.time.minute);
                     (minute, Some(time.weekday))
                 })
             };
-            let reset = window.resets_at.and_then(&mut local_parts);
+            let reset = window.resets_at.and_then(local_parts);
             let (forecast, forecast_weekday) = match estimate {
                 Estimate::Learning => {
                     // Older firmware ignores this field for Learning. New firmware can show the

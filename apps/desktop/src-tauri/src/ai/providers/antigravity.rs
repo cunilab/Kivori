@@ -90,59 +90,6 @@ impl Tool for Antigravity {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ai::{model::SessionState, sessions::Sessions, wire::QuestionCall};
-
-    #[test]
-    fn question_and_denied_tool_follow_the_recorded_hook_order() {
-        let mut sessions = Sessions::default();
-        for (at, event, tool, expected) in [
-            (1, "PreInvocation", "", SessionState::Working),
-            (2, "PreToolUse", "ask_question", SessionState::NeedsYou),
-            (3, "PostToolUse", "ask_question", SessionState::Working),
-            (4, "PreInvocation", "", SessionState::Working),
-            (5, "PreToolUse", "run_command", SessionState::Working),
-        ] {
-            let data = json!({
-                "hookEventName": event, "conversationId": "root", "rootConversationId": "root",
-                "invocationNum": 0, "toolCall": {"name": tool, "id": "call-01", "args": "private"},
-            })
-            .to_string();
-            if let Some(input) = Antigravity.read_hook(&mut data.as_bytes()) {
-                let call = input.tool_use_id.and_then(QuestionCall::new);
-                sessions.apply_event(
-                    "account",
-                    &input.session_id,
-                    "",
-                    (input.normalized_event.unwrap(), call.as_ref()),
-                    at,
-                    at,
-                );
-            }
-            assert_eq!(sessions.list()[0].state, expected);
-        }
-        // The denied ordinary tool emitted no PostToolUse or Stop.
-        assert!(sessions.expire(4 + 60 * 60 * 1000));
-        assert!(sessions.list().is_empty());
-    }
-
-    #[test]
-    fn keeps_model_groups_distinct_and_orders_the_tightest_limit_first() {
-        let report: Report = serde_json::from_value(json!({"command":{"name":"usage","data":{"groups":[
-            {"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.8,"reset_time":"2027-01-02T01:13:28Z"}]},
-            {"name":"Claude and GPT","buckets":[{"window":"5-hour","remaining_fraction":0.25,"reset_time":"2027-01-02T01:13:28Z"}]}
-        ]}}})).unwrap();
-        let windows = report.windows().unwrap();
-        assert_eq!(windows[0].label.as_deref(), Some("Claude and GPT"));
-        assert_eq!(windows[0].used_percent, 75.0);
-        assert_eq!(windows[0].window_minutes, Some(300));
-        assert_eq!(windows[1].label.as_deref(), Some("Gemini Models"));
-        assert_eq!(windows[1].resets_at, Some(1_798_852_408_000));
-    }
-}
-
 #[derive(Deserialize)]
 struct Input {
     #[serde(rename = "hookEventName")]
@@ -286,4 +233,57 @@ pub fn hook_entry(target: &Target, windows: bool) -> Result<Value, HookError> {
         );
     }
     Ok(Value::Object(entry))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::{model::SessionState, sessions::Sessions, wire::QuestionCall};
+
+    #[test]
+    fn question_and_denied_tool_follow_the_recorded_hook_order() {
+        let mut sessions = Sessions::default();
+        for (at, event, tool, expected) in [
+            (1, "PreInvocation", "", SessionState::Working),
+            (2, "PreToolUse", "ask_question", SessionState::NeedsYou),
+            (3, "PostToolUse", "ask_question", SessionState::Working),
+            (4, "PreInvocation", "", SessionState::Working),
+            (5, "PreToolUse", "run_command", SessionState::Working),
+        ] {
+            let data = json!({
+                "hookEventName": event, "conversationId": "root", "rootConversationId": "root",
+                "invocationNum": 0, "toolCall": {"name": tool, "id": "call-01", "args": "private"},
+            })
+            .to_string();
+            if let Some(input) = Antigravity.read_hook(&mut data.as_bytes()) {
+                let call = input.tool_use_id.and_then(QuestionCall::new);
+                sessions.apply_event(
+                    "account",
+                    &input.session_id,
+                    "",
+                    (input.normalized_event.unwrap(), call.as_ref()),
+                    at,
+                    at,
+                );
+            }
+            assert_eq!(sessions.list()[0].state, expected);
+        }
+        // The denied ordinary tool emitted no PostToolUse or Stop.
+        assert!(sessions.expire(4 + 60 * 60 * 1000));
+        assert!(sessions.list().is_empty());
+    }
+
+    #[test]
+    fn keeps_model_groups_distinct_and_orders_the_tightest_limit_first() {
+        let report: Report = serde_json::from_value(json!({"command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.8,"reset_time":"2027-01-02T01:13:28Z"}]},
+            {"name":"Claude and GPT","buckets":[{"window":"5-hour","remaining_fraction":0.25,"reset_time":"2027-01-02T01:13:28Z"}]}
+        ]}}})).unwrap();
+        let windows = report.windows().unwrap();
+        assert_eq!(windows[0].label.as_deref(), Some("Claude and GPT"));
+        assert_eq!(windows[0].used_percent, 75.0);
+        assert_eq!(windows[0].window_minutes, Some(300));
+        assert_eq!(windows[1].label.as_deref(), Some("Gemini Models"));
+        assert_eq!(windows[1].resets_at, Some(1_798_852_408_000));
+    }
 }
