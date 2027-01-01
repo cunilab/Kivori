@@ -124,6 +124,27 @@ impl Capabilities {
     /// picker. `picker: false` forwards held detents as `PressedRotary` and opens no picker.
     pub const HELD_TURN_MODE_V1: Capabilities = Capabilities(1 << 21);
 
+    /// Bit 22 — Buoy usage, agents, local time, alerts and action results.
+    pub const BUOY_LINK_V1: Capabilities = Capabilities(1 << 22);
+
+    /// Bit 23 — Buoy understands the KivoriWaiting action outcome.
+    pub const BUOY_ATTENTION_V1: Capabilities = Capabilities(1 << 23);
+
+    /// Bit 24 — Buoy display settings, extra readings and desktop controls.
+    pub const BUOY_DISPLAYS_V1: Capabilities = Capabilities(1 << 24);
+
+    /// Bit 25 — a device reports its current usage display and settled physical taps.
+    pub const USAGE_SCREEN_V1: Capabilities = Capabilities(1 << 25);
+
+    /// Bit 26 — usage display playback feedback and default-output peak levels.
+    pub const USAGE_MEDIA_V1: Capabilities = Capabilities(1 << 26);
+
+    /// Bit 27 — The usage display shows a token count when the provider reports no quota.
+    pub const USAGE_TOKENS_V1: Capabilities = Capabilities(1 << 27);
+
+    /// A usage reading can report limits unavailable while carrying its last good value.
+    pub const USAGE_LIMIT_STATUS_V1: Capabilities = Capabilities(1 << 28);
+
     /// Creates a capability set from a raw bitmask.
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {

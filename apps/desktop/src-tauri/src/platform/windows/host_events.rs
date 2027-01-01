@@ -173,6 +173,7 @@ unsafe extern "system" fn on_power(
                 .tx
                 .send(HostSignal {
                     event: HostEvent::Suspending,
+                    confirmed: true,
                     ack: Some(ack_tx),
                 })
                 .is_ok();

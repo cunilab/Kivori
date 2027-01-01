@@ -411,6 +411,8 @@ pub struct HeldTurnModeUpdate {
 ///
 /// **Append-only**: new variants are added at the end within a major version — the `postcard`
 /// variant index is the wire tag, so reordering or removing variants is a breaking change.
+/// The optional usage display messages occupy the tail. Keep shared tags stable in both builds
+/// before adding messages after a feature-gated variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Message {
     /// Desktop → device: opens the handshake.
@@ -475,4 +477,49 @@ pub enum Message {
     /// Tag 28 — desktop -> device whether Hold + turn is the profile picker (capability
     /// `HELD_TURN_MODE_V1`).
     HeldTurnMode(HeldTurnModeUpdate),
+    /// Tag 29 — desktop usage readings (`BUOY_LINK_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyUsage(crate::buoy::Usage),
+    /// Tag 30 — desktop agent states (`BUOY_LINK_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyAgents(crate::buoy::Agents),
+    /// Tag 31 — desktop local time (`BUOY_LINK_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyTime(crate::buoy::Time),
+    /// Tag 32 — desktop alert or cancellation (`BUOY_LINK_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyAlert(crate::buoy::Alert),
+    /// Tag 33 — device receipt or action request (`BUOY_LINK_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyAction(crate::buoy::Action),
+    /// Tag 34 — desktop action outcome (`BUOY_LINK_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyResult(crate::buoy::Result),
+    /// Tag 35 — settings and host clock format (`BUOY_DISPLAYS_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoySettings(crate::buoy::displays::Preferences),
+    /// Tag 36 — context for the matching usage snapshot (`BUOY_DISPLAYS_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyUsageDetails(crate::buoy::displays::UsageDetails),
+    /// Tag 37 — current media (`BUOY_DISPLAYS_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyMedia(crate::buoy::displays::Media),
+    /// Tag 38 — computer load (`BUOY_DISPLAYS_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyLoad(crate::buoy::displays::Load),
+    /// Tag 39 — welcome summary (`BUOY_DISPLAYS_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyWelcome(crate::buoy::displays::Welcome),
+    /// Tag 40 — device request for play/pause, microphone toggle or lock (`BUOY_DISPLAYS_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyControl(crate::buoy::displays::Control),
+    /// Tag 41 — desktop control outcome (`BUOY_DISPLAYS_V1`).
+    #[cfg(feature = "usage-display")]
+    BuoyControlResult(crate::buoy::displays::ControlResult),
+    /// Tag 42 — device screen and settled taps on this session (`USAGE_SCREEN_V1`).
+    #[cfg(feature = "usage-display")]
+    UsageScreen(crate::usage_screen::Report),
+    /// Tag 43 — a disposable output peak (`USAGE_MEDIA_V1`).
+    #[cfg(feature = "usage-display")]
+    UsageMediaLevel(crate::buoy::displays::MediaLevel),
 }

@@ -10,6 +10,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: tauri.listen }));
 import {
   flashFirmware,
   restoreFirmware,
+  dismissFirmwareRestoreChoice,
   getFirmwareStatus,
   appReady,
   getAppInfo,
@@ -22,6 +23,8 @@ import {
   resetAccessibility,
   getActivityLog,
   getConfig,
+  getBuoySettings,
+  setBuoySettings,
   getConnectionStatus,
   isTauri,
   onConfigChanged,
@@ -70,10 +73,50 @@ import {
   acceptFirmwareOffer,
   dismissFirmwareOffer,
 } from '../index';
-import { mockGetConfig } from '../mock';
+import { mockGetBuoySettings, mockGetConfig, mockSetBuoySettings } from '../mock';
 import vocabulary from './vocabulary.json';
+
+it('applies and validates the same Buoy settings through native and mock IPC', async () => {
+  const defaults = mockGetBuoySettings();
+  const settings = { ...defaults, brightness: 1, volume: 0, byItself: false };
+  expect(mockSetBuoySettings(settings)).toEqual(settings);
+  expect(mockGetBuoySettings()).toEqual(settings);
+  expect(() => mockSetBuoySettings({ ...settings, brightness: 0 })).toThrow();
+  expect(() =>
+    mockSetBuoySettings({ ...settings, enabled: [false, false, false, false, false, false] }),
+  ).toThrow();
+  mockSetBuoySettings(defaults);
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  tauri.invoke.mockResolvedValue(settings);
+  expect(await getBuoySettings()).toEqual(settings);
+  expect(await setBuoySettings(settings)).toEqual(settings);
+  expect(tauri.invoke).toHaveBeenLastCalledWith('set_buoy_settings', { settings });
+  tauri.invoke.mockResolvedValue({ ...settings, volume: -1 });
+  await expect(getBuoySettings()).rejects.toThrow();
+});
+
+it('keeps the usage-device preview in the mock even inside a development webview', async () => {
+  history.replaceState({}, '', '/?preview=usage-display');
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  tauri.invoke.mockClear();
+  try {
+    const connection = await getConnectionStatus();
+    expect(connection.device?.presentation?.desktopFeatures).toContain('usage-displays');
+    expect(await getBuoySettings()).toEqual(mockGetBuoySettings());
+    expect(tauri.invoke).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState({}, '', '/');
+  }
+});
 import {
   ACTION_SPEC_KINDS,
+  AI_HOOK_STATES,
+  AI_HOOK_TRUST,
+  AI_NAME_MAX,
+  AI_PROVIDERS,
+  AI_SESSION_STATES,
+  AI_USAGE_PROBLEMS,
+  AI_WINDOW_KINDS,
   CAPABILITY_NAMES,
   CONTROL_LAYOUTS,
   COMPANION_STATES,
@@ -804,6 +847,13 @@ describe('Rust/TS token vocabulary', () => {
     expect([...FIRMWARE_OFFER_KINDS]).toEqual(vocabulary.firmwareOfferKinds);
     expect([...FIRMWARE_REQUIRED_REASONS]).toEqual(vocabulary.firmwareRequiredReasons);
     expect(PROFILE_LIMITS).toEqual(vocabulary.profileLimits);
+    expect([...AI_PROVIDERS]).toEqual(vocabulary.aiProviders);
+    expect([...AI_WINDOW_KINDS]).toEqual(vocabulary.aiWindowKinds);
+    expect([...AI_USAGE_PROBLEMS]).toEqual(vocabulary.aiUsageProblems);
+    expect([...AI_HOOK_STATES]).toEqual(vocabulary.aiHookStates);
+    expect([...AI_HOOK_TRUST]).toEqual(vocabulary.aiHookTrust);
+    expect([...AI_SESSION_STATES]).toEqual(vocabulary.aiSessionStates);
+    expect(AI_NAME_MAX).toBe(vocabulary.aiNameMax);
   });
 });
 
@@ -896,19 +946,36 @@ describe('recovery pair payloads', () => {
   it('sends the confirmed pair and preserves generic recovery', async () => {
     Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
     tauri.invoke.mockResolvedValue(undefined);
-    await restoreFirmware('fixture', 'board-a');
+    await restoreFirmware('fixture', 'board-a', 1);
     expect(tauri.invoke).toHaveBeenLastCalledWith('restore_firmware', {
       product: 'fixture',
       board: 'board-a',
+      questionId: 1,
     });
     await restoreFirmware();
     expect(tauri.invoke).toHaveBeenLastCalledWith('restore_firmware', {
       product: null,
       board: null,
+      questionId: null,
     });
   });
 
-  const choice = { id: 'fixture', name: 'Fixture', board: 'board-a', boardName: 'Board A' };
+  it('dismisses only the requested recovery question', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
+    tauri.invoke.mockResolvedValue(undefined);
+    await dismissFirmwareRestoreChoice(12);
+    expect(tauri.invoke).toHaveBeenLastCalledWith('dismiss_firmware_restore_choice', {
+      questionId: 12,
+    });
+  });
+
+  const choice = {
+    id: 'fixture',
+    name: 'Fixture',
+    board: 'board-a',
+    boardName: 'Board A',
+    questionId: 1,
+  };
   const status = {
     available: true,
     phase: 'failed',
@@ -926,6 +993,8 @@ describe('recovery pair payloads', () => {
       { ...choice, board: '' },
       { ...choice, board: 'Board A' },
       { ...choice, boardName: 'x'.repeat(97) },
+      { ...choice, questionId: undefined },
+      { ...choice, questionId: 0 },
     ])
       expect(() => parseFirmwareStatus({ ...status, restoreChoices: [bad] })).toThrow();
     expect(() => parseFirmwareStatus({ ...status, restoreChoices: [choice, choice] })).toThrow();

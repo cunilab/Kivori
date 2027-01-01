@@ -17,8 +17,8 @@ use kivori_desktop::platform::linux::{
 use kivori_desktop::platform::system::{cpu_percent, SystemProbe};
 use kivori_desktop::platform::{
     mics_muted, ActionAvailability, AppVolumeBackend, AppVolumeError, ChangeOrigin,
-    ConfirmationClass, Foreground, ForegroundObserver, MediaObserver, MicBackend, MicMute,
-    VolumeBackend, VolumeChange,
+    ConfirmationClass, Foreground, ForegroundObserver, InputGuard, MediaObserver, MicBackend,
+    MicMute, VolumeBackend, VolumeChange,
 };
 use std::sync::Arc;
 
@@ -436,8 +436,8 @@ fn mic_mute_round_trips_on_every_capture_device() {
         eprintln!("a microphone is already muted: not changing what cannot be restored exactly");
         return;
     }
-    let muted = backend.set_mute(true);
-    let live = backend.set_mute(false);
+    let muted = backend.set_mute(true, InputGuard::always());
+    let live = backend.set_mute(false, InputGuard::always());
     let muted = muted.expect("mute all");
     assert!(muted.iter().all(|d| d.mute == MicMute::Muted), "{muted:?}");
     assert_eq!(mics_muted(&muted), Some(true));

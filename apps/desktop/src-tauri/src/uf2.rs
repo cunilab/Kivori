@@ -97,6 +97,7 @@ pub fn is_bootloader_drive(dir: &Path) -> bool {
 /// Every bootloader drive among the direct children of `roots`. Off Windows only entries named
 /// `RPI-RP2*` are read: probing every volume prompts for network and removable volumes on macOS and
 /// stalls on slow mounts.
+#[cfg(any(not(windows), test))]
 fn find_in(roots: &[PathBuf]) -> Vec<PathBuf> {
     roots
         .iter()
@@ -111,15 +112,32 @@ fn find_in(roots: &[PathBuf]) -> Vec<PathBuf> {
 
 /// Every mounted RP2040 bootloader drive.
 #[must_use]
+#[cfg(windows)]
 pub fn bootloader_drives() -> Vec<PathBuf> {
-    if cfg!(windows) {
-        // shortcut: reads INFO_UF2.TXT on every letter; std cannot give volume labels, and a
-        // label lookup needs a new dependency. Upgrade if a probe of a dead letter proves slow.
-        return ('A'..='Z')
-            .map(|letter| PathBuf::from(format!("{letter}:\\")))
-            .filter(|path| is_bootloader_drive(path))
-            .collect();
-    }
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    use windows::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE};
+
+    // SAFETY: GetLogicalDrives takes no arguments and returns a bitmask starting with A:.
+    let mounted = unsafe { GetLogicalDrives() };
+    (b'A'..=b'Z')
+        .filter(|&letter| mounted & (1 << (letter - b'A')) != 0)
+        .filter(|&letter| {
+            let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+            // SAFETY: the root path is a NUL-terminated UTF-16 string.
+            let kind = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) };
+            // Windows can classify USB flash as fixed. Remote and optical drives are skipped.
+            matches!(kind, DRIVE_REMOVABLE | DRIVE_FIXED)
+        })
+        .map(|letter| PathBuf::from(format!("{}:\\", char::from(letter))))
+        .filter(|path| is_bootloader_drive(path))
+        .collect()
+}
+
+/// Every mounted RP2040 bootloader drive.
+#[must_use]
+#[cfg(not(windows))]
+pub fn bootloader_drives() -> Vec<PathBuf> {
     let user = std::env::var("USER").unwrap_or_default();
     find_in(&[
         "/Volumes".into(),

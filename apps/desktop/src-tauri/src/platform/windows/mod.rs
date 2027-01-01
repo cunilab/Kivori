@@ -14,18 +14,20 @@
 //! identically to `eConsole` is a physical-validation item (Task 14), not an assumption baked in
 //! here.
 
+pub(super) mod agent_window;
 mod app_volume;
 pub mod apps;
 pub mod foreground;
 pub mod host_events;
 pub mod media;
 mod mic;
+pub(super) mod peak_meter;
 pub mod system;
 
 pub use foreground::WindowsForeground;
 pub use media::WindowsMediaObserver;
 pub use mic::WindowsMicBackend;
-pub use system::{local_time, WindowsSystemProbe};
+pub use system::{local_date_time, local_time, WindowsSystemProbe};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Offline dependency guard (offline-first rule; docs/architecture.md).
 #
-# Kivori is offline-first: the only link is USB serial. The one exception is app update discovery
-# (ADR-0015): the desktop app's `src/updater/` module may reach the release endpoint through
-# `tauri-plugin-updater`, and nothing else may reach the network. This guard allows exactly that:
+# Kivori is offline-first: the only link to a device is USB serial. The one way to the network is app
+# update discovery (ADR-0015): the desktop app's `src/updater/` module may reach the release endpoint
+# through `tauri-plugin-updater`, and nothing else may. Separately, two files carry agent events
+# between processes on this computer, over 127.0.0.1 only (ADR-0020). This guard allows exactly that:
 #
 #   1. Direct dependencies, root and every catalog-selected firmware workspace
 #      (`cargo metadata --no-deps`): no first-party crate depends on a network client, and no crate
@@ -12,7 +13,8 @@
 #      the allowed plugin's own tree pruned, no network client is left. So the updater plugin's
 #      dependency tree is the only way a network crate gets into the app.
 #   3. Sources: no first-party shipped Rust source outside ALLOWED_DIR names the updater plugin, a
-#      network client or a socket API. So the updater module is the only code that uses them.
+#      network client or a socket API, except that the files in LOCAL_FILES may name a TCP socket.
+#      `tests/offline_smoke.rs` checks that those two can only use 127.0.0.1.
 set -euo pipefail
 
 NET_BANNED=(reqwest ureq isahc surf attohttpc curl hyper hyper-util awc actix-web tonic)
@@ -26,9 +28,13 @@ NET_PRUNE=(tauri-plugin-updater)
 TARGETS=(x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu)
 # The one module allowed to use the network, and the first-party sources that ship.
 ALLOWED_DIR="apps/desktop/src-tauri/src/updater/"
+# The only files that may use a socket besides it, and only for the link on this computer (ADR-0020).
+LOCAL_FILES=(apps/desktop/src-tauri/src/ai/forwarder.rs apps/desktop/src-tauri/src/ai/receiver.rs)
 SOURCE_ROOTS=(apps/desktop/src-tauri/src apps/desktop/src-tauri/build.rs apps/desktop/src-tauri/examples
   crates tools)
 NET_SOURCE='tauri_plugin_updater|UpdaterExt|reqwest|ureq|hyper::|std::net|TcpStream|TcpListener|UdpSocket'
+# What even LOCAL_FILES may not name.
+NEVER_LOCAL='tauri_plugin_updater|UpdaterExt|reqwest|ureq|hyper::|UdpSocket'
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "error: jq is required for the offline-deps check" >&2
@@ -140,6 +146,12 @@ done
 existing=()
 for root in "${SOURCE_ROOTS[@]}"; do [ -e "$root" ] && existing+=("$root"); done
 hits="$(grep -rnE --include='*.rs' "$NET_SOURCE" "${existing[@]}" | grep -v "^${ALLOWED_DIR}" || true)"
+for file in "${LOCAL_FILES[@]}"; do
+  # Drop this file's lines, then put back any that name more than a TCP socket.
+  refused="$(printf '%s\n' "$hits" | grep "^${file}:" | grep -E "$NEVER_LOCAL" || true)"
+  hits="$(printf '%s\n' "$hits" | grep -v "^${file}:" || true)"
+  [ -z "$refused" ] || hits="${hits}${hits:+$'\n'}${refused}"
+done
 if [ -n "$hits" ]; then
   echo "OFFLINE VIOLATION: network APIs used outside ${ALLOWED_DIR}:"
   printf '%s\n' "$hits" | sed 's/^/  /'
@@ -153,4 +165,5 @@ fi
 
 echo "Offline dependency check OK: no first-party crate depends on a network client; the only network"
 echo "path is ${NET_ALLOWED[*]} (ADR-0015), used only from ${ALLOWED_DIR}."
+echo "  (sockets for 127.0.0.1 only, ADR-0020: ${LOCAL_FILES[*]})"
 echo "  (banned: ${NET_BANNED[*]}; network plugins: ${NET_PLUGINS[*]}; targets: ${TARGETS[*]})"

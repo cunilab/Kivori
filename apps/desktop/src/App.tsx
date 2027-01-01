@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { toast } from 'sonner';
-import { Cpu, Gamepad2, House, LayoutGrid, Settings, type LucideIcon } from 'lucide-react';
+import {
+  Bot,
+  Cpu,
+  Fingerprint,
+  Gamepad2,
+  House,
+  LayoutGrid,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react';
 import { Badge } from '@kivori/ui/components/badge';
+import { Button } from '@kivori/ui/components/button';
 import {
   Sidebar,
   SidebarContent,
@@ -21,12 +31,19 @@ import {
 } from '@kivori/ui/components/sidebar';
 import { Toaster } from '@kivori/ui/components/sonner';
 import { TooltipProvider } from '@kivori/ui/components/tooltip';
+import { AiPage, useHookWarnings } from './features/ai/AiPage';
 import { ControlsPage } from './features/controls/ControlsPage';
 import { DevicePage } from './features/device/DevicePage';
 import { DisplayPage } from './features/display/DisplayPage';
 import { migrateLegacyBuddy } from './features/display/legacy-buddy';
 import { HomePage } from './features/home/HomePage';
 import { SettingsPage } from './features/settings/SettingsPage';
+import { DisplaysPage } from './features/usage-display/DisplaysPage';
+import { TouchPage } from './features/usage-display/TouchPage';
+import { UsageHome } from './features/usage-display/UsageHome';
+import { UsageSetup } from './features/usage-display/UsageSetup';
+import { useUsageSetup } from './features/usage-display/use-usage-setup';
+import { useUsageDisplaySettings } from './features/usage-display/settings';
 import { Onboarding } from './features/onboarding/Onboarding';
 import { AccessibilityAskDialog } from './features/permissions/AccessibilityAskDialog';
 import { FirmwareOfferDialog } from './features/updates/FirmwareOfferDialog';
@@ -42,23 +59,65 @@ import {
   type UiConnection,
 } from './hooks/use-kivori';
 import { brandIconUrl } from './lib/brand';
-import { appReady } from './lib/ipc';
+import { appReady, getDeviceCatalog } from './lib/ipc';
+import type { DesktopFeature, DeviceCatalogDto, ProductPresentationDto } from './lib/ipc/types';
+import { canApplyUsageDisplaySettings, canReadAiAccounts } from './lib/device-support';
+import { Page } from './components/kivori/page';
+import { openPageTab } from './components/kivori/page-tabs';
 import { useDevMode } from './lib/dev-mode';
+import { usageSimulationEnabled } from './lib/usage-simulation';
 import { format, strings } from './lib/i18n/strings';
 import { useTheme } from './lib/theme';
 import { cn } from '@kivori/ui/lib/utils';
 
-type PageId = 'home' | 'controls' | 'display' | 'device' | 'settings';
+type PageId = 'home' | 'controls' | 'display' | 'displays' | 'touch' | 'device' | 'ai' | 'settings';
+type NavEntry = { id: PageId; label: string; Icon: LucideIcon };
 
 const nav = strings.navigation;
-const PRIMARY: { id: PageId; label: string; Icon: LucideIcon }[] = [
-  { id: 'home', label: nav.home, Icon: House },
-  { id: 'controls', label: nav.controls, Icon: Gamepad2 },
-  { id: 'display', label: nav.display, Icon: LayoutGrid },
-  { id: 'device', label: nav.device, Icon: Cpu },
-];
-const SETTINGS = { id: 'settings', label: nav.settings, Icon: Settings } as const;
-type NavEntry = (typeof PRIMARY)[number] | typeof SETTINGS;
+const HOME: NavEntry = { id: 'home', label: nav.home, Icon: House };
+const DEVICE: NavEntry = { id: 'device', label: nav.device, Icon: Cpu };
+const SETTINGS: NavEntry = { id: 'settings', label: nav.settings, Icon: Settings };
+const FEATURE_PAGES: Record<DesktopFeature, NavEntry> = {
+  controls: { id: 'controls', label: nav.controls, Icon: Gamepad2 },
+  display: { id: 'display', label: nav.display, Icon: LayoutGrid },
+  'usage-displays': { id: 'displays', label: nav.displays, Icon: LayoutGrid },
+  'ai-accounts': { id: 'ai', label: nav.ai, Icon: Bot },
+  touch: { id: 'touch', label: nav.touch, Icon: Fingerprint },
+};
+
+function focusPage(): void {
+  window.scrollTo({ top: 0 });
+  document.querySelector<HTMLElement>('[data-page-title]')?.focus({ preventScroll: true });
+}
+
+function ConnectPage({
+  products,
+  onRecover,
+}: {
+  products: ProductPresentationDto[];
+  onRecover: () => void;
+}): ReactElement {
+  const t = strings.deviceMenu;
+  return (
+    <Page title={t.plugTitle} description={t.plugBody}>
+      {products.length ? (
+        <ul className="space-y-3">
+          {products.map((product) => (
+            <li key={product.model} className="rounded-lg border p-3">
+              <p className="font-medium">{product.displayName}</p>
+              {product.recognitionHint && (
+                <p className="text-sm text-muted-foreground">{product.recognitionHint}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <Button variant="outline" className="self-start" onClick={onRecover}>
+        {t.recovery}
+      </Button>
+    </Page>
+  );
+}
 
 function NavigationItem({
   entry: { id, label, Icon },
@@ -102,7 +161,7 @@ function ConnectionPill({ ui }: { ui: UiConnection }): ReactElement | null {
   return (
     <Badge variant="outline" className="h-7 gap-2 rounded-full px-3" data-state={ui}>
       <span aria-hidden="true" className={cn('size-2 rounded-full', DOT[ui])} />
-      {strings.connection.status[ui]}
+      {usageSimulationEnabled() ? strings.developer.simulated : strings.connection.status[ui]}
     </Badge>
   );
 }
@@ -144,9 +203,61 @@ function useConnectionToasts(ui: UiConnection): void {
 }
 
 export function App(): ReactElement {
+  const hookWarnings = useHookWarnings();
   const { resolved: resolvedTheme } = useTheme();
-  const [page, setPage] = useState<PageId>('home');
+  const [requestedPage, setPage] = useState<PageId>('home');
   const connection = useConnectionStatus();
+  const [catalog, setCatalog] = useState<DeviceCatalogDto | null>(null);
+  const [seenProduct, setSeenProduct] = useState<ProductPresentationDto | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getDeviceCatalog()
+      .then((next) => {
+        if (active) setCatalog(next);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  const ui = uiConnection(connection);
+  const liveProduct =
+    ui === 'connected' && connection?.device?.identity?.known
+      ? connection.device.presentation
+      : null;
+  useEffect(() => {
+    if (liveProduct) setSeenProduct(liveProduct);
+  }, [liveProduct]);
+  const rememberedProduct = seenProduct ?? catalog?.remembered;
+  const suppressRememberedMenu =
+    (ui === 'connected' || ui === 'incompatible') &&
+    rememberedProduct?.desktopFeatures?.includes('usage-displays');
+  const product = liveProduct ?? (suppressRememberedMenu ? null : rememberedProduct);
+  const features = product?.desktopFeatures ?? [];
+  const usageDevice = features.includes('usage-displays');
+  const displayPreferences = useUsageDisplaySettings(usageDevice);
+  const model = usageDevice ? product?.model : undefined;
+  const usageSetup = useUsageSetup(
+    model && usageSimulationEnabled() ? `example-${model}` : (model ?? null),
+    !!liveProduct,
+  );
+  const primary = product
+    ? [HOME, ...features.map((feature) => FEATURE_PAGES[feature]), DEVICE]
+    : ui === 'connected' || ui === 'incompatible'
+      ? [HOME, DEVICE]
+      : [HOME];
+  const page =
+    requestedPage === 'settings' ||
+    requestedPage === 'device' ||
+    primary.some(({ id }) => id === requestedPage)
+      ? requestedPage
+      : 'home';
+  useEffect(() => {
+    if (page !== requestedPage) {
+      setPage(page);
+      focusPage();
+    }
+  }, [page, requestedPage]);
   const desk = useDeskStatus();
   const updateAvailable = useUpdateAvailable(connection);
   const config = useConfig();
@@ -160,7 +271,6 @@ export function App(): ReactElement {
   const appInfo = useAppInfo();
   // `null` (not answered yet) shows the normal layout: the native answer takes a few milliseconds.
   const onboarding = useOnboarding();
-  const ui = uiConnection(connection);
   useConnectionToasts(ui);
 
   // The first native answer is in: the page has real content, so the core may show the window.
@@ -193,22 +303,35 @@ export function App(): ReactElement {
 
   const go = (next: PageId): void => {
     setPage(next);
-    // A new page starts at its top, not at the previous page's scroll position.
-    window.scrollTo({ top: 0 });
-    // Move focus to the new page title so keyboard and screen-reader users land in context.
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>('[data-page-title]')?.focus({ preventScroll: true }),
-    );
+    requestAnimationFrame(focusPage);
   };
 
   const item = (entry: NavEntry) => (
     <NavigationItem key={entry.id} entry={entry} page={page} onNavigate={go} />
   );
 
-  const allItems = [...PRIMARY, SETTINGS];
+  const allItems = [...primary, DEVICE, SETTINGS];
   const title = allItems.find((entry) => entry.id === page)?.label ?? '';
 
-  if (onboarding.completed === false) {
+  if (usageSetup.open && product) {
+    return (
+      <TooltipProvider>
+        <UsageSetup
+          key={product.model}
+          connection={connection}
+          preferences={displayPreferences}
+          onFinish={() => {
+            usageSetup.finish();
+            go('home');
+          }}
+        />
+        <UpdateDialog />
+        <Toaster theme={resolvedTheme} position="bottom-right" richColors closeButton />
+      </TooltipProvider>
+    );
+  }
+
+  if (onboarding.completed === false && !usageDevice && product) {
     return (
       <TooltipProvider>
         <Onboarding
@@ -241,7 +364,7 @@ export function App(): ReactElement {
             <SidebarContent>
               <SidebarGroup>
                 <SidebarGroupContent>
-                  <SidebarMenu>{PRIMARY.map(item)}</SidebarMenu>
+                  <SidebarMenu>{primary.map(item)}</SidebarMenu>
                 </SidebarGroupContent>
               </SidebarGroup>
             </SidebarContent>
@@ -269,7 +392,27 @@ export function App(): ReactElement {
             </div>
           </header>
           <div className="flex-1">
-            {page === 'home' ? (
+            {page === 'home' && ui === 'disconnected' && catalog && !product ? (
+              <ConnectPage
+                products={catalog.announced}
+                onRecover={() => {
+                  openPageTab('device', 'firmware');
+                  go('device');
+                }}
+              />
+            ) : page === 'home' &&
+              (liveProduct || connection?.connection === 'disconnected') &&
+              product &&
+              features.includes('usage-displays') ? (
+              <UsageHome
+                productName={product.displayName}
+                connection={connection}
+                actions={features
+                  .map((feature) => FEATURE_PAGES[feature].id)
+                  .filter((id) => id === 'displays' || id === 'ai' || id === 'touch')}
+                onNavigate={go}
+              />
+            ) : page === 'home' ? (
               <HomePage
                 connection={connection}
                 desk={desk}
@@ -282,12 +425,30 @@ export function App(): ReactElement {
               <DisplayPage desk={desk} config={config} connection={connection} />
             ) : page === 'device' ? (
               <DevicePage connection={connection} appInfo={appInfo} />
+            ) : page === 'ai' ? (
+              <AiPage
+                connected={canReadAiAccounts(connection)}
+                generation={connection?.connectionGeneration}
+                warnings={hookWarnings}
+              />
+            ) : page === 'displays' ? (
+              <DisplaysPage
+                preferences={displayPreferences}
+                connected={!!liveProduct}
+                supported={canApplyUsageDisplaySettings(connection)}
+              />
+            ) : page === 'touch' ? (
+              <TouchPage preferences={displayPreferences} />
             ) : page === 'settings' ? (
               <SettingsPage
                 connection={connection}
                 appInfo={appInfo}
                 onRunSetupAgain={() => {
-                  onboarding.restart().catch(() => toast.error(strings.onboarding.runAgain.failed));
+                  if (usageDevice) usageSetup.reopen();
+                  else
+                    onboarding
+                      .restart()
+                      .catch(() => toast.error(strings.onboarding.runAgain.failed));
                 }}
               />
             ) : null}

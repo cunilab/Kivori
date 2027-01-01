@@ -208,7 +208,8 @@ Device page (or in setup). Connect only one Kivori, then follow the three steps 
 2. Hold down the BOOT button, and keep holding it while you plug the USB cable back in.
 3. Let go of the BOOT button, then choose **Restore now**.
 
-BOOT is the pinhole in the base labelled BOOT; a paperclip reaches it.
+On the updated v8 Pip enclosure, use a blunt nonconductive probe through the **B** hole
+in the bottom plate. The **R** hole is for RESET.
 
 ## Troubleshooting
 
@@ -228,7 +229,150 @@ BOOT is the pinhole in the base labelled BOOT; a paperclip reaches it.
 - **Asking for help.** On the Device page choose **Copy diagnostics** and paste it into your message.
   It holds versions and status only: no port names, file paths or device IDs.
 
+## AI accounts and the Buoy preview
+
+The **AI accounts** page follows Claude Code, Codex, Antigravity CLI and OpenCode and shows what Buoy,
+a separate round desk device, will show. Buoy itself is not available yet. Kivori does not touch any
+AI tool until you open this page.
+
+**Your accounts.** The first time you open the page, Kivori checks for the official programs and
+their folders. For Claude Code and Codex, it asks the tool to confirm each sign-in. It also checks
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and known Orca account folders. Antigravity CLI and OpenCode each
+have one account. OpenCode uses `OPENCODE_CONFIG_DIR` or its usual XDG folders when set. You can
+rename the accounts, and an account you remove stays removed. The question about alerts comes at
+the end of the search. Kivori never opens a sign-in file.
+
+A folder Kivori could not check is named on the page, also after you restart it, and **Look again**
+tries it again. It also tries an account again that only could not be saved. A possible charge is
+different: if a check may have cost money, and no sign-in was confirmed or the account could not be
+saved, the page names the folder separately and **Look again** leaves it out. The search only repeats
+when you ask.
+
+**Add by hand.** For any other folder, or one the page says it could not check, choose **Add by
+hand**, pick the tool, give it a short name and choose its folder if offered. To follow another
+Claude Code or Codex account, use its own folder. Sign in with the tool's own steps. Kivori never sees or stores your
+password. The **Read usage again** button refreshes the usage when **Read usage** is on.
+
+**Usage.** With **Read usage** on, Kivori reads each account every few minutes and after an agent
+finishes. The screens show the percentage **left**: green above 20, amber at 20 or less, red at 5 or
+less. Numbers that are old are marked, and a limit whose reset time has passed shows as out of date
+until the next reading. **Use next** only suggests an account; Kivori never switches for you.
+
+Antigravity CLI shows each model group's percentage left and reset time. The lowest percentage is
+the main reading. OpenCode shows **No limit** when OpenCode confirms there is no plan limit.
+If Kivori cannot read the limits, it shows **Limits unavailable now** and keeps the last reading.
+Today's token count appears when available and refreshes for each local day.
+The app lists cache reads and writes separately. OpenCode Go shows 5-hour, weekly and monthly
+percentages, and OpenCode Console shows the percentage of the budget spent and its reset time.
+
+A reading normally costs nothing. Kivori checks that after every reading, and caps a Claude Code
+reading at 0.01 USD, which is Claude Code's own estimate. A new account starts with **Read usage**
+on.
+
+When Kivori cannot tell whether a reading was free, it normally stops reading the account and says
+so; turn **Read usage** off and on to try again. It does not stop, and tries again later, in two
+cases: the tool printed nothing, or the run began normally and never gave a result. The 0.01 USD cap
+is for each reading, not for all of them together. If a stop cannot be saved, for example on a full
+disk, closing Kivori first allows one more reading. A reading that fails, for example without a
+connection, leaves the last numbers with their time.
+
+**Alerts.** For the accounts it found, the page asks once: **Tell me when an agent needs me or
+finishes**. Alerts stay off until you choose **Turn on alerts** and confirm in the window that
+opens. **Show details** names the settings file, the Kivori lines that would be written and where
+its copy would go. If the file already has the lines, the window says so. Nothing is written before
+you confirm. If one file fails, the page names it and continues with the other accounts. Each account
+also has its own **Alerts** switch. The page shows whether alerts are on, whether a check or update
+is needed, or whether the installed tool is too old. The last event only shows that one hook ran.
+
+Kivori keeps a copy of each file it replaces. Your other hooks and your status line stay.
+The lines only report that work started, finished or needs you: they cannot approve, deny or block
+anything, and do nothing while Kivori is closed. Turning alerts off, or removing the account, takes
+out Kivori's lines only. If Kivori cannot read a settings file, you can still remove the account, but
+its lines then stay in that file. They still start Kivori's program, and Kivori ignores what they
+report. Take them out by hand once you have repaired the file.
+
+With alerts on, choose **Test alert** on an account to send a five-second **Needs you** alert to
+Buoy. The app reports when Buoy confirms receipt. Quiet mode can hide and silence the alert, and
+real alerts take priority. The test checks the connection from Kivori to Buoy. The **Buoy preview**
+tab shows the sample screens.
+
+Kivori adds a named entry for Antigravity CLI and a plugin file for OpenCode. **Show details**
+shows both kinds. Turning alerts off removes the entry or plugin that Kivori installed. If Kivori
+moves, use **Update alerts** on the affected account.
+
+If you already use Claude Code or Codex alerts, **AI
+accounts** offers **Update alerts** so Buoy can also tell when an agent asks a question or waits for
+plan approval. **Show details** opens the review with the file, the lines and the copy for each
+account. Existing alerts keep working while you decide. Confirm once to update all listed accounts.
+Codex needs version 0.180.0 or newer for alerts from `request_user_input` and
+`request_user_input_async`. **Update alerts** also offers the new line when you already have
+alerts for the blocking question tool. Restart open agent sessions after updating.
+
+If the page warns about a replacement, it shows the settings file and the copy. If the file is
+missing, put the copy back under the settings file name. If the file exists, keep both and compare
+or combine them. The warning stays on the page until you close it.
+
+**What Kivori changes in Codex.** Codex runs a hook only once it is trusted, so Kivori has Codex
+trust its lines for you. It asks the installed `codex app-server` which hooks it sees and verifies
+that the settings file and hook groups still match the ones you approved. It asks Codex to trust
+only its own enabled lines and checks the result. Codex records this in its own `config.toml`.
+
+- Codex keeps the trust and off settings for existing hooks during an update. A Kivori line you
+  switched off in Codex stays off, and the account says that some alerts will not arrive.
+- If Codex cannot confirm trust, open Codex, type `/hooks` and trust the Kivori entries you want to
+  run. Use **Check trust again** in the account to retry, even with **Read usage** off.
+- While **Read usage** is on, each reading also checks that Codex still trusts the lines. The page
+  still shows the usage numbers if that check takes too long.
+- After you turn alerts off, Codex still keeps its note that it trusted the lines. Without the lines
+  the note does nothing.
+- Codex remembers each hook's position. Kivori updates its lines in place. If a hook shares a group
+  with a Kivori line and the group has a different matcher, Kivori leaves the file alone. It also
+  leaves the file alone if removing a duplicate or no longer used Kivori line would move your hook.
+- Turning alerts off can leave an empty group so later groups keep their positions. A later install
+  can reuse it. If your hook follows Kivori's inside the same group, Kivori refuses to turn
+  alerts off or remove the account. The Alerts switch stays as it was.
+- When Kivori leaves a file alone for one of these reasons, it names the file. Move your hook to a
+  new group at the end of the same event, with the same matcher if the old group had one, then try
+  again. Codex treats a moved hook as new. You may need to trust it again, and a hook you had
+  switched off can be on again. Check it in Codex with `/hooks`.
+
+- Alerts need Claude Code 2.1.78 or newer. With an older one the page says so, failed turns are not
+  reported, and it may warn about lines it does not know.
+- Claude Code reports an interrupted turn only from version 2.1.335. Kivori leaves that line out for
+  older versions. After you change tool versions or move Kivori, use the update button offered in
+  **AI accounts** to review the lines for your current setup.
+
+**What Kivori cannot tell.**
+
+- A question written as ordinary text looks like finished work.
+- No tool reports that you approved something. "Needs you" stays until the approved tool has finished,
+  which can take minutes.
+- An asynchronous Codex question stays on **Needs you** while Codex works and after the turn ends.
+  Your next message in that session, an interrupt or closing the session clears it. Selecting an
+  answer counts once Codex receives it as a message. A skipped question can stay on the screen for
+  30 minutes after the last news from the session. An unanswered question also expires after
+  30 minutes without news.
+- Kivori can track several interactive questions separately when the tool identifies each call.
+  General permission notices can clear while another request still waits.
+- Claude Code reports some prompts only as a general reminder, so "needs you" can stay until the turn
+  ends. After an interrupted or failed turn, a request nobody answered goes after 30 minutes.
+- Alerts come only from sessions that use an account's folder.
+- A run without a window can end before "finished" arrives. It then just disappears.
+- Antigravity CLI shows questions, working turns and finishes. Permission waits are not shown.
+  A session that stops reporting goes quiet after 60 minutes of Working or 12 hours of Needs you.
+- OpenCode shows failed turns and keeps a permission or question wait until the corresponding
+  reply, cancellation or session end clears it.
+
+**What goes online.** Looking for accounts and reading usage run the official Claude Code, Codex,
+Antigravity CLI and OpenCode programs. Those programs may contact their own services. Turn **Read usage**
+off to stop the readings. Kivori sends nothing online itself, and alerts never leave your computer.
+Kivori stores the account names, folder paths and usage settings; it never stores your sign-in,
+prompts or replies.
+
 ## Uninstall
+
+If you turned alerts on, turn them off or remove the accounts first, so Kivori takes its lines out of
+your AI tools' settings. Lines left behind do nothing once Kivori is gone.
 
 Windows: Settings, Apps, Kivori, Uninstall. This also removes the start-with-Windows entry. Your
 settings stay in your user data folder (`%LOCALAPPDATA%\id.cunilab.kivori`, plus
@@ -238,8 +382,10 @@ package manager, or delete the AppImage; configuration remains in your user data
 
 ## Privacy
 
-Kivori works fully offline. It has no telemetry, no account and no cloud, and nothing in the app
-needs the internet. Your settings and the session activity list stay on your computer.
+Kivori has no telemetry, no Kivori account and no cloud. The controls and the screen work without
+the internet. What can go online: the app update check, and, if you turn on **Read usage** for an AI
+account, the official AI program may contact its own service. Your
+settings and the session activity list stay on your computer.
 
 Knob Hold alone has no action and no hold ring. Existing knob-Hold bindings are ignored. Double press and the middle button's Hold keep their old behaviour unless you bind them to something else: view switching, and mic mute. Your pinned profile list stays available in the picker.
 

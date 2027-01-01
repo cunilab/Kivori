@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useRef, type ReactElement } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,38 +20,51 @@ export function RecoveryDialog({
   onOpenChange,
   onRestore,
   target,
+  model,
   disabled = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRestore: () => void;
   target?: string | undefined;
+  model?: string | null | undefined;
   disabled?: boolean;
 }): ReactElement {
   const t = strings.recovery;
+  const cancel = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent initialFocus={cancel}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t.title}</AlertDialogTitle>
-          <AlertDialogDescription>{t.description}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {target ? t.leaveConnected : t.description} {strings.firmwareUpdate.otherDevices}
+          </AlertDialogDescription>
         </AlertDialogHeader>
-        {target ? <p className="text-sm font-medium">{format(t.target, { target })}</p> : null}
-        <ol className="space-y-2 text-sm">
-          {t.steps.map((step, index) => (
-            <li key={step} className="flex items-start gap-3">
-              <span
-                aria-hidden="true"
-                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
-              >
-                {index + 1}
-              </span>
-              <span className="pt-0.5">{step}</span>
-            </li>
-          ))}
-        </ol>
+        {target ? (
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">{format(t.target, { target })}</p>
+            <p>{format(t.matchTarget, { target })}</p>
+            {model && <p>{format(t.confirmModel, { model })}</p>}
+          </div>
+        ) : null}
+        {!target && (
+          <ol className="space-y-2 text-sm">
+            {t.steps.map((step, index) => (
+              <li key={step} className="flex items-start gap-3">
+                <span
+                  aria-hidden="true"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+                >
+                  {index + 1}
+                </span>
+                <span className="pt-0.5">{step}</span>
+              </li>
+            ))}
+          </ol>
+        )}
         <AlertDialogFooter>
-          <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
+          <AlertDialogCancel ref={cancel}>{t.cancel}</AlertDialogCancel>
           <AlertDialogAction disabled={disabled} onClick={onRestore}>
             {t.confirm}
           </AlertDialogAction>

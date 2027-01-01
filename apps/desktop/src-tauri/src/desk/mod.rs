@@ -309,6 +309,7 @@ pub struct DeskRuntime {
     ladder: FeedbackLadder,
     publisher: StatusPublisher,
     monitor: SystemMonitor<Box<dyn SystemProbe>>,
+    sample_system: bool,
     volume: Arc<dyn VolumeBackend>,
     mic: Arc<dyn MicBackend>,
     /// Every active capture device as last read, with what the OS says about each one.
@@ -395,6 +396,7 @@ impl DeskRuntime {
             ladder: FeedbackLadder::default(),
             publisher: StatusPublisher::default(),
             monitor: SystemMonitor::new(system),
+            sample_system: true,
             volume,
             mic,
             mic_devices: Vec::new(),
@@ -953,18 +955,31 @@ impl DeskRuntime {
         self.worker.cancel_pending();
     }
 
+    /// Suspends load samples when no session supports desk status.
+    pub fn set_system_sampling(&mut self, enabled: bool) {
+        if self.sample_system != enabled {
+            self.monitor.reset();
+            self.sample_system = enabled;
+        }
+    }
+
     /// Samples on schedule, collects finished actions and ladder steps, and returns what the
     /// device should receive now.
     pub fn tick(&mut self, now: Duration, observe: &mut impl FnMut(SessionActivity)) -> DeskOutput {
         if now >= self.next_sample {
             self.next_sample = now + SAMPLE_EVERY;
+            let (media, now_playing) = self.media.snapshot();
             self.publisher.observe(Observed {
                 volume_percent: self.volume.read().ok(),
                 muted: self.volume.read_mute().ok(),
-                media: self.media.status(),
-                system: self.monitor.sample(),
+                media,
+                system: if self.sample_system {
+                    self.monitor.sample()
+                } else {
+                    SystemSample::default()
+                },
             });
-            self.now_playing = self.media.now_playing();
+            self.now_playing = now_playing;
             self.sample_mic();
         }
         while let Some(change) = self.mic.try_recv_change() {
@@ -2698,7 +2713,8 @@ mod mic_tests {
         let mic = two_mics();
         let mut desk = desk(&mic);
         let _ = tick(&mut desk, 0);
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         assert_eq!(tick(&mut desk, 1_100).mic.unwrap().muted, Some(true));
 
         let mut devices = mic.devices().unwrap();
@@ -2800,7 +2816,8 @@ mod mic_tests {
         let mic = two_mics();
         let mut desk = desk(&mic);
         let _ = tick(&mut desk, 0);
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         // The user unmutes one device in Sound settings: External, shown on the next tick.
         mic.external_mute("USB headset", false);
         let _ = tick(&mut desk, 10);
@@ -2811,7 +2828,8 @@ mod mic_tests {
             .iter()
             .any(|d| d.name == "USB headset" && d.mute == crate::platform::MicMute::Live));
         // A device arrives while mic mute is on: it is muted, and so is everything else again.
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         mic.add_device("Webcam", FakeMicQuirk::Works);
         let _ = tick(&mut desk, 20);
         assert_eq!(desk.mic().0.muted, Some(true));
@@ -2830,7 +2848,8 @@ mod mic_tests {
         );
         let mut desk = desk(&mic);
         let _ = tick(&mut desk, 0);
-        mic.set_mute(true).unwrap();
+        mic.set_mute(true, crate::platform::InputGuard::always())
+            .unwrap();
         let _ = tick(&mut desk, 1_100);
         assert_eq!(desk.mic().0.muted, Some(true), "idle unmutable is guarded");
         // An app starts recording from the phone: live on the next sample (1 s).

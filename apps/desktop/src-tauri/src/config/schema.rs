@@ -1,8 +1,10 @@
-//! The persisted config file (version 3). Everything the user can change lives here and nowhere else.
+//! The persisted config file (version 3).
 //!
 //! The file is strict (`deny_unknown_fields`): an unknown field is treated as corruption, backed up
 //! and reported, rather than silently dropped on the next save. Version 3 adds the double-press
 //! binding so older strict readers recognize the file as newer instead of corrupt.
+//!
+//! Released apps read this file. A preference they do not know goes in a file of its own.
 
 use std::collections::BTreeMap;
 

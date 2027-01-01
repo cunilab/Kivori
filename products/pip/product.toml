@@ -10,10 +10,14 @@ display_name = "Kivori Pip"
 short_name = "Pip"
 # Model code printed on the unit and its box: two capitals, a dash, capitals or digits (`KV-P1`).
 model = "KV-P1"
+announced = true
+recognition_hint = "Knob and three buttons"
+desktop_features = ["controls", "display"]
 
 # Product picture: a lowercase kebab-case .png filename in this directory (static, <=512 KiB,
 # <=1024 pixels per side). Empty until artwork exists.
 image = ""
+desktop_image = "recognition.png"
 
 # Recognized control geometry for the interactive desktop illustration.
 control_layout = "rotary-three-button"

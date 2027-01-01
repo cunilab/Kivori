@@ -5,7 +5,7 @@
 use std::ffi::c_void;
 
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS,
@@ -15,7 +15,9 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+};
 
 use crate::platform::foreground::{classify_windows, classify_windows_no_window};
 use crate::platform::{Foreground, ForegroundObserver};
@@ -24,6 +26,17 @@ pub struct WindowsForeground {
     /// Kivori's own elevation, fixed for the life of the process. Unreadable counts as not
     /// elevated, which only ever makes more surfaces Protected.
     self_elevated: bool,
+}
+
+/// Requests activation once. Windows decides whether the request may take focus.
+pub(crate) fn request_window_foreground(window: HWND) {
+    // SAFETY: the live desktop window supplies this handle; the OS validates it.
+    let _ = unsafe { SetForegroundWindow(window) };
+}
+
+pub(crate) fn window_is_foreground(window: HWND) -> bool {
+    // SAFETY: this reads the current foreground handle without taking ownership.
+    unsafe { GetForegroundWindow() == window }
 }
 
 impl WindowsForeground {

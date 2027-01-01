@@ -32,8 +32,12 @@ pub fn is_permission_denied(error: &serialport::Error) -> bool {
 /// Enumerates the host's serial ports, mapping USB ports to their VID/PID.
 #[must_use]
 pub fn enumerate() -> Vec<PortCandidate> {
-    serialport::available_ports()
-        .unwrap_or_default()
+    enumerate_checked().unwrap_or_default()
+}
+
+/// Flash target checks must distinguish an enumeration error from an absent device.
+pub(crate) fn enumerate_checked() -> serialport::Result<Vec<PortCandidate>> {
+    Ok(serialport::available_ports()?
         .into_iter()
         .map(|port| {
             let (vid, pid) = match port.port_type {
@@ -42,7 +46,7 @@ pub fn enumerate() -> Vec<PortCandidate> {
             };
             PortCandidate::new(port.port_name, vid, pid)
         })
-        .collect()
+        .collect())
 }
 
 /// A [`SerialLink`] over a blocking `serialport` handle configured for non-blocking reads.
@@ -123,6 +127,18 @@ impl SerialLink for SerialPortLink {
         result.inspect_err(|e| {
             tracing::debug!(error = %e, kind = ?e.kind(), len = buf.len(), "serial write failed");
         })
+    }
+
+    #[cfg(windows)]
+    fn write_disposable(&mut self, buf: &[u8]) -> Option<usize> {
+        if !matches!(self.port.bytes_to_write(), Ok(0))
+            || self.port.set_timeout(Duration::from_millis(1)).is_err()
+        {
+            return None;
+        }
+        let result = Write::write(&mut self.port, buf).unwrap_or(0);
+        let _ = self.port.set_timeout(Duration::ZERO);
+        Some(result)
     }
 }
 

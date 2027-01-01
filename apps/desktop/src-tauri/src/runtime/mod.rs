@@ -3,7 +3,9 @@
 
 pub mod device_task;
 pub mod lifecycle;
+mod recovery_scan;
 pub mod splash;
 pub mod state;
 
 pub use state::{AppState, DeviceCommand};
+mod buoy;

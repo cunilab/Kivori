@@ -18,11 +18,15 @@ use kivori_model::{Capabilities, CompanionState, ConnectionState, SendableState}
 use kivori_protocol::message::Presentation;
 use kivori_protocol::{ControlId, FirmwareVersion, InputEvent, InputKind};
 
+#[path = "buoy/scenarios.rs"]
+mod buoy;
+
 /// A shared in-memory duplex link: two byte queues between the desktop and the firmware.
 #[derive(Default)]
 struct Wire {
     desktop_to_device: VecDeque<u8>,
     device_to_desktop: VecDeque<u8>,
+    disposable_limit: Option<usize>,
 }
 
 fn drain_into(src: &mut VecDeque<u8>, buf: &mut [u8]) -> usize {
@@ -49,6 +53,10 @@ impl SerialLink for HostEnd<'_> {
     fn write(&mut self, buf: &[u8]) -> Result<usize, Infallible> {
         self.0.desktop_to_device.extend(buf.iter().copied());
         Ok(buf.len())
+    }
+    fn write_disposable(&mut self, buf: &[u8]) -> Option<usize> {
+        let count = self.0.disposable_limit.unwrap_or(buf.len()).min(buf.len());
+        self.write(&buf[..count]).ok()
     }
 }
 

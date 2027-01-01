@@ -377,6 +377,16 @@ pub struct ProductPresentationDto {
     pub model: String,
     pub art: Option<String>,
     pub control_layout: Option<crate::catalog::ControlLayout>,
+    pub desktop_features: Vec<crate::catalog::DesktopFeature>,
+    pub recognition_hint: Option<String>,
+}
+
+/// Catalog metadata needed before a product has identified itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCatalogDto {
+    pub remembered: Option<ProductPresentationDto>,
+    pub announced: Vec<ProductPresentationDto>,
 }
 
 /// Projects customer metadata independently of a product's currently negotiated capabilities.
@@ -387,6 +397,8 @@ pub fn product_presentation_dto(product: &crate::catalog::Product) -> ProductPre
         model: product.model.clone(),
         art: product.image.as_ref().map(|_| product.id.clone()),
         control_layout: product.control_layout,
+        desktop_features: product.desktop_features.clone(),
+        recognition_hint: product.recognition_hint.clone(),
     }
 }
 
@@ -1865,7 +1877,7 @@ pub const fn availability_token(
 }
 
 /// Every capability flag with the name the diagnostics page lists it by, in bit order.
-const CAPABILITY_TABLE: [(Capabilities, &str); 22] = [
+const CAPABILITY_TABLE: [(Capabilities, &str); 27] = [
     (Capabilities::MASCOT_INTERACTION, "mascotInteraction"),
     (Capabilities::PHYSICAL_INPUT_V1, "physicalInputV1"),
     (Capabilities::PRESENTATION_V1, "presentationV1"),
@@ -1888,6 +1900,11 @@ const CAPABILITY_TABLE: [(Capabilities, &str); 22] = [
     (Capabilities::HOLD_RING_V1, "holdRingV1"),
     (Capabilities::KNOB_HOLD_V1, "knobHoldV1"),
     (Capabilities::HELD_TURN_MODE_V1, "heldTurnModeV1"),
+    (Capabilities::BUOY_LINK_V1, "buoyLinkV1"),
+    (Capabilities::BUOY_DISPLAYS_V1, "buoyDisplaysV1"),
+    (Capabilities::USAGE_TOKENS_V1, "usageTokensV1"),
+    (Capabilities::USAGE_LIMIT_STATUS_V1, "usageLimitStatusV1"),
+    (Capabilities::USAGE_SCREEN_V1, "usageScreenV1"),
 ];
 
 /// The capability names the diagnostics page lists, in bit order.
@@ -2271,7 +2288,17 @@ pub fn device_internals_dto(snapshot: &DiagnosticsSnapshot, now: Instant) -> Dev
 /// The closed `ProfileId` and `Control` vocabularies, for the Rust/TS drift check.
 #[must_use]
 pub fn vocabulary_json() -> serde_json::Value {
+    fn ai_tokens<T: Copy>(all: &[T], token: fn(T) -> &'static str) -> Vec<&'static str> {
+        all.iter().copied().map(token).collect()
+    }
     serde_json::json!({
+        "aiProviders": ai_tokens(crate::ai::model::Provider::ALL, |v| v.token()),
+        "aiWindowKinds": ai_tokens(crate::ai::model::WindowKind::ALL, |v| v.token()),
+        "aiUsageProblems": ai_tokens(crate::ai::model::UsageProblem::ALL, |v| v.token()),
+        "aiHookStates": ai_tokens(crate::ai::model::HookState::ALL, |v| v.token()),
+        "aiHookTrust": ai_tokens(crate::ai::model::HookTrust::ALL, |v| v.token()),
+        "aiSessionStates": ai_tokens(crate::ai::model::SessionState::ALL, |v| v.token()),
+        "aiNameMax": crate::ai::model::NAME_MAX,
         "profileIds": crate::config::ProfileId::ALL.map(crate::config::ProfileId::token),
         "profileLimits": {
             "customProfiles": crate::config::MAX_CUSTOM_PROFILES,

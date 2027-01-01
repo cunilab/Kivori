@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::action::gesture_value::{GestureValue, ValueUpdate};
 use crate::activity::{
@@ -28,15 +28,15 @@ use crate::companion::CompanionDirector;
 use crate::config::ResolvedConfig;
 use crate::desk::catalog::{Os, Services, ServicesCell};
 use crate::desk::DeskRuntime;
-use crate::device::discovery::{
-    default_allowlist, filter_candidates, is_candidate, CandidateRotator,
-};
+use crate::device::discovery::{default_allowlist, is_candidate, CandidateRotator};
 use crate::device::fsm::{ConnectionManager, ManagerEvent};
-use crate::device::reconnect::base_delay_ms;
+use crate::device::reconnect::{base_delay_ms, Backoff};
 use crate::device::serial::{enumerate, is_permission_denied, SerialPortLink};
 use crate::device::session::{Session, SessionConfig, SessionError};
 use crate::device::transport::SerialLink;
-use crate::firmware::{self, FirmwareStatus, FlashFailure, FlashWorkflow, ResumeTarget};
+use crate::firmware::{
+    self, FirmwareStatus, FlashFailure, FlashWorkflow, RecoveryTarget, ResumeTarget,
+};
 use crate::firmware_bundle::{FirmwareBundle, FirmwareImage};
 use crate::firmware_offer::{OfferDevice, OfferInputs, OfferTracker};
 use crate::identity::{
@@ -53,8 +53,10 @@ use crate::orchestrator::Orchestrator;
 use crate::platform::host_events::{HostEvent, HostPresenceTracker, HostSignal, PresenceAction};
 use crate::platform::{self, ActionAvailability, VolumeBackend};
 use crate::presentation::{PresentationResolver, ProductSnapshot};
+use crate::runtime::buoy::BuoyRuntime;
 use crate::runtime::lifecycle;
-use crate::runtime::state::DeviceCommand;
+use crate::runtime::recovery_scan::{RecoveryScans, ScanResult};
+use crate::runtime::state::{AppState, DeviceCommand};
 use kivori_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
 use kivori_model::internals::DeviceInternals;
 use kivori_model::{Capabilities, CompanionState, ConnectionState, MascotPersonality};
@@ -67,6 +69,25 @@ const TICK: Duration = Duration::from_millis(50);
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often an established session is checked for liveness.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+struct RememberProduct {
+    generation: Option<u32>,
+    retry_at: Option<Duration>,
+    backoff: Backoff,
+}
+
+impl RememberProduct {
+    fn save_if_due(&mut self, generation: u32, now: Duration, save: impl FnOnce() -> bool) {
+        if self.generation != Some(generation) {
+            self.generation = Some(generation);
+            self.backoff = Backoff::new();
+        } else if self.retry_at.is_none_or(|retry| now < retry) {
+            return;
+        }
+        self.retry_at = (!save()).then(|| now + self.backoff.next_delay());
+    }
+}
 
 /// Timer policy owned by the device task. It uses elapsed durations rather than `Instant` so the
 /// transitions remain deterministic in host tests.
@@ -224,9 +245,23 @@ fn device_loop(
     let mut brightness = config.display.brightness;
     let mut buddy_sent: Option<(u32, u32, MascotPersonality, bool, u8)> = None;
     let mut flash = FlashWorkflow::new(!firmware::bundled_images().images().is_empty(), 0);
+    let mut writer = firmware::FlashWriter::default();
+    let mut recovery_scans = RecoveryScans::default();
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
+    let mut usage_display = BuoyRuntime::new(
+        crate::desk::Platform {
+            volume: Arc::clone(&backend),
+            app_volume: Arc::clone(&app_volume),
+            mic: Arc::clone(&mic),
+            synth: Arc::clone(&synth),
+            media: Arc::clone(&media),
+            foreground: Arc::clone(&foreground),
+            launch: platform::launch::launch,
+        },
+        config.usage_display,
+    );
 
     let mut last = connection_status(
         &manager,
@@ -243,13 +278,41 @@ fn device_loop(
     events::emit_status(&app, &last);
     lifecycle::refresh_tray(&app, &last);
     let mut previous_state = manager.state();
+    let mut remember = RememberProduct::default();
+    let mut ai_demand = None;
     let mut active_session = None;
     let mut activity_planner = RuntimeActivityPlanner::new();
     record(&app, &activity_log, &manager, started);
 
     while !cancel.load(Ordering::SeqCst) {
+        if flash.poll_interrupted_write(&mut writer) {
+            drain_firmware_activity(&app, &activity_log, &mut flash);
+            publish_firmware_status(&firmware_status, &flash);
+        }
+        let now = Instant::now();
+        if let Some(id) = flash.restore_question() {
+            if flash.timeout_restore_choice(now) {
+                drain_firmware_activity(&app, &activity_log, &mut flash);
+                publish_recovery_question_end(&firmware_status, &flash, id);
+            }
+        }
+        let mut scanned_command =
+            match recovery_scans.poll(now, flash.restore_question(), RecoveryTarget::scan) {
+                Some(ScanResult::Watch(id, target)) => {
+                    if flash.expire_restore_choice(target.ok().as_ref()) {
+                        drain_firmware_activity(&app, &activity_log, &mut flash);
+                        publish_recovery_question_end(&firmware_status, &flash, id);
+                    }
+                    None
+                }
+                Some(ScanResult::Request(command, target)) => Some((command, Some(target))),
+                None => None,
+            };
         // 1. Apply queued UI commands.
-        while let Ok(command) = commands.try_recv() {
+        while let Some((command, scanned)) = scanned_command
+            .take()
+            .or_else(|| commands.try_recv().ok().map(|command| (command, None)))
+        {
             record_observations(
                 &app,
                 &activity_log,
@@ -304,6 +367,7 @@ fn device_loop(
                 }
                 DeviceCommand::PinProfile(profile) => desk.pin_profile(profile.as_ref()),
                 DeviceCommand::ApplyConfig(config) => {
+                    usage_display.set_settings(config.usage_display);
                     let now = elapsed_ms(started.elapsed());
                     let (personality, self_play) =
                         (config.buddy.intensity.personality(), config.buddy.reactions);
@@ -406,67 +470,93 @@ fn device_loop(
                         reply,
                     );
                 }
+                DeviceCommand::DismissRestoreChoice(id) => {
+                    if flash.dismiss_restore_choice(id) {
+                        publish_recovery_question_end(&firmware_status, &flash, id);
+                    }
+                }
                 flash_command @ (DeviceCommand::FlashFirmware
                 | DeviceCommand::RestoreFirmware
-                | DeviceCommand::RestoreFirmwareFor(_, _)) => {
+                | DeviceCommand::RestoreFirmwareFor { .. }) => {
                     // A queued retry must not replace the active flash/reconnect target.
                     if flash.is_busy() {
                         publish_firmware_status(&firmware_status, &flash);
                         continue;
                     }
-                    flash.select_image(None);
                     // A device that cannot be verified (wrong-major firmware, a unit in ROM download
                     // mode) is recovered by identity-free port rules instead of a verified handshake.
-                    let (chosen, chosen_board) = match &flash_command {
-                        DeviceCommand::RestoreFirmwareFor(product, board) => {
-                            (Some(product.clone()), board.clone())
-                        }
-                        _ => (None, None),
-                    };
-                    let recovery = !matches!(flash_command, DeviceCommand::FlashFirmware)
+                    let recovery = scanned.is_some()
+                        || !matches!(flash_command, DeviceCommand::FlashFirmware)
                         || manager.state() == ConnectionState::Incompatible;
-                    let mut refusal = firmware::FlashFailure::Unknown;
+                    if recovery && scanned.is_none() {
+                        recovery_scans.request(flash_command, Instant::now());
+                        continue;
+                    }
+                    flash.select_image(None);
                     let bundled = if recovery {
-                        let candidates = enumerate();
-                        let found = filter_candidates(&candidates, default_allowlist());
-                        // A board held in BOOTSEL has no serial port, only its bootloader drive.
-                        // With several drives and no port there is no telling which board to restore.
-                        let drives = crate::uf2::bootloader_drives();
-                        let drive_only = found.is_empty() && drives.len() == 1;
-                        if !drive_only && found.len() != 1 {
-                            refusal = if found.is_empty() && drives.is_empty() {
-                                firmware::FlashFailure::NoDownloadMode
-                            } else {
-                                firmware::FlashFailure::Unknown
-                            };
-                            flash.fail_preparation_with(refusal);
+                        let current = scanned.expect("recovery request was scanned");
+                        if matches!(current, Err(FlashFailure::Timeout)) {
+                            flash.fail_preparation_with(FlashFailure::Timeout);
                             drain_firmware_activity(&app, &activity_log, &mut flash);
                             publish_firmware_status(&firmware_status, &flash);
                             continue;
                         }
-                        let target = if drive_only {
-                            decide_recovery(
+                        let (target, chosen, chosen_board) = match &flash_command {
+                            DeviceCommand::RestoreFirmwareFor {
+                                product,
+                                board,
+                                question_id,
+                            } => {
+                                let Some(target) = flash.confirm_restore_choice(
+                                    *question_id,
+                                    product,
+                                    board,
+                                    current.as_ref().ok(),
+                                ) else {
+                                    if flash.restore_question().is_none()
+                                        && flash.status().failure
+                                            != Some(FlashFailure::RecoveryChanged)
+                                    {
+                                        flash.fail_preparation_with(FlashFailure::RecoveryChanged);
+                                    }
+                                    drain_firmware_activity(&app, &activity_log, &mut flash);
+                                    publish_firmware_status(&firmware_status, &flash);
+                                    continue;
+                                };
+                                (target, Some(product.as_str()), Some(board.as_str()))
+                            }
+                            _ => match current {
+                                Ok(target) => (target, None, None),
+                                Err(failure) => {
+                                    flash.fail_preparation_with(failure);
+                                    drain_firmware_activity(&app, &activity_log, &mut flash);
+                                    publish_firmware_status(&firmware_status, &flash);
+                                    continue;
+                                }
+                            },
+                        };
+                        let decision = match &target {
+                            RecoveryTarget::Drive { .. } => decide_recovery(
                                 Catalog::embedded(),
                                 None,
-                                chosen.as_deref(),
-                                chosen_board.as_deref(),
+                                chosen,
+                                chosen_board,
                                 None,
-                            )
-                        } else {
-                            decide_recovery_for_port(
+                            ),
+                            RecoveryTarget::Port { port, .. } => decide_recovery_for_port(
                                 Catalog::embedded(),
-                                &found,
-                                chosen.as_deref(),
-                                chosen_board.as_deref(),
+                                &[port],
+                                chosen,
+                                chosen_board,
                                 connected_port.as_deref(),
                                 session.identity().as_ref(),
                                 manager.state(),
-                            )
+                            ),
                         };
-                        let (product, board) = match target {
+                        let (product, board) = match decision {
                             RecoveryDecision::Proceed { product, board } => (product, board),
                             RecoveryDecision::Choose(options) => {
-                                flash.ask_restore_choice(options);
+                                flash.ask_restore_choice(options, target);
                                 drain_firmware_activity(&app, &activity_log, &mut flash);
                                 publish_firmware_status(&firmware_status, &flash);
                                 continue;
@@ -478,7 +568,7 @@ fn device_loop(
                                 continue;
                             }
                         };
-                        firmware::image_for(product, board).map(|image| (image, Some(candidates)))
+                        firmware::image_for(product, board).map(|image| (image, Some(target)))
                     } else {
                         match select_ordinary_flash_image(
                             manager.state(),
@@ -494,7 +584,7 @@ fn device_loop(
                             }
                         }
                     };
-                    let Some((bundled, candidates)) = bundled else {
+                    let Some((bundled, recovery_target)) = bundled else {
                         flash.select_image(None);
                         flash.fail_preparation_with(firmware::FlashFailure::ImageUnavailable);
                         drain_firmware_activity(&app, &activity_log, &mut flash);
@@ -502,8 +592,8 @@ fn device_loop(
                         continue;
                     };
                     flash.select_image(Some(bundled));
-                    let requested = if let Some(candidates) = candidates {
-                        flash.request_recovery(&candidates)
+                    let requested = if let Some(target) = &recovery_target {
+                        flash.request_recovery_target(target)
                     } else {
                         flash.request(
                             manager.state().can_drive_device(),
@@ -515,7 +605,7 @@ fn device_loop(
                     };
                     let Ok(port) = requested else {
                         if !flash.is_busy() {
-                            flash.fail_preparation_with(refusal);
+                            flash.fail_preparation_with(FlashFailure::Unknown);
                         }
                         drain_firmware_activity(&app, &activity_log, &mut flash);
                         publish_firmware_status(&firmware_status, &flash);
@@ -542,7 +632,13 @@ fn device_loop(
                         |flashing_status| {
                             *firmware_status.lock().expect("firmware status lock") =
                                 flashing_status.clone();
-                            firmware::flash_image(bundled, &port, &cancel)
+                            firmware::flash_image(
+                                bundled,
+                                &port,
+                                recovery_target,
+                                &cancel,
+                                &mut writer,
+                            )
                         },
                         |observation| {
                             record_observations(&app, &activity_log, [observation]);
@@ -564,6 +660,9 @@ fn device_loop(
         // 1b. Apply host presence (sleep/wake, lock, console). The ack goes out after the goodbye
         // is written, which is what the OS callback is waiting on before it lets the machine sleep.
         while let Ok(signal) = host_rx.try_recv() {
+            if signal.confirmed {
+                usage_display.presence(signal.event);
+            }
             let actions = presence.on_event(signal.event);
             if let Some(kind) = host_activity(signal.event).filter(|_| !actions.is_empty()) {
                 record_with_metadata(&app, &activity_log, kind, None);
@@ -625,6 +724,7 @@ fn device_loop(
         }
         match link.as_mut() {
             None => {
+                usage_display.disconnect();
                 // Asleep, or another user has the console: the port is not ours to open.
                 let ready = presence.may_use_port()
                     && retry_at.is_none_or(|deadline| Instant::now() >= deadline);
@@ -713,7 +813,28 @@ fn device_loop(
                 session.set_host_instant(Instant::now());
                 let pump_error = session
                     .pump(open_link, &mut manager, &mut orchestrator)
+                    .and_then(|()| {
+                        if manager.state().can_drive_device() && !flash.is_busy() {
+                            if let Some(report) = session.take_usage_screen() {
+                                usage_display.observe_screen(&report);
+                                if let Some(state) = app.try_state::<AppState>() {
+                                    state.usage_screen.update(
+                                        session.connection_generation(),
+                                        Instant::now(),
+                                        report,
+                                    );
+                                }
+                            }
+                            usage_display.drive(&app, open_link, &mut session)
+                        } else {
+                            usage_display.disconnect();
+                            Ok(())
+                        }
+                    })
                     .err();
+                if pump_error.is_some() {
+                    usage_display.disconnect();
+                }
                 let now = started.elapsed();
                 let event = if let Some(error) = pump_error {
                     Some(if matches!(error, SessionError::PeerClosed) {
@@ -747,6 +868,10 @@ fn device_loop(
                 } else {
                     None
                 };
+
+                if event.is_none() && manager.state().can_drive_device() && !flash.is_busy() {
+                    usage_display.drive_peak(&mut session, open_link);
+                }
 
                 if event.is_none()
                     && manager.state() == ConnectionState::Incompatible
@@ -865,6 +990,19 @@ fn device_loop(
         }
 
         // M1 desk: status and action feedback, each sent only if the session negotiated it.
+        let connected = link.is_some() && manager.state().can_drive_device() && !flash.is_busy();
+        let caps = session.effective_caps();
+        let desk_system = connected && caps.contains(Capabilities::DESK_STATUS_V1);
+        let desk_media = connected && (desk_system || caps.contains(Capabilities::MEDIA_INFO_V1));
+        desk.set_system_sampling(desk_system);
+        media.set_observing(
+            desk_media
+                || (connected && session.supports_buoy_displays() && usage_display.media_needed()),
+        );
+        let mascot_presence = connected && caps.contains(Capabilities::MASCOT_INTERACTION);
+        let display_presence =
+            connected && session.supports_buoy_displays() && usage_display.welcome_needed();
+        platform::buoy::set_lock_observing(mascot_presence || display_presence);
         let desk_out = desk.tick(started.elapsed(), &mut |observation| {
             record_observations(&app, &activity_log, [observation]);
         });
@@ -1065,6 +1203,38 @@ fn device_loop(
         )
         .with_identity(session.identity())
         .with_build(session.build_info());
+        let product = session.identity().and_then(|identity| identity.resolve());
+        let ai_generation = (manager.state() == ConnectionState::Connected
+            && session.supports_buoy()
+            && product.is_some_and(|(product, _)| {
+                product
+                    .desktop_features
+                    .contains(&crate::catalog::DesktopFeature::AiAccounts)
+            }))
+        .then_some(snapshot.connection_generation);
+        if ai_demand != Some(ai_generation) {
+            if let Some(ai) = app.try_state::<crate::ai::service::AiService>() {
+                ai.set_demand(ai_generation);
+                ai_demand = Some(ai_generation);
+            }
+        }
+        if manager.state() == ConnectionState::Connected {
+            if let Some(((product, _), state)) =
+                product.zip(app.try_state::<super::state::AppState>())
+            {
+                remember.save_if_due(snapshot.connection_generation, started.elapsed(), || {
+                    let saved = state
+                        .config
+                        .lock()
+                        .expect("config lock")
+                        .remember_product(product);
+                    if saved.is_err() {
+                        tracing::warn!("the last known product could not be saved");
+                    }
+                    saved.is_ok()
+                });
+            }
+        }
         if snapshot != last {
             *status.lock().expect("status lock") = snapshot.clone();
             events::emit_status(&app, &snapshot);
@@ -1182,6 +1352,9 @@ fn device_loop(
 
     // Quit: tell the device this is on purpose, so it shows Offline at once instead of waiting
     // out its host-silence timeout. Best effort; `AppState::shutdown` is joining this thread.
+    usage_display.disconnect();
+    media.set_observing(false);
+    platform::buoy::set_lock_observing(false);
     if let Some(open_link) = link.as_mut() {
         let _ = session.close(open_link, ByeReason::Shutdown);
     }
@@ -1605,7 +1778,8 @@ pub fn plan_device_request(
         }
         DeviceCommand::FlashFirmware
         | DeviceCommand::RestoreFirmware
-        | DeviceCommand::RestoreFirmwareFor(_, _)
+        | DeviceCommand::RestoreFirmwareFor { .. }
+        | DeviceCommand::DismissRestoreChoice(_)
         | DeviceCommand::Refresh
         | DeviceCommand::Rediscover
         | DeviceCommand::RequestInternals
@@ -1864,6 +2038,22 @@ fn publish_firmware_status(status: &Mutex<FirmwareStatus>, workflow: &FlashWorkf
     *status.lock().expect("firmware status lock") = workflow.status().clone();
 }
 
+fn publish_recovery_question_end(
+    status: &Mutex<FirmwareStatus>,
+    workflow: &FlashWorkflow,
+    id: u32,
+) {
+    let mut status = status.lock().expect("firmware status lock");
+    // A queued answer or retry has already reserved Preparing and cleared the shared choices.
+    if status
+        .restore_choices
+        .first()
+        .is_some_and(|choice| choice.question_id == id)
+    {
+        *status = workflow.status().clone();
+    }
+}
+
 /// Records the manager's lifecycle transition as typed activity and emits it to the webview.
 fn record(
     app: &AppHandle,
@@ -1964,6 +2154,27 @@ impl InputPermissionProbe {
 #[cfg(test)]
 mod diagnostics_tests {
     use super::*;
+
+    #[test]
+    fn remembering_a_product_retries_failures_with_backoff_and_stops_after_success() {
+        let mut remember = RememberProduct::default();
+        let mut tried = Vec::new();
+        for (generation, ms, saved) in [
+            (1, 0, false),
+            (1, 100, false),
+            (1, 250, false),
+            (1, 500, false),
+            (1, 750, true),
+            (1, 900, true),
+            (2, 950, true),
+        ] {
+            remember.save_if_due(generation, Duration::from_millis(ms), || {
+                tried.push(ms);
+                saved
+            });
+        }
+        assert_eq!(tried, [0, 250, 750, 950]);
+    }
 
     #[test]
     fn the_input_permission_row_is_not_needed_while_no_binding_presses_keys() {

@@ -141,9 +141,19 @@ fn the_unimplemented_backend_says_not_implemented_yet_not_unsupported() {
 
 #[cfg(windows)]
 mod windows_backend {
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
     use super::assert_backend_contract;
     use kivori_desktop::platform::windows::WindowsVolumeBackend;
     use kivori_desktop::platform::{ActionAvailability, VolumeBackend};
+
+    /// Tests run in parallel, but there is one system volume. Hold this for as long as a test uses
+    /// it: declared first, it is released only after `VolumeGuard` has put the volume back. A test
+    /// that failed has put it back too, so it does not stop the others.
+    fn system_volume() -> MutexGuard<'static, ()> {
+        static IN_USE: Mutex<()> = Mutex::new(());
+        IN_USE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// GitHub-hosted Windows runners generally expose NO audio endpoint. This test
     /// therefore SKIPS loudly rather than passing silently — a skip is evidence of
@@ -155,6 +165,7 @@ mod windows_backend {
     /// must not slam a real person's output to silent or full.
     #[test]
     fn real_backend_satisfies_the_non_destructive_contract_when_an_endpoint_exists() {
+        let _in_use = system_volume();
         let backend = WindowsVolumeBackend::new();
         match backend.availability() {
             ActionAvailability::Available { .. } => assert_backend_contract(&backend),
@@ -171,6 +182,7 @@ mod windows_backend {
     /// Belt and braces: prove the endpoint is back where the user left it.
     #[test]
     fn the_real_endpoint_volume_is_unchanged_after_the_contract_run() {
+        let _in_use = system_volume();
         let backend = WindowsVolumeBackend::new();
         let ActionAvailability::Available { .. } = backend.availability() else {
             eprintln!("SKIPPED: no default render endpoint on this machine.");

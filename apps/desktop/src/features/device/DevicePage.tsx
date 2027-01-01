@@ -133,8 +133,11 @@ export function DevicePage({
                       className="text-lg font-semibold tracking-tight"
                       data-testid="device-product"
                     >
-                      {device.identity?.product ?? t.unnamed}
+                      {device.presentation?.displayName ?? device.identity?.product ?? t.unnamed}
                     </p>
+                    {device.presentation?.model && (
+                      <p className="text-sm text-muted-foreground">{device.presentation.model}</p>
+                    )}
                     <p className="text-sm text-muted-foreground">
                       {t.firmware}{' '}
                       <span data-testid="device-firmware">

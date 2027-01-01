@@ -10,11 +10,14 @@ import type {
   ActionSpec,
   ActivityEventDto,
   AppInfoDto,
+  BuoySettingsDto,
   CompanionState,
   ConfigDto,
   DeviceInternalsDto,
   DiagnosticsDto,
   DeviceIdentityDto,
+  DeviceCatalogDto,
+  ProductPresentationDto,
   FirmwareOfferDto,
   FirmwareStatusDto,
   OnboardingDto,
@@ -38,6 +41,7 @@ import type {
   SlotSpec,
 } from './types';
 import {
+  BUOY_DISPLAYS,
   CAPABILITY_NAMES,
   CONTROL_REFS,
   COMPANION_STATES,
@@ -45,9 +49,54 @@ import {
   PREVIEW_DIM,
   PROFILE_LIMITS,
 } from './types';
+import { parseBuoySettings } from './validate';
+import { usageSimulationEnabled } from '../usage-simulation';
+import {
+  mockTapUsageDisplay as tapDisplay,
+  mockUsageScreen,
+  simulatedArt,
+  simulatedConnection,
+  simulationPresentation,
+} from './mock-usage-screen';
+import rotaryArt from '../../../../../products/pip/recognition.png';
 
 /// A unique marker string; `scripts/check-mock-excluded.mjs` fails if it appears in a prod bundle.
 export const MOCK_BUILD_SENTINEL = 'kivori-ipc-browser-mock-must-not-ship';
+
+export * from './mock-ai';
+
+let buoySettings: BuoySettingsDto = {
+  order: [...BUOY_DISPLAYS],
+  enabled: [true, true, true, true, true, true],
+  usageFace: 'livingSeaB',
+  clockFace: 'digital',
+  hold: 'quiet',
+  byItself: true,
+  welcome: true,
+  clockFormat: 'system',
+  brightness: 5,
+  volume: 100,
+};
+
+export function mockGetBuoySettings(): BuoySettingsDto {
+  return parseBuoySettings(buoySettings);
+}
+
+export function mockSetBuoySettings(settings: BuoySettingsDto): BuoySettingsDto {
+  buoySettings = parseBuoySettings(settings);
+  return mockGetBuoySettings();
+}
+
+export function mockTapUsageDisplay(): void {
+  tapDisplay(buoySettings);
+}
+
+export function mockGetUsageScreen(
+  generation: number,
+  includePixels: boolean,
+): ReturnType<typeof mockUsageScreen> {
+  return mockUsageScreen(buoySettings, generation, includePixels);
+}
 
 export function mockAppInfo(): AppInfoDto {
   return {
@@ -63,6 +112,7 @@ export function mockAppInfo(): AppInfoDto {
 // `?mock=connecting`, `?mock=update` (connected, older firmware) and `?mock=flashfail` (connected,
 // last flash failed). Without the parameter the mock is the plain disconnected default.
 function scenario(): string {
+  if (usageSimulationEnabled()) return 'simulated';
   return typeof location === 'undefined'
     ? ''
     : (new URLSearchParams(location.search).get('mock') ?? '');
@@ -334,6 +384,31 @@ const mockIdentity: DeviceIdentityDto = {
   known: true,
 };
 
+const legacyPresentation: ProductPresentationDto = {
+  displayName: mockIdentity.product,
+  model: 'KV-P1',
+  art: null,
+  controlLayout: 'rotary-three-button',
+  desktopFeatures: ['controls', 'display'],
+  recognitionHint: 'Knob and three buttons',
+};
+
+export function mockDeviceCatalog(): DeviceCatalogDto {
+  return {
+    remembered:
+      scenario() === 'none'
+        ? null
+        : usageSimulationEnabled()
+          ? simulationPresentation
+          : legacyPresentation,
+    announced: [legacyPresentation],
+  };
+}
+
+export function mockProductArt(key: string): string | null {
+  return key === 'pip' ? rotaryArt : simulatedArt(key);
+}
+
 export function mockFirmwareStatus(): FirmwareStatusDto {
   const base: FirmwareStatusDto = {
     available: true,
@@ -347,6 +422,8 @@ export function mockFirmwareStatus(): FirmwareStatusDto {
     restoreChoices: [],
   };
   switch (scenario()) {
+    case 'simulated':
+      return { ...base, bundledVersion: '0.1.1', advice: 'upToDate' };
     case 'incompatible':
       return base;
     case 'update':
@@ -387,6 +464,8 @@ export function mockConnectionStatus(): ConnectionStatusDto {
     host: 'active',
   };
   switch (scenario()) {
+    case 'simulated':
+      return simulatedConnection(base);
     case 'connected':
     case 'update':
     case 'flashfail':
@@ -395,12 +474,7 @@ export function mockConnectionStatus(): ConnectionStatusDto {
         connection: 'connected',
         reported: 'idle',
         device: {
-          presentation: {
-            displayName: mockIdentity.product,
-            model: 'KV-P1',
-            art: null,
-            controlLayout: 'rotary-three-button',
-          },
+          presentation: legacyPresentation,
           firmwareVersion: '0.1.0',
           protocolVersion: { major: 0, minor: 1 },
           deviceIdHashShort: '3fa9c1d2',

@@ -210,9 +210,82 @@ test('a reviewed legacy line never exempts an added leak elsewhere in that file 
     expect(checkProductIdentifiers(root).violations).toHaveLength(2); // Leak plus stale allowance.
   }));
 
-test('positive control: the actual CLI exits nonzero on an injected leak', () =>
-  usingFixture(({ root, put }) => {
-    put('apps/desktop/src/view.ts', 'const product = "Beacon";');
+test('reviewed feature symbols match whole, case-sensitive names only in their listed paths', () =>
+  usingFixture(({ root, put, policy }) => {
+    const path = 'apps/desktop/src/feature.rs';
+    const symbol = { symbol: 'LadaUsage', paths: [path], reason: 'A negotiated usage message.' };
+    const module = { symbol: 'protocol::lada', paths: [path], reason: 'The usage module.' };
+    policy([symbol, module]);
+    put(path, 'use protocol::lada::Usage;\nlet flavor = Message::LadaUsage(usage);');
+    expect(checkProductIdentifiers(root).violations).toEqual([]);
+
+    put(
+      path,
+      'use protocol::lada::Usage;\nlet flavor = Message::LadaUsage(usage);\n' +
+        'let id = if LadaUsage { "lada" } else { "other" };\n' +
+        'let extra = LadaUsageX;\nlet case = ladaUsage;\nlet flag = isLada;\n' +
+        'let product = Product::Lada;\nlet id = protocol::lada;',
+    );
+    const other = 'apps/desktop/src/other.rs';
+    put(other, 'let flavor = Message::LadaUsage(usage);');
+    const { violations } = checkProductIdentifiers(root);
+    expect(violations).toEqual([
+      ...[3, 4, 5, 6, 7, 8].map((line) => expect.stringContaining(`${path}:${line}: lada:`)),
+      expect.stringContaining(`${other}:1: lada:`),
+    ]);
+  }));
+
+test('approved filenames still have their source scanned and unused approvals fail', () =>
+  usingFixture(({ root, put, policy }) => {
+    const path = 'apps/desktop/src/lada.rs';
+    const reason = 'Protocol module for usage messages.';
+    const filename = { filename: path, reason };
+    const symbol = { symbol: 'LadaUsage', paths: [path], reason };
+    policy([filename, symbol]);
+    put(path, 'let frame = LadaUsage;');
+    expect(checkProductIdentifiers(root).violations).toEqual([]);
+    put(path, 'let product = "KV-L2";');
+    expect(checkProductIdentifiers(root).violations).toEqual([
+      expect.stringContaining(`${path}:1: kv l2:`),
+      expect.stringContaining('unused symbol LadaUsage'),
+    ]);
+    policy([{ ...filename, filename: 'apps/desktop/src/lada-other.rs' }]);
+    expect(checkProductIdentifiers(root).violations).toContainEqual(
+      expect.stringContaining('unused filename'),
+    );
+  }));
+
+test('new exception types reject duplicate, unscoped, wildcard and identity entries', () =>
+  usingFixture(({ root, policy }) => {
+    const reason = 'Reviewed feature name.';
+    const paths = ['apps/desktop/src/view.rs'];
+    const rule = { symbol: 'LadaUsage', paths, reason };
+    for (const entries of [
+      [rule, rule],
+      [rule, { ...rule, paths: ['apps/desktop/src/other.rs'] }],
+      [{ ...rule, paths: [...paths, ...paths] }],
+      [{ ...rule, paths: ['apps/desktop/'] }],
+      [{ ...rule, paths: ['apps/desktop/src/*.rs'] }],
+      [{ ...rule, paths: ['apps/web/src/view.rs'] }],
+      [{ ...rule, paths: ['apps/desktop/src/../../web/src/view.rs'] }],
+      [{ ...rule, symbol: 'Lada*' }],
+      [{ ...rule, symbol: 'lada' }],
+      [{ ...rule, symbol: 'KV-L2' }],
+      [{ ...rule, symbol: '2' }],
+      [{ ...rule, symbol: 'Product::Lada' }],
+      [{ filename: 'apps/web/src/lada.rs', reason }],
+      [{ filename: 'apps/desktop/src/lada*.rs', reason }],
+    ]) {
+      policy(entries);
+      expect(() => checkProductIdentifiers(root)).toThrow();
+    }
+  }));
+
+test('positive control: the actual CLI rejects a product decision next to an approved symbol', () =>
+  usingFixture(({ root, put, policy }) => {
+    const path = 'apps/desktop/src/view.ts';
+    policy([{ symbol: 'LadaUsage', paths: [path], reason: 'A negotiated usage message.' }]);
+    put(path, 'const message = product === "Beacon" ? LadaUsage : undefined;');
     const script = new URL('./check-product-identifiers.mjs', import.meta.url).href;
     const result = spawnSync(
       process.execPath,

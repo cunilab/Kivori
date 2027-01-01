@@ -143,7 +143,9 @@ fn label(catalog: &Catalog, product: u16, board: u16) -> String {
 }
 
 /// Every capability name the catalog may require, with its flag.
-pub const CAPABILITY_NAMES: [(&str, Capabilities); 11] = [
+pub const CAPABILITY_NAMES: [(&str, Capabilities); 13] = [
+    ("PRODUCT_IDENTITY_V1", Capabilities::PRODUCT_IDENTITY_V1),
+    ("BUOY_LINK_V1", Capabilities::BUOY_LINK_V1),
     ("MASCOT_INTERACTION", Capabilities::MASCOT_INTERACTION),
     ("PHYSICAL_INPUT_V1", Capabilities::PHYSICAL_INPUT_V1),
     ("PRESENTATION_V1", Capabilities::PRESENTATION_V1),
@@ -224,7 +226,7 @@ pub enum RecoveryDecision {
         /// Board wire number.
         board: u16,
     },
-    /// More than one catalog pair could be on this port: the user must pick, then confirm again.
+    /// The user must pick a catalog pair and confirm it before recovery can continue.
     Choose(Vec<RestoreOption>),
     /// Recovery cannot establish a supported, matching product/board target.
     Refuse(RecoveryRefusal),
@@ -238,7 +240,7 @@ pub enum RecoveryRefusal {
 }
 
 /// Binds recovery evidence to exactly one allowlisted port from this enumeration snapshot.
-/// Only a connected session waiting for identity blocks identity-free BOOT recovery.
+/// A connected session must belong to the selected port and have a verified identity.
 #[must_use]
 pub fn decide_recovery_for_port(
     catalog: &Catalog,
@@ -256,7 +258,7 @@ pub fn decide_recovery_for_port(
         return RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate);
     };
     let same_port = connected_port == Some(port.port_name.as_str());
-    if same_port && state == ConnectionState::Connected && reported.is_none() {
+    if state == ConnectionState::Connected && (!same_port || reported.is_none()) {
         return RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate);
     }
     decide_recovery(
@@ -311,22 +313,23 @@ pub fn decide_recovery(
     if candidates.is_empty() {
         return RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate);
     }
-    let [(product, board)] = candidates.as_slice() else {
-        return RecoveryDecision::Choose(
-            candidates
-                .iter()
-                .map(|(product, board)| RestoreOption {
-                    id: product.id.clone(),
-                    name: product.display_name.clone(),
-                    board: board.id.clone(),
-                    board_name: board.display_name.clone(),
-                })
-                .collect(),
-        );
-    };
+    let confirm_bare_drive = usb.is_none() && chosen_board.is_none();
+    if candidates.len() != 1 || confirm_bare_drive {
+        return RecoveryDecision::Choose(candidates.into_iter().map(restore_option).collect());
+    }
+    let (product, board) = candidates[0];
     RecoveryDecision::Proceed {
         product: product.number,
         board: board.number,
+    }
+}
+
+fn restore_option((product, board): (&Product, &Board)) -> RestoreOption {
+    RestoreOption {
+        id: product.id.clone(),
+        name: product.display_name.clone(),
+        board: board.id.clone(),
+        board_name: board.display_name.clone(),
     }
 }
 
@@ -424,7 +427,7 @@ mod tests {
     #[test]
     fn the_guard_refuses_another_product_board_or_unknown_device_naming_both() {
         for (other, device_label) in [
-            (device(2, 1), "Unknown product (2) on Unknown board (1)"),
+            (device(9, 1), "Unknown product (9) on Unknown board (1)"),
             (device(1, 3), "Kivori Pip on Unknown board (3)"),
         ] {
             assert_eq!(
@@ -438,17 +441,61 @@ mod tests {
     }
 
     #[test]
-    fn recovery_uses_the_only_catalog_pair_not_a_bundled_image() {
+    fn bare_boot_drive_needs_an_exact_pair_even_when_a_product_has_one_board() {
+        let catalog = Catalog::embedded();
+        assert!(matches!(
+            decide_recovery(catalog, None, Some("buoy"), None, None),
+            RecoveryDecision::Choose(options) if options.len() == 1 && options[0].id == "buoy"
+        ));
+        let (product, board) = catalog.by_wire(2, 2).unwrap();
+        assert_eq!(
+            decide_recovery(catalog, None, Some(&product.id), Some(&board.id), None),
+            RecoveryDecision::Proceed {
+                product: 2,
+                board: 2
+            }
+        );
+    }
+
+    #[test]
+    fn recovery_requires_an_explicit_product_for_the_shared_rp2040_ids() {
         let expected = RecoveryDecision::Proceed {
             product: 1,
             board: 2,
         };
         for usb in [Some((0x2E8A, 0x000A)), None] {
+            let RecoveryDecision::Choose(choices) =
+                decide_recovery(Catalog::embedded(), usb, None, None, None)
+            else {
+                panic!("the USB ids cannot identify a product")
+            };
+            assert!(choices
+                .iter()
+                .any(|choice| choice.id == "pip" && choice.board == "rp2040-zero"));
+            assert!(choices
+                .iter()
+                .any(|choice| choice.id == "buoy" && choice.board == "rp2040-zero"));
             assert_eq!(
-                decide_recovery(Catalog::embedded(), usb, None, None, None),
+                decide_recovery(
+                    Catalog::embedded(),
+                    usb,
+                    Some("pip"),
+                    Some("rp2040-zero"),
+                    None
+                ),
                 expected
             );
         }
+        assert_eq!(
+            decide_recovery(
+                Catalog::embedded(),
+                Some((0x2E8A, 0x000A)),
+                Some("pip"),
+                None,
+                None
+            ),
+            expected
+        );
         // The C3 board has no firmware, so its USB id never nominates a restore target.
         assert_eq!(
             decide_recovery(

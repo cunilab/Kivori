@@ -198,11 +198,14 @@ fn smoke(mut sandbox: Sandbox, output: PathBuf) -> Result<(), String> {
     {
         return Err(format!("Unexpected device internals: {internals:?}"));
     }
-    let (product, board) = Catalog::embedded()
-        .products()
+    let product = Catalog::embedded()
+        .product("pip")
+        .ok_or("The simulator product is not in the catalog")?;
+    let board = product
+        .boards
         .iter()
-        .find_map(|p| p.boards.iter().find(|b| b.id == board_id).map(|b| (p, b)))
-        .ok_or("The virtual board is not in the catalog")?;
+        .find(|board| board.id == board_id)
+        .ok_or("The virtual board is not in the simulator product")?;
     let identity = sandbox.device_identity().ok_or("Device identity missing")?;
     if identity.product != product.display_name
         || identity.board != board.display_name

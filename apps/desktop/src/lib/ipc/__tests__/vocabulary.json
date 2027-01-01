@@ -12,6 +12,22 @@
     "switchView",
     "macro"
   ],
+  "aiHookStates": ["notInstalled", "installed", "outdated", "unreadable"],
+  "aiHookTrust": ["trusted", "off", "needed"],
+  "aiNameMax": 16,
+  "aiProviders": ["claude", "codex", "antigravity", "opencode"],
+  "aiSessionStates": ["idle", "working", "needsYou", "finished", "failed"],
+  "aiUsageProblems": [
+    "notInstalled",
+    "signedOut",
+    "timeout",
+    "noAnswer",
+    "badFormat",
+    "noLimits",
+    "costReported",
+    "failed"
+  ],
+  "aiWindowKinds": ["fiveHour", "weekly", "scoped", "other", "monthly", "budget"],
   "capabilityNames": [
     "mascotInteraction",
     "physicalInputV1",
@@ -34,7 +50,12 @@
     "profilePickerV1",
     "holdRingV1",
     "knobHoldV1",
-    "heldTurnModeV1"
+    "heldTurnModeV1",
+    "buoyLinkV1",
+    "buoyDisplaysV1",
+    "usageTokensV1",
+    "usageLimitStatusV1",
+    "usageScreenV1"
   ],
   "chipModels": ["esp32c3", "rp2040"],
   "controlLayouts": ["rotary-three-button"],
@@ -71,10 +92,14 @@
     "writeFailed",
     "timeout",
     "cancelled",
+    "writeInterrupted",
     "imageUnavailable",
     "reconnectTimedOut",
     "wrongProduct",
     "chooseProduct",
+    "recoveryChanged",
+    "usbSocketUnavailable",
+    "bootDriveUnconfirmed",
     "unknown"
   ],
   "hostAvailability": ["available", "unsupported", "unavailable"],

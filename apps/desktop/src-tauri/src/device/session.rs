@@ -83,7 +83,14 @@ impl Default for SessionConfig {
                 .union(Capabilities::PROFILE_PICKER_V1)
                 .union(Capabilities::HOLD_RING_V1)
                 .union(Capabilities::KNOB_HOLD_V1)
-                .union(Capabilities::HELD_TURN_MODE_V1),
+                .union(Capabilities::HELD_TURN_MODE_V1)
+                .union(Capabilities::BUOY_LINK_V1)
+                .union(Capabilities::BUOY_ATTENTION_V1)
+                .union(Capabilities::BUOY_DISPLAYS_V1)
+                .union(Capabilities::USAGE_SCREEN_V1)
+                .union(Capabilities::USAGE_MEDIA_V1)
+                .union(Capabilities::USAGE_TOKENS_V1)
+                .union(Capabilities::USAGE_LIMIT_STATUS_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -123,6 +130,12 @@ pub struct SessionDiagnostics {
     pub device_errors: u32,
 }
 
+/// A display control the board asked for, with the earliest it can have arrived.
+pub type QueuedControl = (
+    kivori_protocol::buoy::displays::Control,
+    Option<std::time::Instant>,
+);
+
 /// The desktop side of a device session.
 pub struct Session {
     config: SessionConfig,
@@ -145,6 +158,10 @@ pub struct Session {
     pending_inputs: Vec<InputEvent>,
     /// Picks the device made in its profile picker since the last [`Self::take_profile_picks`].
     pending_picks: Vec<ProfilePick>,
+    pending_buoy_actions: heapless::Vec<kivori_protocol::buoy::Action, 8>,
+    pending_buoy_controls: heapless::Vec<QueuedControl, 8>,
+    usage_screen: Option<kivori_protocol::usage_screen::Report>,
+    discard_disposable_frame: bool,
     last_mascot_action_applied: Option<MascotActionApplied>,
     connection_generation: u32,
     activity: Vec<SessionActivity>,
@@ -152,6 +169,8 @@ pub struct Session {
     /// clock of its own.
     host_ms: u32,
     host_instant: Option<std::time::Instant>,
+    /// Last time the port was empty between packets. A partial packet keeps its original bound.
+    drained_at: Option<std::time::Instant>,
     /// Device-to-host clock offset learned from `Pong`s. Connection-scoped like
     /// `current_session`: the device clock restarts with the device.
     device_clock: DeviceClock,
@@ -196,11 +215,16 @@ impl Session {
             negotiated_caps: Capabilities::NONE,
             pending_inputs: Vec::new(),
             pending_picks: Vec::new(),
+            pending_buoy_actions: heapless::Vec::new(),
+            pending_buoy_controls: heapless::Vec::new(),
+            usage_screen: None,
+            discard_disposable_frame: false,
             last_mascot_action_applied: None,
             connection_generation: 0,
             activity: Vec::new(),
             host_ms: 0,
             host_instant: None,
+            drained_at: None,
             device_clock: DeviceClock::default(),
             diagnostics: SessionDiagnostics::default(),
             internals: None,
@@ -293,9 +317,150 @@ impl Session {
     /// Baseline state synchronization is unavailable until identity resolves, or in recovery-only firmware.
     #[must_use]
     pub fn can_sync_state(&self) -> bool {
+        let Some((product, _)) = self.identity().and_then(|identity| identity.resolve()) else {
+            return false;
+        };
+        self.negotiated_caps != Capabilities::PRODUCT_IDENTITY_V1
+            && (!product
+                .required_capabilities
+                .iter()
+                .any(|cap| cap == "BUOY_LINK_V1")
+                || self
+                    .negotiated_caps
+                    .contains(Capabilities::MASCOT_INTERACTION))
+    }
+
+    /// A confirmed session that can exchange usage, agents and action results.
+    #[must_use]
+    pub fn supports_buoy(&self) -> bool {
         self.identity()
-            .is_some_and(|identity| identity.resolve().is_some())
-            && self.effective_caps() != Capabilities::PRODUCT_IDENTITY_V1
+            .and_then(|identity| identity.resolve())
+            .is_some_and(|(product, _)| {
+                product
+                    .required_capabilities
+                    .iter()
+                    .any(|cap| cap == "BUOY_LINK_V1")
+            })
+            && self
+                .negotiated_caps
+                .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
+    }
+
+    /// A confirmed session with the 0.7 display extension.
+    #[must_use]
+    pub fn supports_buoy_displays(&self) -> bool {
+        self.supports_buoy()
+            && self
+                .negotiated_caps
+                .contains(Capabilities::BUOY_DISPLAYS_V1)
+    }
+
+    pub fn supports_usage_tokens(&self) -> bool {
+        self.negotiated_caps.contains(Capabilities::USAGE_TOKENS_V1)
+    }
+
+    pub fn supports_usage_limit_status(&self) -> bool {
+        self.negotiated_caps
+            .contains(Capabilities::USAGE_LIMIT_STATUS_V1)
+    }
+
+    pub fn supports_usage_media(&self) -> bool {
+        self.supports_buoy_displays() && self.negotiated_caps.contains(Capabilities::USAGE_MEDIA_V1)
+    }
+
+    /// Sends an optional peak after the normal link work. Never waits for another write slot.
+    pub fn send_usage_media_level<L: SerialLink>(&mut self, link: &mut L, peak: u8) {
+        use kivori_protocol::buoy::displays::MediaLevel;
+        let Some(session) = self.current_session.filter(|_| self.supports_usage_media()) else {
+            return;
+        };
+        if self.discard_disposable_frame {
+            return;
+        }
+        let mut wire = heapless::Vec::new();
+        if encode_message(
+            &Message::UsageMediaLevel(MediaLevel { session, peak }),
+            self.config.protocol_version,
+            self.tx_seq,
+            &mut wire,
+        )
+        .is_ok()
+        {
+            if let Some(written) = link.write_disposable(&wire) {
+                self.tx_seq = self.tx_seq.wrapping_add(1);
+                self.discard_disposable_frame = written < wire.len();
+            }
+        }
+    }
+
+    /// Sends usage display data for the confirmed session. Periodic data uses the same
+    /// silent send path as heartbeat and desk status.
+    pub fn send_buoy<L: SerialLink>(
+        &mut self,
+        link: &mut L,
+        message: &Message,
+    ) -> Result<(), SessionError<L::Error>> {
+        let nonce = match message {
+            Message::BuoyUsage(msg) => msg.session,
+            Message::BuoyAgents(msg) => msg.session,
+            Message::BuoyTime(msg) => msg.session,
+            Message::BuoyAlert(msg) => msg.session,
+            Message::BuoyResult(msg) => msg.session,
+            Message::BuoySettings(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyUsageDetails(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyMedia(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyLoad(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyWelcome(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BuoyControlResult(msg) if self.supports_buoy_displays() => msg.session,
+            _ => return Ok(()),
+        };
+        if self.supports_buoy() && self.current_session == Some(nonce) {
+            if let Message::BuoyControlResult(mut result) = *message {
+                if !self.supports_usage_media() {
+                    result.status = result.status.for_legacy_media();
+                    return self.send(link, &Message::BuoyControlResult(result));
+                }
+            }
+            if let Message::BuoyResult(result) = *message {
+                use kivori_protocol::buoy::ResultKind;
+                if result.kind == ResultKind::KivoriWaiting
+                    && !self
+                        .negotiated_caps
+                        .contains(Capabilities::BUOY_ATTENTION_V1)
+                {
+                    return self.send(
+                        link,
+                        &Message::BuoyResult(kivori_protocol::buoy::Result {
+                            kind: ResultKind::Unavailable,
+                            ..result
+                        }),
+                    );
+                }
+            }
+            self.send(link, message)?;
+        }
+        Ok(())
+    }
+
+    /// Takes the current connection's requests. A full queue relies on the device's bounded retry.
+    pub fn take_buoy_actions(&mut self) -> heapless::Vec<kivori_protocol::buoy::Action, 8> {
+        std::mem::take(&mut self.pending_buoy_actions)
+    }
+
+    /// Takes the current connection's queued Part 2 requests. A request is read some time after it
+    /// arrived, so what limits its lifetime counts from the time that comes with it.
+    pub fn take_buoy_controls(&mut self) -> heapless::Vec<QueuedControl, 8> {
+        std::mem::take(&mut self.pending_buoy_controls)
+    }
+
+    pub fn take_usage_screen(&mut self) -> Option<kivori_protocol::usage_screen::Report> {
+        self.usage_screen.take()
+    }
+
+    /// Sequence assigned to the next outbound frame, for matching a usage snapshot to its details.
+    #[must_use]
+    pub const fn next_outbound_sequence(&self) -> u16 {
+        self.tx_seq
     }
 
     /// Which product and board the connected device is. `None` with no session, and while a device
@@ -430,6 +595,9 @@ impl Session {
                 }
             };
             if n == 0 {
+                if self.rx.is_empty() && !self.discard_rx {
+                    self.drained_at = self.host_instant;
+                }
                 break;
             }
             for &byte in &chunk[..n] {
@@ -1107,6 +1275,24 @@ impl Session {
             {
                 self.build = Some(report);
             }
+            Message::BuoyAction(action)
+                if self.current_session == Some(action.session) && self.supports_buoy() =>
+            {
+                let _ = self.pending_buoy_actions.push(action);
+            }
+            Message::BuoyControl(control)
+                if self.current_session == Some(control.session)
+                    && self.supports_buoy_displays() =>
+            {
+                let _ = self.pending_buoy_controls.push((control, self.drained_at));
+            }
+            Message::UsageScreen(report)
+                if self.current_session == Some(report.session)
+                    && self.negotiated_caps.contains(Capabilities::USAGE_SCREEN_V1)
+                    && self.supports_buoy_displays() =>
+            {
+                self.usage_screen = Some(report);
+            }
             // The device is ending the session: no connection, no session identity.
             Message::Bye(_) => {
                 self.clear_session_identity();
@@ -1163,6 +1349,20 @@ impl Session {
         link: &mut L,
         message: &Message,
     ) -> Result<(), SessionError<L::Error>> {
+        if self.discard_disposable_frame {
+            // Close a partial COBS packet before sending the next required frame.
+            match link.write(&[0]) {
+                Ok(1) => self.discard_disposable_frame = false,
+                Ok(_) => {
+                    self.clear_session_identity();
+                    return Err(SessionError::WriteZero);
+                }
+                Err(error) => {
+                    self.clear_session_identity();
+                    return Err(SessionError::Transport(error));
+                }
+            }
+        }
         let mut wire: heapless::Vec<u8, MAX_WIRE> = heapless::Vec::new();
         if encode_message(
             message,
@@ -1201,8 +1401,12 @@ impl Session {
         self.negotiated_caps = Capabilities::NONE;
         self.pending_inputs.clear();
         self.pending_picks.clear();
+        self.pending_buoy_actions.clear();
+        self.pending_buoy_controls.clear();
+        self.usage_screen = None;
         self.rx.clear();
         self.discard_rx = false;
+        self.drained_at = None;
         self.reported = None;
         self.last_mascot_action_applied = None;
         self.heartbeat = HeartbeatMonitor::default();

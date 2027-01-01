@@ -267,11 +267,12 @@ describe('ControlsPage', { timeout: 20_000 }, () => {
     await screen.findByTestId('gesture-press');
     const mark = within(row('press')).getByLabelText('Kivori can confirm this worked');
     expect(mark).toHaveAttribute('data-verification', 'confirmed');
+    // Checked before the other tab opens: that removes this row.
+    expect(within(row('press')).queryByText('Result unknown')).toBeNull();
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Left button' }));
     expect(
       within(row('button1')).getByLabelText('Kivori can’t tell whether this worked'),
     ).toHaveAttribute('data-verification', 'unverified');
-    expect(within(row('press')).queryByText('Result unknown')).toBeNull();
   });
 
   it('marks an edited Press as Custom and Reset brings the built-in back', async () => {

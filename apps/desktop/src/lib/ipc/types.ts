@@ -39,6 +39,14 @@ export interface DeviceIdentityDto {
 
 /** Physical layouts that the desktop can illustrate. */
 export const CONTROL_LAYOUTS = ['rotary-three-button'] as const;
+export const DESKTOP_FEATURES = [
+  'controls',
+  'display',
+  'usage-displays',
+  'ai-accounts',
+  'touch',
+] as const;
+export type DesktopFeature = (typeof DESKTOP_FEATURES)[number];
 
 /** Customer metadata from the compiled catalog. It never authorizes live features. */
 export interface ProductPresentationDto {
@@ -48,6 +56,13 @@ export interface ProductPresentationDto {
   art: string | null;
   /** Recognized physical control arrangement; null when none is declared. */
   controlLayout: (typeof CONTROL_LAYOUTS)[number] | null;
+  desktopFeatures?: readonly DesktopFeature[];
+  recognitionHint?: string | null;
+}
+
+export interface DeviceCatalogDto {
+  remembered: ProductPresentationDto | null;
+  announced: ProductPresentationDto[];
 }
 
 /** Which exact firmware build a device runs; only a device that reports it has one. */
@@ -84,10 +99,14 @@ export const FLASH_FAILURES = [
   'writeFailed',
   'timeout',
   'cancelled',
+  'writeInterrupted',
   'imageUnavailable',
   'reconnectTimedOut',
   'wrongProduct',
   'chooseProduct',
+  'recoveryChanged',
+  'usbSocketUnavailable',
+  'bootDriveUnconfirmed',
   'unknown',
 ] as const;
 export type FlashFailure = (typeof FLASH_FAILURES)[number];
@@ -209,7 +228,16 @@ export interface FirmwareStatusDto {
   /** Both names; set only with the `wrongProduct` failure. */
   wrongProduct: { device: string; image: string } | null;
   /** The product/board pairs to pick from; set only with the `chooseProduct` failure. */
-  restoreChoices: { id: string; name: string; board: string; boardName: string }[];
+  restoreChoices: {
+    questionId: number;
+    id: string;
+    name: string;
+    board: string;
+    boardName: string;
+    model?: string | null;
+    recognitionHint?: string | null;
+    art?: string | null;
+  }[];
 }
 
 export const CAPABILITY_NAMES = [
@@ -235,6 +263,11 @@ export const CAPABILITY_NAMES = [
   'holdRingV1',
   'knobHoldV1',
   'heldTurnModeV1',
+  'buoyLinkV1',
+  'buoyDisplaysV1',
+  'usageTokensV1',
+  'usageLimitStatusV1',
+  'usageScreenV1',
 ] as const;
 export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
 
@@ -887,3 +920,186 @@ export interface AnimationTimeline {
   idleLife?: { personality: MascotPersonality; selfPlay: boolean };
 }
 export const MAX_ANIMATION_EVENTS = 256;
+
+export const BUOY_DISPLAYS = ['usage', 'clock', 'agents', 'focus', 'music', 'load'] as const;
+export const BUOY_USAGE_FACES = [
+  'livingSeaB',
+  'livingSeaA',
+  'rings',
+  'fuelDial',
+  'allAccounts',
+  'willItLast',
+] as const;
+export const BUOY_CLOCK_FACES = ['digital', 'hands', 'clockWithUsage'] as const;
+export const BUOY_HOLD_ACTIONS = ['quiet', 'microphone', 'lock'] as const;
+export const BUOY_CLOCK_FORMATS = ['system', 'twelveHour', 'twentyFourHour'] as const;
+
+export type BuoyDisplay = (typeof BUOY_DISPLAYS)[number];
+type Six<T> = [T, T, T, T, T, T];
+
+export interface BuoySettingsDto {
+  order: Six<BuoyDisplay>;
+  /** Indexed by BUOY_DISPLAYS, not by the customized order. */
+  enabled: Six<boolean>;
+  usageFace: (typeof BUOY_USAGE_FACES)[number];
+  clockFace: (typeof BUOY_CLOCK_FACES)[number];
+  hold: (typeof BUOY_HOLD_ACTIONS)[number];
+  byItself: boolean;
+  welcome: boolean;
+  clockFormat: (typeof BUOY_CLOCK_FORMATS)[number];
+  brightness: number;
+  volume: number;
+}
+
+// AI accounts. The native core reads usage, receives agent events and owns every file; the
+// webview only shows the result. No prompt, reply or credential ever appears in these shapes.
+
+export const AI_PROVIDERS = ['claude', 'codex', 'antigravity', 'opencode'] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
+export const AI_TEST_ALERT_RESULTS = [
+  'received',
+  'disconnected',
+  'alertsOff',
+  'alreadyRunning',
+  'notReceived',
+] as const;
+export type AiTestAlertResult = (typeof AI_TEST_ALERT_RESULTS)[number];
+
+/** Which limit a window is. `scoped` is a narrower weekly limit (for example one model). */
+export const AI_WINDOW_KINDS = [
+  'fiveHour',
+  'weekly',
+  'scoped',
+  'other',
+  'monthly',
+  'budget',
+] as const;
+export type AiWindowKind = (typeof AI_WINDOW_KINDS)[number];
+
+export const AI_USAGE_PROBLEMS = [
+  'notInstalled',
+  'signedOut',
+  'timeout',
+  'noAnswer',
+  'badFormat',
+  'noLimits',
+  'costReported',
+  'failed',
+] as const;
+export type AiUsageProblem = (typeof AI_USAGE_PROBLEMS)[number];
+
+export const AI_HOOK_STATES = ['notInstalled', 'installed', 'outdated', 'unreadable'] as const;
+export type AiHookState = (typeof AI_HOOK_STATES)[number];
+export const AI_HOOK_TRUST = ['trusted', 'off', 'needed'] as const;
+export type AiHookTrust = (typeof AI_HOOK_TRUST)[number];
+
+export const AI_SESSION_STATES = ['idle', 'working', 'needsYou', 'finished', 'failed'] as const;
+export type AiSessionState = (typeof AI_SESSION_STATES)[number];
+
+export interface AiWindowDto {
+  kind: AiWindowKind;
+  /** The tool's own name for a `scoped` limit; `null` otherwise. */
+  label: string | null;
+  usedPercent: number;
+  /** Unix time in milliseconds; `null` when the tool gives none. */
+  resetsAt: number | null;
+  windowMinutes: number | null;
+}
+
+export interface AiUsageDto {
+  /** The last good reading, kept while `problem` explains why it is not newer. */
+  windows: AiWindowDto[];
+  tokensToday?: { total: number; cacheRead: number; cacheWrite: number };
+  tokensReadAt?: number;
+  tokensStale?: boolean;
+  unlimited?: boolean;
+  limitsUnavailable?: boolean;
+  readAt: number | null;
+  problem: AiUsageProblem | null;
+  stale: boolean;
+  reading: boolean;
+}
+
+export interface AiAccountDto {
+  id: string;
+  provider: AiProvider;
+  name: string;
+  /** `null` means the tool's default folder. */
+  folder: string | null;
+  usageEnabled: boolean;
+  alertsEnabled: boolean;
+  usage: AiUsageDto;
+  hooks: AiHookState;
+  /** Codex only: whether it will run the lines. `null` until it has been asked. */
+  hookTrust: AiHookTrust | null;
+  /** The oldest version alerts are made for, when the installed one is known to be older. */
+  alertsNeedVersion: string | null;
+  /** The settings file the alert lines live in. */
+  hookFile: string;
+  questionUpdate: boolean;
+  questionVersionUnknown: boolean;
+  lastEventAt: number | null;
+  /** A search found it and alerts were never turned on: the one question covers it. */
+  asksAlerts: boolean;
+}
+
+export interface AiSessionDto {
+  id: string;
+  accountId: string;
+  state: AiSessionState;
+  /** When this state began. */
+  since: number;
+  /** When the current piece of work began; `null` if Kivori did not see it start. */
+  startedAt: number | null;
+}
+
+/** The most accounts Kivori keeps. */
+export const AI_ACCOUNTS_MAX = 12;
+
+export const AI_SEARCH_STATES = ['never', 'running', 'done'] as const;
+export type AiSearchState = (typeof AI_SEARCH_STATES)[number];
+
+/** How the search for signed-in tools stands. */
+export interface AiSearchDto {
+  state: AiSearchState;
+  /** Folders for which the last search got no clear answer. */
+  unchecked: string[];
+  /** Folders a search does not ask about again, because asking may have cost something. */
+  costly: string[];
+  /** The list was full, so the last search did not ask about every folder. */
+  full: boolean;
+}
+
+export interface AiSnapshotDto {
+  accounts: AiAccountDto[];
+  sessions: AiSessionDto[];
+  search: AiSearchDto;
+}
+
+export interface AiHookPreviewDto {
+  accountId: string;
+  file: string;
+  /** Where the untouched original is copied, or `null` if no copy will be made. */
+  backup: string | null;
+  /** The lines Kivori would write. Empty when the file is current. */
+  lines: string;
+  /** Identifies the file as previewed; installing is refused if it changed since. */
+  fingerprint: string;
+}
+
+export interface AiNewAccount {
+  provider: AiProvider;
+  name: string;
+  folder: string | null;
+}
+
+export interface AiAccountChange {
+  id: string;
+  name: string;
+  usageEnabled: boolean;
+  alertsEnabled: boolean;
+}
+
+/** The longest account name that fits on the round usage display. */
+export const AI_NAME_MAX = 16;

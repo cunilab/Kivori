@@ -1,0 +1,5 @@
+# RP2040 = Cortex-M0+, so stable Rust and the thumbv6m target.
+[toolchain]
+channel = "stable"
+targets = ["thumbv6m-none-eabi"]
+components = ["rustfmt", "clippy"]

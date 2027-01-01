@@ -1,6 +1,104 @@
 //! CPU and RAM monitoring: OS probes supply raw counters, the math here turns them into the
 //! percentages and the high-load cue the device shows.
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComputerLockSupport {
+    #[cfg(any(windows, target_os = "linux"))]
+    Available,
+    #[cfg(target_os = "linux")]
+    Unavailable,
+    #[cfg(not(any(windows, target_os = "linux")))]
+    Unsupported,
+}
+
+pub fn computer_lock_support() -> ComputerLockSupport {
+    #[cfg(windows)]
+    return ComputerLockSupport::Available;
+    #[cfg(target_os = "linux")]
+    return if super::linux::host_events::lock_available() {
+        ComputerLockSupport::Available
+    } else {
+        ComputerLockSupport::Unavailable
+    };
+    #[cfg(not(any(windows, target_os = "linux")))]
+    ComputerLockSupport::Unsupported
+}
+
+pub fn local_at(unix_ms: u64) -> Option<kivori_protocol::buoy::LocalTime> {
+    #[cfg(windows)]
+    return super::windows::system::local_at(unix_ms);
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return unix_local_at(unix_ms);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = unix_ms;
+        None
+    }
+}
+
+pub fn local_date_at(unix_ms: u64) -> Option<chrono::NaiveDate> {
+    #[cfg(windows)]
+    {
+        let local = super::windows::system::local_system_time_at(unix_ms)?;
+        chrono::NaiveDate::from_ymd_opt(
+            i32::from(local.wYear),
+            u32::from(local.wMonth),
+            u32::from(local.wDay),
+        )
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let local = unix_local_tm(unix_ms)?;
+        chrono::NaiveDate::from_ymd_opt(
+            local.tm_year.checked_add(1900)?,
+            u32::try_from(local.tm_mon + 1).ok()?,
+            u32::try_from(local.tm_mday).ok()?,
+        )
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = unix_ms;
+        None
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn unix_local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
+    unix_local_at(crate::ai::now_ms())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn unix_local_at(unix_ms: u64) -> Option<kivori_protocol::buoy::LocalTime> {
+    use kivori_model::desk::ClockTime;
+    use kivori_protocol::buoy::LocalTime;
+
+    let tm = unix_local_tm(unix_ms)?;
+    Some(LocalTime {
+        time: ClockTime {
+            hour: tm.tm_hour.try_into().ok()?,
+            minute: tm.tm_min.try_into().ok()?,
+            second: u8::try_from(tm.tm_sec).ok()?.min(59),
+        },
+        month: (tm.tm_mon + 1).try_into().ok()?,
+        day: tm.tm_mday.try_into().ok()?,
+        weekday: if tm.tm_wday == 0 {
+            7
+        } else {
+            tm.tm_wday.try_into().ok()?
+        },
+    })
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn unix_local_tm(unix_ms: u64) -> Option<libc::tm> {
+    let now = libc::time_t::try_from(unix_ms / 1000).ok()?;
+    // SAFETY: all-zero is valid for the integers and null pointer in `tm`.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: the input and output pointers are valid for the call.
+    (!unsafe { libc::localtime_r(&now, &mut tm) }.is_null()).then_some(tm)
+}
+
 /// Cumulative CPU time counters since boot, in any unit, as long as both samples use the same one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CpuTimes {
@@ -99,6 +197,12 @@ impl<P: SystemProbe> SystemMonitor<P> {
             ram_percent: self.probe.ram_percent(),
             high_load: self.high_load,
         }
+    }
+
+    pub fn reset(&mut self) {
+        self.prev = None;
+        self.high_streak = 0;
+        self.high_load = false;
     }
 
     /// Unknown CPU clears the cue: Kivori never keeps showing load it can no longer observe.

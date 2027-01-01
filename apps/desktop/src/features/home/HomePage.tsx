@@ -43,7 +43,7 @@ import { LinkHealth } from './LinkHealth';
 import { TONE_BAR, TONE_TEXT, meterTone } from './meter-tone';
 import { cn } from '@kivori/ui/lib/utils';
 
-export type NavigateTo = (page: 'display' | 'device') => void;
+export type NavigateTo = (page: 'display' | 'device' | 'settings') => void;
 
 const t = strings.home;
 
@@ -192,6 +192,17 @@ function Hero({
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
+            {unknownIdentity && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  openPageTab('settings', 'updates');
+                  onNavigate('settings');
+                }}
+              >
+                {t.hero.appUpdates}
+              </Button>
+            )}
             {ui === 'incompatible' || unknownIdentity || recovery ? (
               <Button onClick={() => onNavigate('device')}>
                 <Zap data-icon="inline-start" aria-hidden="true" />

@@ -22,8 +22,8 @@ export default function PrivacyPage(): ReactElement {
         <p className="lead mt-6">
           Kivori's controls work offline without an account. On Windows, the app checks GitHub for
           updates after startup and once a day while it is running. You can turn these checks off.
-          The app sends no IDs or usage data. GitHub sees your IP address when the app connects. On
-          Mac, you install updates by hand.
+          These checks send no IDs or usage data. GitHub sees your IP address when the app connects.
+          On Mac, you install updates by hand.
         </p>
 
         <h2 className="mt-14 font-display text-2xl font-semibold tracking-tight sm:text-3xl">

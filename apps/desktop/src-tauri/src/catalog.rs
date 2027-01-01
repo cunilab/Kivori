@@ -31,6 +31,17 @@ pub enum ControlLayout {
     RotaryThreeButton,
 }
 
+/// Desktop pages and tasks a product uses. Live actions still need session capabilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DesktopFeature {
+    Controls,
+    Display,
+    UsageDisplays,
+    AiAccounts,
+    Touch,
+}
+
 /// The firmware bundled for one board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundledFirmware {
@@ -114,10 +125,16 @@ pub struct Product {
     pub short_name: String,
     /// Model code printed on the unit and its box ("AB-C1").
     pub model: String,
-    /// Product picture, relative to the product directory (none yet when empty).
+    /// Desktop product picture, relative to the product directory.
     pub image: Option<String>,
     /// Optional catalog-declared physical control arrangement.
     pub control_layout: Option<ControlLayout>,
+    /// Whether to show the product before a device connects.
+    pub announced: bool,
+    /// A physical clue for identifying the correct product during recovery.
+    pub recognition_hint: Option<String>,
+    /// Optional pages in sidebar order, between Home and Device.
+    pub desktop_features: Vec<DesktopFeature>,
     /// Names of the capabilities every unit must negotiate.
     pub required_capabilities: Vec<String>,
     /// The boards this product ships on.
@@ -162,7 +179,18 @@ struct RawProduct {
     #[serde(default)]
     image: String,
     #[serde(default)]
+    desktop_image: String,
+    #[serde(default)]
     control_layout: Option<ControlLayout>,
+    // The website generator owns this setting. Desktop uses the complete catalog.
+    #[serde(default, rename = "public_catalog")]
+    _public_catalog: Option<bool>,
+    #[serde(default)]
+    announced: bool,
+    #[serde(default)]
+    recognition_hint: Option<String>,
+    #[serde(default)]
+    desktop_features: Vec<DesktopFeature>,
     required_capabilities: Vec<String>,
     boards: BTreeMap<String, RawBoard>,
 }
@@ -286,11 +314,18 @@ impl Catalog {
                     raw.model
                 ));
             }
-            if !raw.image.is_empty() && !raw.image.strip_suffix(".png").is_some_and(valid_id) {
-                return err(format!(
-                    "product `{id}` image must be a lowercase kebab-case .png filename"
-                ));
+            for (field, image) in [("image", &raw.image), ("desktop_image", &raw.desktop_image)] {
+                if !image.is_empty() && !image.strip_suffix(".png").is_some_and(valid_id) {
+                    return err(format!(
+                        "product `{id}` {field} must be a lowercase kebab-case .png filename"
+                    ));
+                }
             }
+            let desktop_image = if raw.desktop_image.is_empty() {
+                raw.image
+            } else {
+                raw.desktop_image
+            };
             let mut boards = Vec::new();
             for (board_id, board) in raw.boards {
                 let Some(&board_number) = registry.boards.get(&board_id) else {
@@ -334,14 +369,26 @@ impl Catalog {
             if boards.is_empty() {
                 return err(format!("product `{id}` lists no boards"));
             }
+            if raw
+                .desktop_features
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != raw.desktop_features.len()
+            {
+                return err(format!("product `{id}` repeats a desktop feature"));
+            }
             out.push(Product {
                 id: id.to_string(),
                 number,
                 display_name: raw.display_name,
                 short_name: raw.short_name,
                 model: raw.model,
-                image: (!raw.image.is_empty()).then_some(raw.image),
+                image: (!desktop_image.is_empty()).then_some(desktop_image),
                 control_layout: raw.control_layout,
+                announced: raw.announced,
+                recognition_hint: raw.recognition_hint,
+                desktop_features: raw.desktop_features,
                 required_capabilities: raw.required_capabilities,
                 boards,
             });
@@ -413,6 +460,18 @@ mod tests {
     }
 
     #[test]
+    fn desktop_features_can_be_declared_for_a_catalog_product() {
+        let base = product("c3-supermini");
+        let with_features = base.replace(
+            "required_capabilities = []",
+            "required_capabilities = []\nannounced = true\nrecognition_hint = 'Round screen'\ndesktop_features = ['usage-displays', 'ai-accounts', 'touch']",
+        );
+        assert!(parse(REG, &with_features).is_ok());
+        assert!(parse(REG, &with_features.replace("'touch'", "'usage-displays'")).is_err());
+        assert!(parse(REG, &with_features.replace("'touch'", "'typo'")).is_err());
+    }
+
+    #[test]
     fn build_metadata_is_optional_but_validated_when_present() {
         let base = product("c3-supermini");
         assert!(parse(REG, &base).is_ok());
@@ -449,7 +508,12 @@ mod tests {
         assert_eq!(legacy.id, "c3-supermini");
         assert!(legacy.flash.is_none() && legacy.firmware.is_none());
         // Both boards' USB ids stay allowlisted: C3 units and the v1 virtual device still connect.
-        assert_eq!(catalog.usb_ids(), vec![(0x303A, 0x1001), (0x2E8A, 0x000A)]);
+        let mut usb = catalog.usb_ids();
+        usb.sort_unstable();
+        assert_eq!(usb, vec![(0x2E8A, 0x000A), (0x303A, 0x1001)]);
+        let (buoy, buoy_board) = catalog.by_wire(2, 2).expect("Buoy on rp2040-zero");
+        assert_eq!(buoy.id, "buoy");
+        assert_eq!(buoy_board.usb, board.usb);
         assert_eq!(catalog.by_wire(1, 3), None);
         assert_eq!(catalog.by_wire(0, 0), None);
         assert!(catalog.product("pip").is_some());

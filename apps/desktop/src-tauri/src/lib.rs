@@ -6,6 +6,7 @@
 
 pub mod action;
 pub mod activity;
+pub mod ai;
 pub mod catalog;
 #[cfg(test)]
 #[path = "../catalog_art.rs"]
@@ -97,6 +98,9 @@ pub fn run() {
                 }
                 None => {}
             }
+            if config_store.usage_display_recovered() {
+                activity_log.record(activity::ActivityEventKind::ConfigRecovered, None);
+            }
             let resolved = config_store.resolved();
             let desk_status = std::sync::Arc::new(std::sync::Mutex::new(
                 ipc::dto::initial_desk_status(&resolved),
@@ -144,6 +148,21 @@ pub fn run() {
             );
             // After the device thread exists, so the first lock or sleep notice has a reader.
             app.manage(runtime::state::HostEventsHandle::start(host_tx));
+            // AI accounts and agent events (ADR-0020). Nothing here waits for a tool.
+            let ai_handle = app.handle().clone();
+            let home = app.path().home_dir().ok();
+            app.manage(ai::service::AiService::start(
+                ai::service::Places {
+                    // Without a home folder the tools' default folders are unknown: save nothing.
+                    data: home
+                        .as_ref()
+                        .and_then(|_| app.path().app_local_data_dir().ok()),
+                    home: home.unwrap_or_default(),
+                    program: ai::this_program(),
+                    around: ai::discovery::Around::here(app.path().config_dir().ok()),
+                },
+                Box::new(move |snapshot| ipc::events::emit_ai_snapshot(&ai_handle, snapshot)),
+            ));
             // The first check is 30 s away: startup never waits on the network.
             updater::start(app.handle(), updates, knob_gesture, auto_update_check);
             runtime::lifecycle::build_tray(app.handle())?;
@@ -169,12 +188,28 @@ pub fn run() {
         ipc::gnome::gnome_shortcut_policy,
         ipc::gnome::enable_gnome_focus,
         ipc::gnome::logout_gnome,
+        ipc::ai::get_ai_snapshot,
+        ipc::ai::search_ai_accounts,
+        ipc::ai::add_ai_account,
+        ipc::ai::update_ai_account,
+        ipc::ai::remove_ai_account,
+        ipc::ai::refresh_ai_usage,
+        ipc::ai::test_ai_alert,
+        ipc::ai::preview_ai_hooks,
+        ipc::ai::install_ai_hooks,
+        ipc::ai::remove_ai_hooks,
+        ipc::ai::retry_ai_hook_trust,
         ipc::commands::get_app_info,
         ipc::commands::app_ready,
         ipc::commands::get_connection_status,
+        ipc::commands::get_device_catalog,
         ipc::commands::list_states,
         ipc::commands::set_desired_state,
         ipc::commands::get_config,
+        ipc::commands::get_buoy_settings,
+        ipc::commands::set_buoy_settings,
+        ipc::commands::get_computer_lock_support,
+        ipc::usage_screen::get_usage_screen,
         ipc::commands::get_onboarding,
         ipc::commands::complete_onboarding,
         ipc::commands::restart_onboarding,
@@ -212,6 +247,7 @@ pub fn run() {
         ipc::commands::get_device_internals,
         ipc::commands::flash_firmware,
         ipc::commands::restore_firmware,
+        ipc::commands::dismiss_firmware_restore_choice,
         ipc::commands::render_preview_frame,
         ipc::commands::mirror_state,
         ipc::commands::get_desk_status,
@@ -242,12 +278,28 @@ pub fn run() {
         ipc::gnome::gnome_shortcut_policy,
         ipc::gnome::enable_gnome_focus,
         ipc::gnome::logout_gnome,
+        ipc::ai::get_ai_snapshot,
+        ipc::ai::search_ai_accounts,
+        ipc::ai::add_ai_account,
+        ipc::ai::update_ai_account,
+        ipc::ai::remove_ai_account,
+        ipc::ai::refresh_ai_usage,
+        ipc::ai::test_ai_alert,
+        ipc::ai::preview_ai_hooks,
+        ipc::ai::install_ai_hooks,
+        ipc::ai::remove_ai_hooks,
+        ipc::ai::retry_ai_hook_trust,
         ipc::commands::get_app_info,
         ipc::commands::app_ready,
         ipc::commands::get_connection_status,
+        ipc::commands::get_device_catalog,
         ipc::commands::list_states,
         ipc::commands::set_desired_state,
         ipc::commands::get_config,
+        ipc::commands::get_buoy_settings,
+        ipc::commands::set_buoy_settings,
+        ipc::commands::get_computer_lock_support,
+        ipc::usage_screen::get_usage_screen,
         ipc::commands::get_onboarding,
         ipc::commands::complete_onboarding,
         ipc::commands::restart_onboarding,
@@ -285,6 +337,7 @@ pub fn run() {
         ipc::commands::get_device_internals,
         ipc::commands::flash_firmware,
         ipc::commands::restore_firmware,
+        ipc::commands::dismiss_firmware_restore_choice,
         ipc::commands::get_desk_status,
         ipc::commands::pin_profile,
         ipc::commands::set_display_mode,
@@ -313,6 +366,9 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
                 use tauri::Manager;
                 app_handle.state::<runtime::state::AppState>().shutdown();
+                if let Some(ai) = app_handle.try_state::<ai::service::AiService>() {
+                    ai.shutdown();
+                }
             }
             // macOS Dock click while the window is hidden (FR-030 re-activate).
             #[cfg(target_os = "macos")]

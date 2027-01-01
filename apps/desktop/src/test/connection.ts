@@ -15,6 +15,7 @@ export function connectionFixture(
         model: 'KV-P1',
         art: null,
         controlLayout: 'rotary-three-button',
+        desktopFeatures: ['controls', 'display'],
       },
       firmwareVersion: '0.1.0',
       protocolVersion: { major: 0, minor: 1 },

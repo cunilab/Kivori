@@ -36,8 +36,7 @@ use crate::platform::{InputGuard, MediaKey, MediaObserver, NowPlaying};
 const MPRIS_PREFIX: &str = "org.mpris.MediaPlayer2.";
 const MPRIS_PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
-const POLL_SLICES: u32 = 10;
-const SLICE: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_secs(1);
 /// A player that does not answer a call within this is skipped for the poll.
 const CALL_TIMEOUT: Duration = Duration::from_millis(750);
 /// The whole observer poll (discovery of every player) is bounded by this.
@@ -404,7 +403,7 @@ impl Default for Mpris {
 }
 
 type View = (Option<MediaStatus>, Option<NowPlaying>);
-type Shared = Arc<Mutex<View>>;
+type Shared = Arc<Mutex<(View, Instant)>>;
 
 /// Observes playback through MPRIS on a `kivori-media` thread that stops when this is dropped.
 pub struct LinuxMediaObserver {
@@ -416,7 +415,7 @@ pub struct LinuxMediaObserver {
 impl LinuxMediaObserver {
     #[must_use]
     pub fn new(mpris: Arc<Mpris>) -> Self {
-        let view: Shared = Arc::new(Mutex::new((None, None)));
+        let view: Shared = Arc::new(Mutex::new(((None, None), Instant::now())));
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_view, thread_stop) = (Arc::clone(&view), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
@@ -432,6 +431,7 @@ impl Drop for LinuxMediaObserver {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }
@@ -439,24 +439,25 @@ impl Drop for LinuxMediaObserver {
 
 impl MediaObserver for LinuxMediaObserver {
     fn status(&self) -> Option<MediaStatus> {
-        self.view.lock().expect("media view mutex").0
+        self.status_reading().map(|(status, _)| status)
+    }
+
+    fn status_reading(&self) -> Option<(MediaStatus, Instant)> {
+        let (view, at) = &*self.view.lock().expect("media view mutex");
+        view.0.map(|status| (status, *at))
     }
 
     fn now_playing(&self) -> Option<NowPlaying> {
-        self.view.lock().expect("media view mutex").1.clone()
+        self.view.lock().expect("media view mutex").0 .1.clone()
     }
 }
 
 fn poll_loop(mpris: &Mpris, shared: &Shared, stop: &AtomicBool) {
     while !stop.load(Ordering::SeqCst) {
+        let at = Instant::now();
         let next = mpris.observe();
-        *shared.lock().expect("media view mutex") = next;
-        for _ in 0..POLL_SLICES {
-            if stop.load(Ordering::SeqCst) {
-                return;
-            }
-            std::thread::sleep(SLICE);
-        }
+        *shared.lock().expect("media view mutex") = (next, at);
+        std::thread::park_timeout(POLL);
     }
 }
 

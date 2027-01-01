@@ -31,8 +31,8 @@ use super::pulse::{
     join_within, Conn, Event, Link, Source, SourceOutput, CALL_DEADLINE, JOIN_DEADLINE, UNREACHABLE,
 };
 use crate::platform::{
-    ActionAvailability, BackendError, ChangeOrigin, ConfirmationClass, MicBackend, MicChange,
-    MicDevice, MicMute,
+    ActionAvailability, BackendError, ChangeOrigin, ConfirmationClass, InputGuard, MicBackend,
+    MicChange, MicDevice, MicMute,
 };
 
 const SETTLE: Duration = Duration::from_millis(30);
@@ -59,7 +59,11 @@ impl Health {
 
 enum Command {
     Devices(Sender<Result<Vec<MicDevice>, BackendError>>),
-    SetMute(bool, Sender<Result<Vec<MicDevice>, BackendError>>),
+    SetMute(
+        bool,
+        InputGuard,
+        Sender<Result<Vec<MicDevice>, BackendError>>,
+    ),
     Event,
     Shutdown,
 }
@@ -165,8 +169,8 @@ impl MicBackend for LinuxMicBackend {
         self.call(Command::Devices)
     }
 
-    fn set_mute(&self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
-        self.call(|reply| Command::SetMute(muted, reply))
+    fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError> {
+        self.call(|reply| Command::SetMute(muted, guard, reply))
     }
 
     fn in_use(&self) -> Option<bool> {
@@ -309,14 +313,23 @@ impl Mic {
         Ok(mics)
     }
 
-    /// Mutes (or unmutes) `mics` and returns them as read back.
-    fn write(&mut self, mics: &[Source], muted: bool) -> Result<Vec<Source>, BackendError> {
+    /// Mutes (or unmutes) `mics`, as long as the guard allows each write.
+    fn write(
+        &mut self,
+        mics: &[Source],
+        muted: bool,
+        guard: &InputGuard,
+    ) -> Result<(), BackendError> {
         let conn = self.link.conn().ok_or(BackendError::NoEndpoint)?;
         // A failed write is left to the read-back to report: the device then still reads live.
-        for mic in mics {
-            let _ = conn.set_source_mute(mic.index, muted);
-        }
-        self.sources()
+        guard
+            .each(mics, |mic| {
+                // Asked again under the main loop lock, which can take a while to get.
+                conn.set_source_mute(mic.index, muted, || guard.before_write())
+                    .map(|_| ())
+            })?
+            .into_iter()
+            .collect()
     }
 
     fn devices_now(&mut self) -> Result<Vec<MicDevice>, BackendError> {
@@ -328,7 +341,8 @@ impl Mic {
                 .filter(|m| arrived.contains(&m.index))
                 .cloned()
                 .collect();
-            mics = self.write(&new, true)?;
+            self.write(&new, true, &InputGuard::always())?;
+            mics = self.sources()?;
         }
         Ok(mics.iter().map(device_of).collect())
     }
@@ -339,15 +353,21 @@ impl Mic {
         Ok(devices)
     }
 
-    fn set_mute(&mut self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
+    fn set_mute(
+        &mut self,
+        muted: bool,
+        guard: &InputGuard,
+    ) -> Result<Vec<MicDevice>, BackendError> {
         let mics = self.sources()?;
         if mics.is_empty() {
             self.report(&[], ChangeOrigin::EndpointRebind);
             return Err(BackendError::NoEndpoint);
         }
+        // Cut off, the standing mute stays as it was; the server's events report what was written.
+        self.write(&mics, muted, guard)?;
         self.hold_muted = muted;
         self.known = mics.iter().map(|m| m.name.clone()).collect();
-        let devices: Vec<MicDevice> = self.write(&mics, muted)?.iter().map(device_of).collect();
+        let devices: Vec<MicDevice> = self.sources()?.iter().map(device_of).collect();
         self.report(&devices, ChangeOrigin::Kivori);
         Ok(devices)
     }
@@ -420,8 +440,8 @@ fn mic_thread(
             Ok(Command::Devices(reply)) => {
                 let _ = reply.send(mic.devices());
             }
-            Ok(Command::SetMute(muted, reply)) => {
-                let _ = reply.send(mic.set_mute(muted));
+            Ok(Command::SetMute(muted, guard, reply)) => {
+                let _ = reply.send(mic.set_mute(muted, &guard));
             }
             Err(RecvTimeoutError::Timeout) => {
                 mic.conn();
@@ -623,11 +643,16 @@ mod tests {
         if before.is_empty() {
             return;
         }
-        let muted = backend.set_mute(true).expect("mute all");
-        let live = backend.set_mute(false).expect("unmute all");
+        let muted = backend
+            .set_mute(true, InputGuard::always())
+            .expect("mute all");
+        let live = backend
+            .set_mute(false, InputGuard::always())
+            .expect("unmute all");
         // Restore before asserting, so a failed assertion cannot leave a microphone muted.
         for (index, mute) in &prior {
-            assert!(raw.set_source_mute(*index, *mute), "restore source {index}");
+            let restored = raw.set_source_mute(*index, *mute, || Ok::<(), ()>(()));
+            assert_eq!(restored, Ok(true), "restore source {index}");
         }
         assert!(muted.iter().all(|d| d.mute == MicMute::Muted), "{muted:?}");
         assert_eq!(mics_muted(&muted), Some(true));

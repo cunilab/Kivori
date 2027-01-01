@@ -336,6 +336,66 @@ pub fn execute(action: &Action, platform: &Platform) -> Outcome {
     )
 }
 
+pub enum BuoyOutcome {
+    Ready(kivori_protocol::buoy::displays::ControlStatus),
+    WaitForLock,
+    WaitForMedia(Option<kivori_model::desk::MediaStatus>, Instant),
+}
+
+/// Runs a display control under the same session guard and input rules as other desk actions.
+pub fn execute_buoy(
+    kind: kivori_protocol::buoy::displays::ControlKind,
+    platform: &Platform,
+    current: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> BuoyOutcome {
+    use kivori_protocol::buoy::displays::{ControlKind, ControlStatus};
+    if !current() {
+        return BuoyOutcome::Ready(ControlStatus::Unconfirmed);
+    }
+    let action = match kind {
+        ControlKind::PlayPause => Action::PlayPause,
+        ControlKind::Microphone => Action::ToggleMicMute,
+        ControlKind::Lock => {
+            return match crate::platform::buoy::request_lock(current.as_ref()) {
+                Some(true) => BuoyOutcome::WaitForLock,
+                Some(false) => BuoyOutcome::Ready(ControlStatus::Unconfirmed),
+                None => BuoyOutcome::Ready(ControlStatus::Unavailable),
+            }
+        }
+    };
+    let before = if kind == ControlKind::PlayPause {
+        platform.media.status()
+    } else {
+        None
+    };
+    let outcome = execute_while(
+        &action,
+        platform,
+        &current,
+        None,
+        &platform.foreground.foreground(),
+    );
+    let status = match (kind, outcome.kind) {
+        (ControlKind::PlayPause, FeedbackKind::Triggered) => {
+            return BuoyOutcome::WaitForMedia(before, Instant::now());
+        }
+        (ControlKind::Microphone, FeedbackKind::StateConfirmed) => {
+            match platform
+                .mic
+                .devices()
+                .ok()
+                .and_then(|devices| mics_muted(&devices))
+            {
+                Some(true) => ControlStatus::MicrophoneMuted,
+                Some(false) => ControlStatus::MicrophoneOn,
+                None => ControlStatus::Unconfirmed,
+            }
+        }
+        _ => ControlStatus::Unconfirmed,
+    };
+    BuoyOutcome::Ready(status)
+}
+
 /// Carries the session and original target through worker and main-thread queueing.
 fn execute_while(
     action: &Action,
@@ -386,7 +446,15 @@ fn execute_while(
                 Err(_) => Outcome::of(FeedbackKind::Error),
             }
         }
-        Action::ToggleMicMute => toggle_mic_mute(platform.mic.as_ref()),
+        // A press's freshness deadline only says when it must have started; what ends a
+        // request while the devices are read is in `current`.
+        Action::ToggleMicMute => toggle_mic_mute(
+            platform.mic.as_ref(),
+            InputGuard {
+                deadline: None,
+                current: Arc::clone(current),
+            },
+        ),
         // The desk applies this by calling `next_mode` and does not enqueue it. The resulting
         // view is the app's own state, so the outcome is confirmed.
         Action::SwitchView => Outcome::of(FeedbackKind::StateConfirmed),
@@ -474,7 +542,7 @@ fn mic_outcome(target_muted: bool, devices: &[MicDevice]) -> FeedbackKind {
 }
 
 /// Toggles every microphone: mutes all unless they are all muted already, then unmutes all.
-fn toggle_mic_mute(mic: &dyn MicBackend) -> Outcome {
+fn toggle_mic_mute(mic: &dyn MicBackend, guard: InputGuard) -> Outcome {
     if !matches!(mic.availability(), ActionAvailability::Available { .. }) {
         return Outcome::error();
     }
@@ -482,7 +550,7 @@ fn toggle_mic_mute(mic: &dyn MicBackend) -> Outcome {
         return Outcome::error();
     };
     let target_muted = mics_muted(&before) != Some(true);
-    match mic.set_mute(target_muted) {
+    match mic.set_mute(target_muted, guard) {
         Ok(after) => Outcome::of(mic_outcome(target_muted, &after)),
         Err(BackendError::ReadBackUnavailable) => Outcome::of(FeedbackKind::Unverified),
         Err(_) => Outcome::error(),
@@ -800,6 +868,7 @@ mod tests {
         FakeMediaObserver, FakeMicBackend, FakeMicQuirk, FakeVolumeBackend,
     };
     use kivori_model::desk::MediaStatus;
+    use std::sync::atomic::AtomicBool;
 
     fn platform(
         synth: Result<(), ActionError>,
@@ -884,7 +953,7 @@ mod tests {
     fn a_partly_muted_set_is_muted_fully_never_unmuted() {
         // The user unmutes one in the OS: the next press mutes it again.
         let fake = FakeMicBackend::new().with_device("A", FakeMicQuirk::Works);
-        fake.set_mute(true).unwrap();
+        fake.set_mute(true, InputGuard::always()).unwrap();
         fake.external_mute("A", false);
         fake.add_device("B", FakeMicQuirk::Works);
         let p = mic_platform(fake);
@@ -1026,13 +1095,75 @@ mod tests {
     #[test]
     fn a_device_that_arrives_while_muted_is_muted_too_or_reads_live() {
         let fake = Arc::new(FakeMicBackend::new().with_device("Built-in", FakeMicQuirk::Works));
-        fake.set_mute(true).unwrap();
+        fake.set_mute(true, InputGuard::always()).unwrap();
         fake.add_device("USB", FakeMicQuirk::Works);
         fake.add_device("Stubborn", FakeMicQuirk::StaysLive);
         let devices = fake.devices().unwrap();
         assert_eq!(devices[1].mute, MicMute::Muted);
         assert_eq!(devices[2].mute, MicMute::Live);
         assert_eq!(mics_muted(&devices), Some(false), "live, not muted");
+    }
+
+    /// Microphones that take so long to list that the request is over by then.
+    struct SlowMic {
+        inner: FakeMicBackend,
+        over: Arc<AtomicBool>,
+    }
+
+    impl MicBackend for SlowMic {
+        fn availability(&self) -> ActionAvailability {
+            self.inner.availability()
+        }
+        fn devices(&self) -> Result<Vec<MicDevice>, BackendError> {
+            self.over.store(true, Ordering::SeqCst);
+            self.inner.devices()
+        }
+        fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError> {
+            self.inner.set_mute(muted, guard)
+        }
+        fn in_use(&self) -> Option<bool> {
+            self.inner.in_use()
+        }
+    }
+
+    #[test]
+    fn a_buoy_request_that_ends_while_the_microphones_are_read_writes_nothing() {
+        use kivori_protocol::buoy::displays::{ControlKind, ControlStatus};
+        let over = Arc::new(AtomicBool::new(false));
+        let mic = Arc::new(SlowMic {
+            inner: FakeMicBackend::new().with_device("Built-in", FakeMicQuirk::Works),
+            over: Arc::clone(&over),
+        });
+        let p = Platform {
+            mic: mic.clone(),
+            ..platform(Ok(()), None, FakeVolumeBackend::new(50)).0
+        };
+        let current = Arc::new(move || !over.load(Ordering::SeqCst));
+        assert!(matches!(
+            execute_buoy(ControlKind::Microphone, &p, current),
+            BuoyOutcome::Ready(ControlStatus::Unconfirmed)
+        ));
+        assert_eq!(mic.inner.devices().unwrap()[0].mute, MicMute::Live);
+    }
+
+    #[test]
+    fn the_guard_is_asked_again_before_each_microphone() {
+        let fake = FakeMicBackend::new()
+            .with_device("A", FakeMicQuirk::Works)
+            .with_device("B", FakeMicQuirk::Works);
+        let asked = AtomicBool::new(false);
+        let guard = InputGuard {
+            current: Arc::new(move || !asked.swap(true, Ordering::SeqCst)),
+            ..InputGuard::always()
+        };
+        assert!(fake.set_mute(true, guard).is_err());
+        // It did not finish, so no standing mute is left behind either.
+        fake.add_device("C", FakeMicQuirk::Works);
+        let devices = fake.devices().unwrap();
+        assert_eq!(
+            devices.iter().map(|d| d.mute).collect::<Vec<_>>(),
+            [MicMute::Muted, MicMute::Live, MicMute::Live]
+        );
     }
 
     #[test]

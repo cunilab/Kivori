@@ -10,8 +10,8 @@ use kivori_firmware::sim::SimPipe;
 use kivori_firmware::state::{DeviceEvent, DeviceState};
 use kivori_model::{Capabilities, CompanionState, ProtocolVersion, SendableState};
 use kivori_protocol::{
-    decode_message, encode_message, Bye, ByeReason, FirmwareVersion, Hello, Message, Ping,
-    SetState, MAX_FRAME, MAX_WIRE, PROTOCOL_MAJOR, PROTOCOL_MINOR,
+    decode_message, encode_frame, encode_message, Bye, ByeReason, FirmwareVersion, Header, Hello,
+    Message, Ping, SetState, MAX_FRAME, MAX_WIRE, PROTOCOL_MAJOR, PROTOCOL_MINOR,
 };
 
 fn identity() -> DeviceIdentity {
@@ -146,6 +146,59 @@ fn ping_is_answered_with_pong_echo() {
         }
         other => panic!("expected a single Pong, got {other:?}"),
     }
+}
+
+#[test]
+fn a_usage_display_frame_is_unknown_and_the_live_session_still_answers() {
+    let mut pipe = SimPipe::new();
+    let mut device = DeviceState::new();
+    let mut dispatcher = Dispatcher::new(identity());
+    host_write(
+        &mut pipe,
+        &Message::Hello(Hello {
+            desktop_version: FirmwareVersion {
+                major: 1,
+                minor: 0,
+                patch: 0,
+            },
+            desktop_caps: Capabilities::NONE,
+            nonce: 7,
+        }),
+        0,
+    );
+    dispatcher.poll(&mut pipe, &mut device, 0).unwrap();
+    assert!(matches!(
+        host_drain(&mut pipe).as_slice(),
+        [Message::HelloAck(_)]
+    ));
+    assert_eq!(dispatcher.accepted_session(), Some(7));
+
+    // A valid usage-display time message: tag 31, session 7, no local time.
+    let payload = [31, 7, 0];
+    let mut wire = HVec::new();
+    encode_frame(
+        &Header {
+            version: wire_version(),
+            seq: 1,
+            payload_len: payload.len() as u16,
+        },
+        &payload,
+        &mut wire,
+    )
+    .unwrap();
+    pipe.host_send(&wire).unwrap();
+    dispatcher.poll(&mut pipe, &mut device, 1).unwrap();
+    assert_eq!(dispatcher.rejected_frames(), 1);
+    assert_eq!(dispatcher.inbound_frames(), 1);
+    assert_eq!(dispatcher.accepted_session(), Some(7));
+    assert!(host_drain(&mut pipe).is_empty());
+
+    host_write(&mut pipe, &Message::Ping(Ping { t_ms: 42 }), 2);
+    dispatcher.poll(&mut pipe, &mut device, 2).unwrap();
+    assert!(
+        matches!(host_drain(&mut pipe).as_slice(), [Message::Pong(pong)] if pong.t_ms_echo == 42)
+    );
+    assert_eq!(dispatcher.accepted_session(), Some(7));
 }
 
 #[test]

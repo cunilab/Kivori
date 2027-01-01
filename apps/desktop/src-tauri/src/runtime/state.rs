@@ -44,7 +44,12 @@ pub enum DeviceCommand {
     /// handshake (wrong-major firmware, or a unit held in ROM download mode).
     RestoreFirmware,
     /// The same restore, for an explicit product and optional board chosen by the user.
-    RestoreFirmwareFor(String, Option<String>),
+    RestoreFirmwareFor {
+        product: String,
+        board: String,
+        question_id: u32,
+    },
+    DismissRestoreChoice(u32),
     /// Re-publish the current status (used by an explicit UI resync).
     Refresh,
     /// Forget any reconnect backoff and look for the device on the next tick (after USB access was
@@ -89,6 +94,7 @@ pub struct AppState {
     pub device_studio_enabled: bool,
     /// Latest projected connection snapshot — written by the device thread, read by commands/events.
     pub status: Arc<Mutex<ConnectionStatusDto>>,
+    pub usage_screen: crate::ipc::usage_screen::ScreenReports,
     /// Latest desk projection (mode, monitoring, last action), written by the device thread.
     pub desk_status: Arc<Mutex<DeskStatusDto>>,
     /// Session-only typed activity ring.
@@ -163,6 +169,7 @@ impl AppState {
         Self {
             device_studio_enabled,
             status,
+            usage_screen: crate::ipc::usage_screen::ScreenReports::default(),
             desk_status: Arc::new(Mutex::new(crate::ipc::dto::initial_desk_status(
                 &ResolvedConfig::default(),
             ))),
@@ -376,7 +383,8 @@ impl AppState {
     pub fn queue_firmware_restore_for(
         &self,
         product: String,
-        board: Option<String>,
+        board: String,
+        question_id: u32,
     ) -> Result<(), String> {
         let valid = |id: &str| {
             !id.is_empty()
@@ -388,12 +396,16 @@ impl AppState {
                             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
                 })
         };
-        if !valid(&product) || board.as_deref().is_some_and(|id| !valid(id)) {
+        if !valid(&product) || !valid(&board) {
             return Err(
                 "Choose a valid catalog product and board before restoring firmware.".into(),
             );
         }
-        self.reserve_and_queue(DeviceCommand::RestoreFirmwareFor(product, board))
+        self.reserve_and_queue(DeviceCommand::RestoreFirmwareFor {
+            product,
+            board,
+            question_id,
+        })
     }
 
     fn reserve_and_queue(&self, command: DeviceCommand) -> Result<(), String> {
@@ -411,6 +423,20 @@ impl AppState {
                 FirmwarePhase::Preparing | FirmwarePhase::Flashing | FirmwarePhase::Reconnecting
             ) {
                 return Err("A firmware update is already in progress.".to_string());
+            }
+            if let DeviceCommand::RestoreFirmwareFor {
+                product,
+                board,
+                question_id,
+            } = &command
+            {
+                if !status.restore_choices.iter().any(|choice| {
+                    choice.question_id == *question_id
+                        && choice.id == *product
+                        && choice.board == *board
+                }) {
+                    return Err(firmware::FlashFailure::RecoveryChanged.message().into());
+                }
             }
             let previous = status.clone();
             status.phase = FirmwarePhase::Preparing;
@@ -514,7 +540,7 @@ mod installation_tests {
                 assert!(state.queue_firmware_flash().is_err());
                 assert!(state.queue_firmware_restore().is_err());
                 assert!(state
-                    .queue_firmware_restore_for("pip".into(), None)
+                    .queue_firmware_restore_for("pip".into(), "rp2040-zero".into(), 1)
                     .is_err());
             });
         });
@@ -527,21 +553,44 @@ mod installation_tests {
 
     #[test]
     fn firmware_admitted_first_refuses_installation_and_updater_shutdown() {
+        let choice = firmware::RestoreChoice {
+            question_id: 1,
+            id: "fixture".into(),
+            name: "Fixture".into(),
+            board: "board-a".into(),
+            board_name: "Board A".into(),
+            model: None,
+            recognition_hint: None,
+            art: None,
+        };
         for command in [
             DeviceCommand::FlashFirmware,
             DeviceCommand::RestoreFirmware,
-            DeviceCommand::RestoreFirmwareFor("pip".into(), None),
+            DeviceCommand::RestoreFirmwareFor {
+                product: choice.id.clone(),
+                board: choice.board.clone(),
+                question_id: choice.question_id,
+            },
         ] {
             let (state, rx, cancel) = state();
+            state.firmware_status.lock().unwrap().restore_choices = vec![choice.clone()];
             state.reserve_and_queue(command.clone()).unwrap();
             match (rx.recv().unwrap(), command) {
                 (DeviceCommand::FlashFirmware, DeviceCommand::FlashFirmware)
                 | (DeviceCommand::RestoreFirmware, DeviceCommand::RestoreFirmware) => {}
                 (
-                    DeviceCommand::RestoreFirmwareFor(a, b),
-                    DeviceCommand::RestoreFirmwareFor(c, d),
+                    DeviceCommand::RestoreFirmwareFor {
+                        product: a,
+                        board: b,
+                        question_id: q,
+                    },
+                    DeviceCommand::RestoreFirmwareFor {
+                        product: c,
+                        board: d,
+                        question_id: r,
+                    },
                 ) => {
-                    assert_eq!((a, b), (c, d));
+                    assert_eq!((a, b, q), (c, d, r));
                 }
                 other => panic!("unexpected commands: {other:?}"),
             }

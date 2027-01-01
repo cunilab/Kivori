@@ -1,12 +1,10 @@
 //! Recovery target fixtures never enter shipping discovery or perform device I/O.
-use kivori_desktop::activity::ActivityEventKind;
 use kivori_desktop::catalog::Catalog;
 use kivori_desktop::device::discovery::PortCandidate;
-use kivori_desktop::firmware::{FirmwarePhase, FlashFailure, FlashWorkflow};
 use kivori_desktop::firmware_bundle::FirmwareBundle;
 use kivori_desktop::identity::{
     decide_recovery, decide_recovery_for_port, DeviceIdentity, IdentitySource, RecoveryDecision,
-    RecoveryRefusal, RestoreOption, WrongProduct,
+    RecoveryRefusal, RestoreOption,
 };
 
 use kivori_model::ConnectionState;
@@ -31,43 +29,6 @@ fn catalog(first_boards: &str, second_usb: &str) -> Catalog {
         ],
     )
     .unwrap()
-}
-
-#[test]
-fn policy_refusals_clear_old_choices_and_never_reserve_or_start_a_flash() {
-    let mut flash = FlashWorkflow::new(true, 512);
-    flash.fail_wrong_product(WrongProduct {
-        device: "Old device".into(),
-        image: "Old image".into(),
-    });
-    flash.ask_restore_choice(vec![RestoreOption {
-        id: "old".into(),
-        name: "Old choice".into(),
-        board: "board-a".into(),
-        board_name: "board-a".into(),
-    }]);
-    flash.drain_activity();
-    flash.refuse_recovery(RecoveryRefusal::NoCandidate);
-    let status = flash.status();
-    assert_eq!(status.phase, FirmwarePhase::Failed);
-    assert_eq!(status.failure, Some(FlashFailure::Unknown));
-    assert_eq!(status.wrong_product, None);
-    assert!(status.restore_choices.is_empty());
-    assert!(!flash.is_busy());
-    assert_eq!(
-        flash
-            .drain_activity()
-            .iter()
-            .map(|event| event.kind)
-            .collect::<Vec<_>>(),
-        [ActivityEventKind::FirmwarePreparationRejected]
-    );
-    // A later verified attempt starts clean.
-    flash
-        .request(true, Some("fixture-port"), Some("fixture-hash"))
-        .unwrap();
-    assert!(flash.is_busy());
-    assert_eq!(flash.status().failure, None);
 }
 
 fn target(product: u16, board: u16) -> RecoveryDecision {
@@ -250,14 +211,14 @@ fn recovery_binds_live_identity_and_pending_state_to_the_only_selected_port() {
         resolve(&[&port], Some("fixture-port"), Some(&id)),
         target(42, 9)
     );
-    assert!(matches!(
+    assert_eq!(
         resolve(&[&port], Some("other-port"), Some(&id)),
-        RecoveryDecision::Choose(_)
-    ));
-    assert!(matches!(
+        RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate)
+    );
+    assert_eq!(
         resolve(&[&port], Some("other-port"), None),
-        RecoveryDecision::Choose(_)
-    ));
+        RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate)
+    );
     assert_eq!(
         resolve(&[&port], Some("fixture-port"), None),
         RecoveryDecision::Refuse(RecoveryRefusal::NoCandidate)

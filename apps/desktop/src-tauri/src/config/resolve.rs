@@ -559,6 +559,7 @@ pub fn resolve(
         macros,
         display: file.display,
         buddy: file.buddy,
+        usage_display: Default::default(),
     })
 }
 

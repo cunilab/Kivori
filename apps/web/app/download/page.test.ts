@@ -23,6 +23,25 @@ async function page(result: ReleasesResult): Promise<string> {
 }
 
 describe('download page release states', () => {
+  it('lists bundled firmware only for products in the public catalog', async () => {
+    const html = await page({
+      status: 'ok',
+      releases: [
+        {
+          ...release,
+          firmware: [
+            { product: 'pip', model: 'KV-P1', version: '0.1.4', boards: ['rp2040-zero'] },
+            { product: 'buoy', model: 'KV-B1', version: '0.1.3', boards: ['rp2040-zero'] },
+          ],
+        },
+      ],
+    });
+    expect(html).toContain('KV-P1 0.1.4');
+    expect(html).not.toContain('KV-B1');
+    expect(html).toContain('href="/download/windows/latest"');
+    expect(html).toContain('href="/download/macos/latest"');
+  });
+
   it('offers each available installer and preserves the stale notice', async () => {
     const html = await page({ status: 'ok', releases: [release], stale: true });
     expect(html).toContain('href="/download/windows/latest"');

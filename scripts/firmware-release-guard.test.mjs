@@ -913,7 +913,7 @@ function workflowStep(name) {
   const workflow = readFileSync(
     new URL('../.github/workflows/release-start.yml', import.meta.url),
     'utf8',
-  );
+  ).replaceAll('\r\n', '\n');
   const section = workflow.split(`      - name: ${name}\n`)[1].split(/\n {6}- |\n {2}release:/)[0];
   return section
     .split('        run: |\n')[1]

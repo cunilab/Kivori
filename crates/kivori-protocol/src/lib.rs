@@ -7,6 +7,8 @@
 //! host-only convenience). CRC-32 and COBS are implemented in-crate; see
 //! [`frame`] for the byte layout and [`codec`] for message encode/decode.
 
+#[cfg(feature = "usage-display")]
+pub mod buoy;
 pub mod codec;
 pub mod error;
 pub mod frame;
@@ -14,6 +16,8 @@ pub mod handshake;
 pub mod identity;
 pub mod message;
 pub mod negotiate;
+#[cfg(feature = "usage-display")]
+pub mod usage_screen;
 
 pub use codec::{decode_message, encode_message, SeqClass, SequenceTracker};
 pub use error::{ByeReason, ErrorCategory, ProtoError};
@@ -32,7 +36,11 @@ pub use negotiate::negotiate;
 /// Current protocol major version.
 pub const PROTOCOL_MAJOR: u16 = 0;
 /// Current protocol minor version.
-pub const PROTOCOL_MINOR: u16 = 5;
+#[cfg(feature = "usage-display")]
+pub const PROTOCOL_MINOR: u16 = 11;
+/// Current protocol minor version for builds without the usage display extension.
+#[cfg(not(feature = "usage-display"))]
+pub const PROTOCOL_MINOR: u16 = 7;
 /// Frame magic (`"KV"`, little-endian `0x4B56`).
 pub const MAGIC: u16 = 0x4B56;
 /// Maximum payload length, in bytes.

@@ -36,6 +36,26 @@ pub fn get_connection_status(app: State<'_, AppState>) -> ConnectionStatusDto {
     app.status_snapshot()
 }
 
+#[tauri::command]
+pub fn get_device_catalog(app: State<'_, AppState>) -> crate::ipc::dto::DeviceCatalogDto {
+    use crate::ipc::dto::{product_presentation_dto, DeviceCatalogDto};
+
+    DeviceCatalogDto {
+        remembered: app
+            .config
+            .lock()
+            .expect("config lock")
+            .remembered_product()
+            .map(product_presentation_dto),
+        announced: crate::catalog::Catalog::embedded()
+            .products()
+            .iter()
+            .filter(|product| product.announced)
+            .map(product_presentation_dto)
+            .collect(),
+    }
+}
+
 /// All six companion states as wire tokens (all builds).
 #[tauri::command]
 pub fn list_states() -> Vec<String> {
@@ -353,6 +373,42 @@ fn commit_config(
     let config = outcome?;
     events::emit_config_changed(handle, &config);
     Ok(config)
+}
+
+/// The saved display and touch settings.
+#[tauri::command]
+pub fn get_buoy_settings(
+    app: State<'_, AppState>,
+) -> kivori_protocol::buoy::displays::DisplaySettings {
+    app.config.lock().expect("config lock").usage_display()
+}
+
+/// Validates and saves the complete display preferences, then applies them to the device.
+///
+/// # Errors
+/// Returns a path-free error if the settings cannot be saved.
+#[tauri::command]
+pub fn set_buoy_settings(
+    handle: AppHandle,
+    app: State<'_, AppState>,
+    settings: kivori_protocol::buoy::displays::DisplaySettings,
+) -> Result<kivori_protocol::buoy::displays::DisplaySettings, String> {
+    commit_config(&handle, &app, ActivityEventKind::ConfigSaved, |store| {
+        store.save_usage_display(settings)
+    })?;
+    Ok(settings)
+}
+
+/// Checks the current desktop's support for a lock request without locking it.
+///
+/// # Errors
+/// Returns a fixed message if the check could not run.
+#[tauri::command]
+pub async fn get_computer_lock_support(
+) -> Result<crate::platform::system::ComputerLockSupport, String> {
+    tauri::async_runtime::spawn_blocking(crate::platform::system::computer_lock_support)
+        .await
+        .map_err(|_| "Could not check computer lock support.".to_string())
 }
 
 /// Sets the home view and what a double press shows (`cycle` = every view in turn).
@@ -706,7 +762,7 @@ pub fn reset_profile(
     })
 }
 
-/// Restores every setting to its default; the previous file is kept as one backup.
+/// Resets the main config and keeps the previous file as a backup.
 ///
 /// # Errors
 /// Returns an error if the defaults could not be saved.
@@ -797,19 +853,33 @@ pub fn dismiss_firmware_offer(
 }
 
 /// Queues recovery on the one allowlisted port present, including a device that cannot handshake.
-/// Optional product/board ids are catalog choices confirmed by the user. The device thread
+/// A product/board answer includes the live question it was confirmed for. The device thread
 /// re-enumerates and validates the complete target before image lookup or port reservation.
 #[tauri::command]
 pub fn restore_firmware(
     app: State<'_, AppState>,
     product: Option<String>,
     board: Option<String>,
+    question_id: Option<u32>,
 ) -> Result<(), String> {
-    match (product, board) {
-        (Some(product), board) => app.queue_firmware_restore_for(product, board),
-        (None, None) => app.queue_firmware_restore(),
-        (None, Some(_)) => Err("Choose a product with the board before restoring firmware.".into()),
+    match (product, board, question_id) {
+        (Some(product), Some(board), Some(question_id)) => {
+            app.queue_firmware_restore_for(product, board, question_id)
+        }
+        (None, None, None) => app.queue_firmware_restore(),
+        _ => Err(crate::firmware::FlashFailure::RecoveryChanged
+            .message()
+            .into()),
     }
+}
+
+/// Ends the specified recovery question if it is still open.
+#[tauri::command]
+pub fn dismiss_firmware_restore_choice(
+    app: State<'_, AppState>,
+    question_id: u32,
+) -> Result<(), String> {
+    app.send_command(DeviceCommand::DismissRestoreChoice(question_id))
 }
 
 /// Recent session activity, oldest first, capped at `limit` (all builds).

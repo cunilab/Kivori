@@ -3,9 +3,23 @@
 
 import {
   ACTION_SPEC_KINDS,
+  AI_HOOK_STATES,
+  AI_HOOK_TRUST,
+  AI_SEARCH_STATES,
+  AI_PROVIDERS,
+  AI_SESSION_STATES,
+  AI_TEST_ALERT_RESULTS,
+  AI_USAGE_PROBLEMS,
+  AI_WINDOW_KINDS,
   BRIGHTNESS_STEPS,
+  BUOY_CLOCK_FACES,
+  BUOY_CLOCK_FORMATS,
+  BUOY_DISPLAYS,
+  BUOY_HOLD_ACTIONS,
+  BUOY_USAGE_FACES,
   CAPABILITY_NAMES,
   CONTROL_LAYOUTS,
+  DESKTOP_FEATURES,
   CHIP_MODELS,
   RESET_REASONS,
   HOST_AVAILABILITIES,
@@ -44,14 +58,25 @@ import {
   ROTATE_SPEC_KINDS,
 } from './types';
 import type {
+  AiAccountDto,
+  AiSearchDto,
+  AiHookPreviewDto,
+  AiSessionDto,
+  AiSnapshotDto,
+  AiTestAlertResult,
+  AiUsageDto,
+  AiWindowDto,
   MicDto,
   ActionCatalogEntryDto,
   ConnectionStatusDto,
   DeviceIdentityDto,
+  DeviceCatalogDto,
+  DesktopFeature,
   ProductPresentationDto,
   ActionSpec,
   ActivityEventDto,
   ButtonDto,
+  BuoySettingsDto,
   ConfigDto,
   DeviceInternalsDto,
   DiagnosticsDto,
@@ -107,6 +132,38 @@ function bool(name: string, value: unknown): boolean {
 function boolOrNull(name: string, value: unknown): boolean | null {
   if (value === null || typeof value === 'boolean') return value;
   throw new Error(`Kivori: invalid ${name}.`);
+}
+
+export function parseBuoySettings(input: unknown): BuoySettingsDto {
+  if (!input || typeof input !== 'object') throw new Error('Kivori: invalid Buoy settings.');
+  const raw = input as Record<string, unknown>;
+  const { order, enabled } = raw;
+  if (
+    !Array.isArray(order) ||
+    order.length !== BUOY_DISPLAYS.length ||
+    !Array.isArray(enabled) ||
+    enabled.length !== BUOY_DISPLAYS.length
+  )
+    throw new Error('Kivori: invalid Buoy display list.');
+  const displays = order.map((value) => oneOf('Buoy display', BUOY_DISPLAYS, value));
+  const visible = enabled.map((value) => bool('Buoy display enabled', value));
+  if (new Set(displays).size !== BUOY_DISPLAYS.length || !visible.includes(true)) {
+    throw new Error('Kivori: invalid Buoy display list.');
+  }
+  const volume = percentOrNull('Buoy volume', raw.volume);
+  if (volume === null) throw new Error('Kivori: invalid Buoy volume.');
+  return {
+    order: displays as BuoySettingsDto['order'],
+    enabled: visible as BuoySettingsDto['enabled'],
+    usageFace: oneOf('Buoy usage face', BUOY_USAGE_FACES, raw.usageFace),
+    clockFace: oneOf('Buoy clock face', BUOY_CLOCK_FACES, raw.clockFace),
+    hold: oneOf('Buoy hold action', BUOY_HOLD_ACTIONS, raw.hold),
+    byItself: bool('Buoy automatic display selection', raw.byItself),
+    welcome: bool('Buoy welcome', raw.welcome),
+    clockFormat: oneOf('Buoy clock format', BUOY_CLOCK_FORMATS, raw.clockFormat),
+    brightness: brightness(raw.brightness),
+    volume,
+  };
 }
 
 // Free text from the OS media session (any player can set it). Clamped rather than rejected, so one
@@ -198,7 +255,38 @@ function parsePresentation(raw: unknown): ProductPresentationDto | null {
       r.controlLayout == null ? null : oneOf('control layout', CONTROL_LAYOUTS, r.controlLayout),
     displayName: text('product display name', r.displayName, 96),
     model: text('product model', r.model, 96),
+    ...(r.desktopFeatures === undefined
+      ? {}
+      : {
+          desktopFeatures: productFeatures(r.desktopFeatures),
+        }),
+    ...(r.recognitionHint === undefined
+      ? {}
+      : {
+          recognitionHint:
+            r.recognitionHint === null
+              ? null
+              : text('product recognition hint', r.recognitionHint, 96),
+        }),
   };
+}
+
+function productFeatures(raw: unknown): DesktopFeature[] {
+  if (!Array.isArray(raw) || new Set(raw).size !== raw.length) {
+    throw new Error('Kivori: invalid desktop features.');
+  }
+  return raw.map((feature) => oneOf('desktop feature', DESKTOP_FEATURES, feature));
+}
+
+export function parseDeviceCatalog(raw: unknown): DeviceCatalogDto {
+  const r = record('device catalog', raw);
+  if (!Array.isArray(r.announced)) throw new Error('Kivori: invalid device catalog.');
+  const announced = r.announced.map((entry) => {
+    const product = parsePresentation(entry);
+    if (!product) throw new Error('Kivori: invalid announced product.');
+    return product;
+  });
+  return { remembered: parsePresentation(r.remembered), announced };
 }
 
 /** A device identity, or `null` while the device has not reported one. An unknown source is rejected. */
@@ -355,18 +443,34 @@ export function parseFirmwareStatus(raw: unknown): FirmwareStatusDto {
           const choice = record('restore choice', raw);
           const id = text('product id', choice.id, 64);
           const board = text('board id', choice.board, 64);
+          const questionId = count('recovery question id', choice.questionId);
           if (
             !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) ||
             !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(board) ||
+            questionId === 0 ||
+            questionId > 0xffffffff ||
             seen.has(`${id}/${board}`)
           )
             throw new Error('Invalid or duplicate recovery target');
           seen.add(`${id}/${board}`);
           return {
+            questionId,
             id,
             name: text('product name', choice.name, 96),
             board,
             boardName: text('board name', choice.boardName, 96),
+            ...(choice.model !== undefined && {
+              model: choice.model === null ? null : text('model', choice.model, 96),
+            }),
+            ...(choice.recognitionHint !== undefined && {
+              recognitionHint:
+                choice.recognitionHint === null
+                  ? null
+                  : text('recognition hint', choice.recognitionHint, 96),
+            }),
+            ...(choice.art !== undefined && {
+              art: choice.art === null ? null : oneOf('recovery art key', [id], choice.art),
+            }),
           };
         })
       : [],
@@ -759,4 +863,135 @@ export function isActivityEvent(raw: unknown): raw is ActivityEventDto {
   if (!(ACTIVITY_EVENT_TYPES as readonly unknown[]).includes(e.type)) return false;
   const action = e.metadata?.action;
   return action === undefined || (typeof action === 'string' && ACTIVITY_ACTIONS.includes(action));
+}
+
+// Paths and hook lines are longer than labels, but still bounded.
+const MAX_AI_PATH = 32 * 1024;
+const MAX_AI_LINES = 64 * 1024;
+
+export function parseAiTestAlertResult(value: unknown): AiTestAlertResult {
+  return oneOf('AI test alert result', AI_TEST_ALERT_RESULTS, value);
+}
+
+/** A Unix time in milliseconds. */
+function time(name: string, value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
+  throw new Error(`Kivori: invalid ${name}.`);
+}
+
+function timeOrNull(name: string, value: unknown): number | null {
+  return value === null ? null : time(name, value);
+}
+
+function list(name: string, value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  throw new Error(`Kivori: invalid ${name}.`);
+}
+
+function aiWindow(raw: unknown): AiWindowDto {
+  const r = record('usage window', raw);
+  const used = r.usedPercent;
+  if (typeof used !== 'number' || !Number.isFinite(used) || used < 0) {
+    throw new Error('Kivori: invalid used percent.');
+  }
+  return {
+    kind: oneOf('usage window', AI_WINDOW_KINDS, r.kind),
+    label: r.label === null ? null : text('limit label', r.label, 64),
+    usedPercent: used,
+    resetsAt: timeOrNull('reset time', r.resetsAt),
+    windowMinutes: countOrNull('window length', r.windowMinutes),
+  };
+}
+
+function aiUsage(raw: unknown): AiUsageDto {
+  const r = record('usage', raw);
+  const usage: AiUsageDto = {
+    windows: list('usage windows', r.windows).map(aiWindow),
+    readAt: timeOrNull('read time', r.readAt),
+    problem: r.problem === null ? null : oneOf('usage problem', AI_USAGE_PROBLEMS, r.problem),
+    stale: bool('stale', r.stale),
+    reading: bool('reading', r.reading),
+  };
+  if (r.tokensToday !== undefined) {
+    const tokens = record('tokens today', r.tokensToday);
+    usage.tokensToday = {
+      total: count('total tokens', tokens.total),
+      cacheRead: count('tokens read from cache', tokens.cacheRead),
+      cacheWrite: count('tokens written to cache', tokens.cacheWrite),
+    };
+  }
+  if (r.tokensReadAt !== undefined) usage.tokensReadAt = time('token read time', r.tokensReadAt);
+  if (r.tokensStale !== undefined) usage.tokensStale = bool('stale tokens', r.tokensStale);
+  if (r.unlimited !== undefined) usage.unlimited = bool('unlimited usage', r.unlimited);
+  if (r.limitsUnavailable !== undefined) {
+    usage.limitsUnavailable = bool('unavailable limits', r.limitsUnavailable);
+  }
+  return usage;
+}
+
+function aiAccount(raw: unknown): AiAccountDto {
+  const r = record('account', raw);
+  return {
+    id: text('account id', r.id, 64),
+    provider: oneOf('provider', AI_PROVIDERS, r.provider),
+    name: text('account name', r.name, 64),
+    folder: r.folder === null ? null : text('account folder', r.folder, MAX_AI_PATH),
+    usageEnabled: bool('usage switch', r.usageEnabled),
+    alertsEnabled: bool('alerts switch', r.alertsEnabled),
+    usage: aiUsage(r.usage),
+    hooks: oneOf('hook state', AI_HOOK_STATES, r.hooks),
+    hookTrust: r.hookTrust === null ? null : oneOf('hook trust', AI_HOOK_TRUST, r.hookTrust),
+    alertsNeedVersion:
+      r.alertsNeedVersion === null ? null : text('needed version', r.alertsNeedVersion, 32),
+    hookFile: text('hook file', r.hookFile, MAX_AI_PATH),
+    questionUpdate: bool('question alert update', r.questionUpdate),
+    questionVersionUnknown: bool('unknown version for questions', r.questionVersionUnknown),
+    lastEventAt: timeOrNull('event time', r.lastEventAt),
+    asksAlerts: bool('alerts question', r.asksAlerts),
+  };
+}
+
+function aiSearch(raw: unknown): AiSearchDto {
+  const r = record('search', raw);
+  return {
+    state: oneOf('search state', AI_SEARCH_STATES, r.state),
+    unchecked: list('unchecked folders', r.unchecked).map((folder) =>
+      text('unchecked folder', folder, MAX_AI_PATH),
+    ),
+    costly: list('costly folders', r.costly).map((folder) =>
+      text('costly folder', folder, MAX_AI_PATH),
+    ),
+    full: bool('full list', r.full),
+  };
+}
+
+function aiSession(raw: unknown): AiSessionDto {
+  const r = record('session', raw);
+  return {
+    id: text('session id', r.id, 128),
+    accountId: text('account id', r.accountId, 64),
+    state: oneOf('session state', AI_SESSION_STATES, r.state),
+    since: time('state time', r.since),
+    startedAt: timeOrNull('start time', r.startedAt),
+  };
+}
+
+export function parseAiSnapshot(raw: unknown): AiSnapshotDto {
+  const r = record('AI snapshot', raw);
+  return {
+    accounts: list('accounts', r.accounts).map(aiAccount),
+    sessions: list('sessions', r.sessions).map(aiSession),
+    search: aiSearch(r.search),
+  };
+}
+
+export function parseAiHookPreview(raw: unknown): AiHookPreviewDto {
+  const r = record('hook preview', raw);
+  return {
+    accountId: text('account id', r.accountId, 64),
+    file: text('hook file', r.file, MAX_AI_PATH),
+    backup: r.backup === null ? null : text('backup file', r.backup, MAX_AI_PATH),
+    lines: text('hook lines', r.lines, MAX_AI_LINES),
+    fingerprint: text('fingerprint', r.fingerprint, 128),
+  };
 }

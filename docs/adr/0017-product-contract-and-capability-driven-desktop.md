@@ -257,15 +257,24 @@ for structural detection; original production strings/comments and code after te
 checked. Unsupported test attributes are conservatively scanned. Unterminated structural inputs
 fail instead of masking to end-of-file.
 
-`scripts/product-identifier-exceptions.json` is the complete literal exception inventory: exact
-path, trimmed line, occurrence count and reason. A new duplicate, stale allowance or unlisted
-matching line fails; no runtime/mock source file is exempted wholesale. The 21 reviewed entries
+`scripts/product-identifier-exceptions.json` is the complete exception inventory. Literal rules
+record the exact path, trimmed line, occurrence count and reason. Duplicates, stale allowances
+and unlisted matching lines fail. The original literal entries
 cover fixed legacy constants/history, the implemented board-specific identity-burn backend,
 browser-only mock fixtures, Python package-manager guidance and existing hardware development/CI
 feature matrices. The latter are deliberate debt until a catalog-driven hardware matrix exists;
 shared desktop build/packaging/release selection is already catalog-driven. Generic documentation
 examples no longer name the shipping product. A changed exception requires review, not an automatic
 baseline refresh.
+
+**As built (usage display link).** A negotiated feature can have a named wire message, module,
+UI component or IPC field. A product identity still comes from the catalog. Shared code gates
+features on live capabilities and uses catalog data for identity and image selection. The guard
+allows a reviewed, case-sensitive feature symbol only in its listed files, and still checks the
+rest of each line. A catalog word used in a Rust module path must be qualified and followed by a
+module member. Exact filename allowances still scan that file's contents. Each allowance needs
+a reason and fails when unused. Bare product names and identity literals still need a reviewed
+exact-line allowance.
 
 The offline dependency guard also uses packaging's validated TOML resolver for every unique
 firmware workspace and its source root, using NUL-delimited paths to preserve spaces. Discovery

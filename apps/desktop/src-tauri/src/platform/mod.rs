@@ -10,6 +10,7 @@
 //! decided by the action catalog (`desk::catalog`), not by a probe.
 
 pub mod apps;
+pub mod buoy;
 pub mod foreground;
 pub mod host_events;
 pub mod launch;
@@ -194,7 +195,9 @@ pub trait MicBackend: Send + Sync {
     fn devices(&self) -> Result<Vec<MicDevice>, BackendError>;
     /// Mutes (or unmutes) every active capture device, reads each back and returns what it read.
     /// While muted, a device that arrives later is muted and read back too; unmuting ends that.
-    fn set_mute(&self, muted: bool) -> Result<Vec<MicDevice>, BackendError>;
+    /// The guard is asked before each device (see [`InputGuard::each`]); once it says no, the
+    /// rest stay as they are and this is an error.
+    fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError>;
     /// Whether an app is capturing audio right now, where the OS reports it; `None` = unknown
     /// (never "not in use"). A device that is only playing audio does not count.
     fn in_use(&self) -> Option<bool>;
@@ -272,6 +275,38 @@ pub struct InputGuard {
 }
 
 impl InputGuard {
+    /// For a write that no request can outlive.
+    #[must_use]
+    pub fn always() -> Self {
+        Self {
+            deadline: None,
+            current: std::sync::Arc::new(|| true),
+        }
+    }
+
+    /// Writes one device after another and asks again directly before each write, so that a
+    /// request that ended during a slow step changes nothing more.
+    pub fn each<T, R>(
+        &self,
+        devices: impl IntoIterator<Item = T>,
+        mut write: impl FnMut(T) -> R,
+    ) -> Result<Vec<R>, BackendError> {
+        devices
+            .into_iter()
+            .map(|device| {
+                self.before_write()?;
+                Ok(write(device))
+            })
+            .collect()
+    }
+
+    /// [`Self::check`] as a backend's error. A write that begins with a slow step of its own asks
+    /// this again after that step, as the last thing before it is submitted.
+    pub fn before_write(&self) -> Result<(), BackendError> {
+        self.check()
+            .map_err(|_| BackendError::Os("the request ended before the write".into()))
+    }
+
     pub fn check(&self) -> Result<(), ActionError> {
         if !(self.current)()
             || self
@@ -307,9 +342,117 @@ pub struct NowPlaying {
 /// it is shown as unknown, never guessed.
 pub trait MediaObserver: Send + Sync {
     fn status(&self) -> Option<MediaStatus>;
+    /// Playback state and when the query began or the notification arrived.
+    fn status_reading(&self) -> Option<(MediaStatus, std::time::Instant)> {
+        None
+    }
     /// Title and artist of what is playing, when observable. Never blocks (observers cache).
     fn now_playing(&self) -> Option<NowPlaying> {
         None
+    }
+
+    /// Status and track from one reading, so that the two cannot come from different moments.
+    fn snapshot(&self) -> (Option<MediaStatus>, Option<NowPlaying>) {
+        (self.status(), self.now_playing())
+    }
+
+    /// Native observers may be parked while their product has no use for playback.
+    fn set_observing(&self, _enabled: bool) {}
+}
+
+type ActiveMedia = std::sync::Arc<Mutex<Option<std::sync::Arc<dyn MediaObserver>>>>;
+
+struct DemandMedia {
+    desired: std::sync::atomic::AtomicBool,
+    commands: std::sync::mpsc::Sender<bool>,
+    observer: ActiveMedia,
+}
+
+impl DemandMedia {
+    fn new(start: impl Fn() -> std::sync::Arc<dyn MediaObserver> + Send + 'static) -> Self {
+        use std::sync::{mpsc, Arc};
+        let (commands, requests) = mpsc::channel();
+        let observer = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&observer);
+        let _ = std::thread::Builder::new()
+            .name("kivori-media-demand".into())
+            .spawn(move || {
+                while let Ok(first) = requests.recv() {
+                    let enabled = requests.try_iter().last().unwrap_or(first);
+                    if enabled {
+                        if slot.lock().expect("media demand").is_none() {
+                            let next = start();
+                            *slot.lock().expect("media demand") = Some(next);
+                        }
+                    } else {
+                        let old = slot.lock().expect("media demand").take();
+                        drop(old);
+                    }
+                }
+                let old = slot.lock().expect("media demand").take();
+                drop(old);
+            });
+        Self {
+            desired: false.into(),
+            commands,
+            observer,
+        }
+    }
+}
+
+impl MediaObserver for DemandMedia {
+    fn status_reading(&self) -> Option<(MediaStatus, std::time::Instant)> {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .and_then(|observer| observer.status_reading())
+    }
+
+    fn status(&self) -> Option<MediaStatus> {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .and_then(|observer| observer.status())
+    }
+
+    fn now_playing(&self) -> Option<NowPlaying> {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .and_then(|observer| observer.now_playing())
+    }
+
+    fn snapshot(&self) -> (Option<MediaStatus>, Option<NowPlaying>) {
+        if !self.desired.load(std::sync::atomic::Ordering::Relaxed) {
+            return (None, None);
+        }
+        self.observer
+            .lock()
+            .expect("media demand")
+            .as_ref()
+            .map_or((None, None), |observer| observer.snapshot())
+    }
+
+    fn set_observing(&self, enabled: bool) {
+        if self
+            .desired
+            .swap(enabled, std::sync::atomic::Ordering::Relaxed)
+            != enabled
+        {
+            let _ = self.commands.send(enabled);
+        }
     }
 }
 
@@ -609,16 +752,16 @@ impl MicBackend for FakeMicBackend {
             .collect())
     }
 
-    fn set_mute(&self, muted: bool) -> Result<Vec<MicDevice>, BackendError> {
+    fn set_mute(&self, muted: bool, guard: InputGuard) -> Result<Vec<MicDevice>, BackendError> {
         self.available()?;
-        *self.hold_muted.lock().expect("fake mic mutex") = muted;
         let mut devices = self.devices.lock().expect("fake mic mutex");
         if devices.is_empty() {
             return Err(BackendError::NoEndpoint);
         }
-        for (device, quirk) in devices.iter_mut() {
+        guard.each(devices.iter_mut(), |(device, quirk)| {
             device.mute = Self::applied(*quirk, muted, device.mute);
-        }
+        })?;
+        *self.hold_muted.lock().expect("fake mic mutex") = muted;
         Ok(devices.iter().map(|(d, _)| d.clone()).collect())
     }
 
@@ -843,6 +986,17 @@ pub struct OsServices {
 /// Runs a closure on the app's main thread (Tauri's `run_on_main_thread`).
 pub type MainThread = std::sync::Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
+/// Host wall time including the calendar information used by the digital clock.
+#[must_use]
+pub fn local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
+    #[cfg(windows)]
+    return windows::local_date_time();
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return system::unix_local_date_time();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    None
+}
+
 /// Builds [`OsServices`] for this OS. Spawns the audio and media threads.
 ///
 /// `main` is how macOS key synthesis reaches the main thread: since macOS 15 the keyboard-layout
@@ -860,7 +1014,9 @@ pub fn os_services(main: Option<MainThread>) -> OsServices {
             app_volume: audio,
             mic: Arc::new(windows::WindowsMicBackend::new()),
             synth: Arc::new(synth::EnigoInputSynth::new(main)),
-            media: Arc::new(windows::WindowsMediaObserver::new()),
+            media: Arc::new(DemandMedia::new(|| {
+                Arc::new(windows::WindowsMediaObserver::new())
+            })),
             system: Box::new(windows::WindowsSystemProbe),
             clock: windows::local_time,
             foreground: Arc::new(windows::WindowsForeground::new()),
@@ -875,7 +1031,9 @@ pub fn os_services(main: Option<MainThread>) -> OsServices {
             synth: Arc::new(macos::MacInputSynth::new(Arc::new(
                 synth::EnigoInputSynth::new(main),
             ))),
-            media: Arc::new(macos::MacMediaObserver::new()),
+            media: Arc::new(DemandMedia::new(
+                || Arc::new(macos::MacMediaObserver::new()),
+            )),
             system: Box::new(macos::MacSystemProbe),
             clock: macos::local_time,
             foreground: Arc::new(macos::MacForeground),
@@ -893,7 +1051,9 @@ pub fn os_services(main: Option<MainThread>) -> OsServices {
             app_volume: audio,
             mic: Arc::new(linux::LinuxMicBackend::new()),
             synth: Arc::new(linux::LinuxInputSynth::new(Arc::clone(&mpris))),
-            media: Arc::new(linux::LinuxMediaObserver::new(mpris)),
+            media: Arc::new(DemandMedia::new(move || {
+                Arc::new(linux::LinuxMediaObserver::new(Arc::clone(&mpris)))
+            })),
             system: Box::new(linux::LinuxSystemProbe),
             clock: linux::local_time,
             foreground: Arc::new(linux::LinuxForeground::new()),

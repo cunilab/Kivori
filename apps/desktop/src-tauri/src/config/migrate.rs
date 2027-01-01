@@ -33,6 +33,22 @@ fn v2_to_v3(mut raw: Value) -> Result<Value, LoadError> {
 
 const MIGRATIONS: &[Migration] = &[v1_to_v2, v2_to_v3];
 
+/// The version the test builds of the usage display link wrote: version 3 and one section more.
+/// No released app wrote it.
+pub(super) const TEST_BUILD_VERSION: u32 = 4;
+
+/// Takes the display preferences out of a test build's file, which leaves a version 3 file.
+/// `None`, and `raw` as it was, for every other file.
+pub(super) fn take_test_build_section(raw: &mut Value) -> Option<Value> {
+    let fields = raw.as_object_mut()?;
+    if fields.get("version")?.as_u64()? != u64::from(TEST_BUILD_VERSION) {
+        return None;
+    }
+    let section = fields.remove("buoy")?;
+    fields.insert("version".into(), Value::from(CONFIG_VERSION));
+    Some(section)
+}
+
 /// Upgrades `raw` to the current version. Returns the config and, when a migration ran, the version
 /// it started from.
 ///
@@ -64,10 +80,9 @@ pub(crate) fn migrate_with(
     if let Some(fields) = raw.as_object_mut() {
         fields.remove("led");
     }
-    let migrated = version < current;
     let mut file: ConfigFile = serde_json::from_value(raw).map_err(|_| LoadError::Corrupt)?;
     // A pre-v3 `heldRotate` was an unused shortcut pair. A v3 file stores the real binding.
-    if migrated {
+    if version < 3 {
         file.drop_legacy();
     } else {
         file.drop_empty();

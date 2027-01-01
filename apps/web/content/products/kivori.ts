@@ -54,7 +54,7 @@ export const kivori: Product = {
     },
     {
       title: 'Offline by design',
-      body: 'No account, no cloud and no telemetry. Controls work offline, and your settings stay on your computer. On Windows, the app checks GitHub for updates at startup and daily. You can turn this off. Mac updates are manual.',
+      body: 'No account, no cloud and no telemetry. Controls and the screen work offline, and your settings stay on your computer. On Windows, the app checks GitHub for updates at startup and daily. You can turn this off. Mac updates are manual.',
       icon: 'wifi-off',
     },
   ],
@@ -107,7 +107,7 @@ export const kivori: Product = {
     {
       question: 'Does Kivori need an account or the internet?',
       answer:
-        'Controls work offline without an account. Your settings and Activity stay on your computer. On Windows, optional app update checks contact GitHub. On Mac, app updates are manual.',
+        'Controls and the screen work offline without an account. Your settings and Activity stay on your computer. On Windows, optional app update checks contact GitHub. On Mac, app updates are manual.',
     },
     {
       question: 'Which computers does it work with?',

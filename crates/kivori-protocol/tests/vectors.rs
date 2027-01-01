@@ -7,7 +7,7 @@ use kivori_model::presentation::{PrimaryState, ValueConfidence, ValueDisplay, Va
 use kivori_model::{CompanionState, ProtocolVersion, SendableState};
 use kivori_protocol::{
     decode_frame, encode_message, ControlId, InputEvent, InputKind, Message, Ping, Presentation,
-    SetState, StateReport, MAGIC, MAX_FRAME, MAX_WIRE,
+    SetState, StateReport, MAGIC, MAX_FRAME, MAX_PAYLOAD, MAX_WIRE,
 };
 
 fn encode(msg: &Message, seq: u16) -> Vec<u8, MAX_WIRE> {
@@ -25,6 +25,70 @@ fn encoding_is_deterministic() {
 #[test]
 fn magic_wire_bytes_are_stable() {
     assert_eq!(MAGIC.to_le_bytes(), [0x56, 0x4B]);
+}
+
+#[test]
+fn message_tags_are_stable_with_or_without_the_usage_display_feature() {
+    let names = [
+        "Hello",
+        "HelloAck",
+        "Ready",
+        "Bye",
+        "SetState",
+        "StateReport",
+        "Ping",
+        "Pong",
+        "Health",
+        "Diagnostic",
+        "Error",
+        "PlayMascotAction",
+        "MascotActionApplied",
+        "InputEvent",
+        "Presentation",
+        "Status",
+        "Feedback",
+        "MediaInfo",
+        "ControlLabels",
+        "InternalsRequest",
+        "Internals",
+        "BuddySettings",
+        "MicState",
+        "Identity",
+        "BuildInfo",
+        "ProfileChoices",
+        "ProfilePick",
+        "HoldActions",
+        "HeldTurnMode",
+        "BuoyUsage",
+        "BuoyAgents",
+        "BuoyTime",
+        "BuoyAlert",
+        "BuoyAction",
+        "BuoyResult",
+        "BuoySettings",
+        "BuoyUsageDetails",
+        "BuoyMedia",
+        "BuoyLoad",
+        "BuoyWelcome",
+        "BuoyControl",
+        "BuoyControlResult",
+    ];
+    let mut payload = [0; MAX_PAYLOAD];
+    for (tag, name) in (0_u8..).zip(names) {
+        // Zero bytes encode the first enum value, a zero number or an absent optional field.
+        payload[0] = tag;
+        let decoded = postcard::from_bytes::<Message>(&payload);
+        if tag >= 29 && !cfg!(feature = "usage-display") {
+            assert!(decoded.is_err(), "tag {tag} must be unknown");
+            continue;
+        }
+        let message = decoded.unwrap_or_else(|error| panic!("tag {tag} ({name}): {error:?}"));
+        assert_eq!(format!("{message:?}").split('(').next(), Some(name));
+        let wire = encode(&message, 3);
+        let mut scratch = Vec::new();
+        let (_, encoded) = decode_frame(&wire[..wire.len() - 1], &mut scratch).unwrap();
+        assert_eq!(encoded[0], tag, "canonical tag for {name}");
+    }
 }
 
 #[test]

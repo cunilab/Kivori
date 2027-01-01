@@ -6,12 +6,20 @@
 //                     drop `./mock` from production bundles).
 //   • Production, not Tauri → throw. Production NEVER silently falls back to mock behaviour.
 
+import { PREVIEW_DIM } from './types';
+import { usageSimulationEnabled } from '../usage-simulation';
 import type {
+  AiAccountChange,
+  AiHookPreviewDto,
+  AiNewAccount,
+  AiSnapshotDto,
+  AiTestAlertResult,
   ActionCatalogEntryDto,
   ActionSpec,
   AppInfoDto,
   CompanionState,
   ConnectionStatusDto,
+  DeviceCatalogDto,
   ActivityEventDto,
   SendableState,
   AnimationTimeline,
@@ -24,6 +32,7 @@ import type {
   AccessibilityState,
   MascotAction,
   ConfigDto,
+  BuoySettingsDto,
   DeviceInternalsDto,
   DiagnosticsDto,
   AppRefDto,
@@ -39,9 +48,14 @@ import type {
 } from './types';
 import {
   isActivityEvent,
+  parseAiHookPreview,
+  parseAiSnapshot,
+  parseAiTestAlertResult,
   parseCatalog,
   parseConfig,
+  parseBuoySettings,
   parseConnectionStatus,
+  parseDeviceCatalog,
   parseDeskAction,
   parseDeskStatus,
   parseDeviceInternals,
@@ -67,7 +81,9 @@ export interface PreviewStream {
 
 /// True when running inside the Tauri webview (the core injects this global in v2).
 export function isTauri(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  return (
+    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && !usageSimulationEnabled()
+  );
 }
 
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -113,6 +129,12 @@ export async function appReady(): Promise<void> {
 export async function getConnectionStatus(): Promise<ConnectionStatusDto> {
   if (isTauri()) return parseConnectionStatus(await invoke<unknown>('get_connection_status'));
   if (import.meta.env.DEV) return (await devMock()).mockConnectionStatus();
+  return unavailable();
+}
+
+export async function getDeviceCatalog(): Promise<DeviceCatalogDto> {
+  if (isTauri()) return parseDeviceCatalog(await invoke<unknown>('get_device_catalog'));
+  if (import.meta.env.DEV) return (await devMock()).mockDeviceCatalog();
   return unavailable();
 }
 
@@ -380,12 +402,25 @@ export async function flashFirmware(): Promise<void> {
 
 /**
  * Restores the bundled firmware on the one Kivori device present, even one that cannot connect
- * (wrong firmware, or held in download mode with the BOOT button). Takes no port. `product` is a
- * restore choice's id; optional `board` selects its exact board after visible confirmation.
+ * (wrong firmware, or held in download mode with the BOOT button). A confirmed choice includes
+ * the product, board and question ID from the current firmware status.
  */
-export async function restoreFirmware(product?: string, board?: string): Promise<void> {
+export async function restoreFirmware(
+  product?: string,
+  board?: string,
+  questionId?: number,
+): Promise<void> {
   if (isTauri())
-    return invoke<void>('restore_firmware', { product: product ?? null, board: board ?? null });
+    return invoke<void>('restore_firmware', {
+      product: product ?? null,
+      board: board ?? null,
+      questionId: questionId ?? null,
+    });
+  return unavailable();
+}
+
+export async function dismissFirmwareRestoreChoice(questionId: number): Promise<void> {
+  if (isTauri()) return invoke<void>('dismiss_firmware_restore_choice', { questionId });
   return unavailable();
 }
 
@@ -422,6 +457,20 @@ export async function getDeviceInternals(): Promise<DeviceInternalsDto> {
 export async function getConfig(): Promise<ConfigDto> {
   if (isTauri()) return parseConfig(await invoke<unknown>('get_config'));
   if (import.meta.env.DEV) return (await devMock()).mockGetConfig();
+  return unavailable();
+}
+
+export async function getBuoySettings(): Promise<BuoySettingsDto> {
+  if (isTauri()) return parseBuoySettings(await invoke<unknown>('get_buoy_settings'));
+  if (import.meta.env.DEV) return (await devMock()).mockGetBuoySettings();
+  return unavailable();
+}
+
+export async function setBuoySettings(settings: BuoySettingsDto): Promise<BuoySettingsDto> {
+  const validated = parseBuoySettings(settings);
+  if (isTauri())
+    return parseBuoySettings(await invoke<unknown>('set_buoy_settings', { settings: validated }));
+  if (import.meta.env.DEV) return (await devMock()).mockSetBuoySettings(validated);
   return unavailable();
 }
 
@@ -582,6 +631,7 @@ export function getProductArt(product: string): Promise<string | null> {
         ? url
         : null;
     }
+    if (import.meta.env.DEV) return (await devMock()).mockProductArt(product);
     return null;
   })().catch(() => {
     // A later lookup can recover from a transient IPC failure.
@@ -619,7 +669,7 @@ export function getAppIcon(appId: string): Promise<string | null> {
   return lookup;
 }
 
-/** Restores every setting to its default (the previous file is kept as one backup). */
+/** Resets the main config and keeps the previous file as a backup. */
 export async function resetConfig(): Promise<ConfigDto> {
   if (isTauri()) return parseConfig(await invoke<unknown>('reset_config'));
   if (import.meta.env.DEV) return (await devMock()).mockResetConfig();
@@ -748,6 +798,59 @@ export async function setDisplayMode(mode: DisplayMode): Promise<void> {
   return unavailable();
 }
 
+/** Asks the platform whether it supports a screen lock request. */
+export async function getComputerLockSupport(): Promise<
+  'available' | 'unavailable' | 'unsupported'
+> {
+  if (isTauri()) {
+    const value = await invoke<unknown>('get_computer_lock_support');
+    if (value === 'available' || value === 'unavailable' || value === 'unsupported') return value;
+    throw new Error('Kivori: invalid computer lock support.');
+  }
+  if (import.meta.env.DEV) return 'available';
+  return unavailable();
+}
+
+export interface UsageScreenFrame {
+  taps: number;
+  face: number;
+  layer: number;
+  pixels: Uint8ClampedArray | null;
+}
+
+/** Fetches the last verified frame for exactly this connection. */
+export async function getUsageScreen(
+  generation: number,
+  includePixels: boolean,
+): Promise<UsageScreenFrame | null> {
+  if (isTauri()) {
+    const buffer = await invoke<ArrayBuffer>('get_usage_screen', { generation, includePixels });
+    if (buffer.byteLength === 0) return null;
+    if (buffer.byteLength !== 6 + (includePixels ? PREVIEW_DIM * PREVIEW_DIM * 4 : 0)) {
+      throw new Error('Kivori: invalid screen frame.');
+    }
+    const view = new DataView(buffer);
+    return {
+      taps: view.getUint32(0, true),
+      face: view.getUint8(4),
+      layer: view.getUint8(5),
+      pixels: includePixels ? new Uint8ClampedArray(buffer, 6) : null,
+    };
+  }
+  if (import.meta.env.DEV) {
+    return usageSimulationEnabled()
+      ? (await devMock()).mockGetUsageScreen(generation, includePixels)
+      : null;
+  }
+  return unavailable();
+}
+
+export async function simulateUsageTap(): Promise<void> {
+  if (import.meta.env.DEV && usageSimulationEnabled()) {
+    (await devMock()).mockTapUsageDisplay();
+  }
+}
+
 /** Every bindable action: how each is verified and whether it is available here. */
 export async function listActionCatalog(): Promise<ActionCatalogEntryDto[]> {
   if (isTauri()) return parseCatalog(await invoke<unknown>('list_action_catalog'));
@@ -822,5 +925,93 @@ export async function openPreviewStream(
     };
   }
   if (import.meta.env.DEV) return (await devMock()).mockPreviewStream(state, fps, onFrame);
+  return unavailable();
+}
+
+// AI accounts. Every change answers with the whole snapshot, and `ai://snapshot` pushes later ones.
+
+async function aiSnapshot(
+  command: string,
+  args: Record<string, unknown> | undefined,
+  mocked: (mock: typeof import('./mock')) => AiSnapshotDto | Promise<AiSnapshotDto>,
+): Promise<AiSnapshotDto> {
+  if (isTauri()) return parseAiSnapshot(await invoke<unknown>(command, args));
+  if (import.meta.env.DEV) return mocked(await devMock());
+  return unavailable();
+}
+
+export function getAiSnapshot(): Promise<AiSnapshotDto> {
+  return aiSnapshot('get_ai_snapshot', undefined, (mock) => mock.mockAiSnapshot());
+}
+
+/** Looks for signed-in tools. Without `again` only the very first search runs. */
+export function searchAiAccounts(again: boolean): Promise<AiSnapshotDto> {
+  return aiSnapshot('search_ai_accounts', { again }, (mock) => mock.mockSearchAiAccounts(again));
+}
+
+export function addAiAccount(account: AiNewAccount): Promise<AiSnapshotDto> {
+  return aiSnapshot('add_ai_account', { account }, (mock) => mock.mockAddAiAccount(account));
+}
+
+export function updateAiAccount(change: AiAccountChange): Promise<AiSnapshotDto> {
+  return aiSnapshot('update_ai_account', { change }, (mock) => mock.mockUpdateAiAccount(change));
+}
+
+/** `keepLines`: leave Kivori's lines in a settings file that cannot be read. */
+export function removeAiAccount(id: string, keepLines: boolean): Promise<AiSnapshotDto> {
+  return aiSnapshot('remove_ai_account', { id, keepLines }, (mock) =>
+    mock.mockRemoveAiAccount(id, keepLines),
+  );
+}
+
+/** Reads one account's usage now. A read already running for it is not doubled. */
+export function refreshAiUsage(id: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('refresh_ai_usage', { id }, (mock) => mock.mockRefreshAiUsage(id));
+}
+
+/** Tests the current device link. */
+export async function testAiAlert(id: string): Promise<AiTestAlertResult> {
+  if (isTauri()) return parseAiTestAlertResult(await invoke<unknown>('test_ai_alert', { id }));
+  if (import.meta.env.DEV) return (await devMock()).mockTestAiAlert(id, usageSimulationEnabled());
+  return unavailable();
+}
+
+export function installAiHooks(
+  id: string,
+  fingerprint: string,
+  updating = false,
+): Promise<AiSnapshotDto> {
+  return aiSnapshot('install_ai_hooks', { id, fingerprint, updating }, (mock) =>
+    mock.mockInstallAiHooks(id, fingerprint, updating),
+  );
+}
+
+export function removeAiHooks(id: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('remove_ai_hooks', { id }, (mock) => mock.mockRemoveAiHooks(id));
+}
+
+export function retryAiHookTrust(id: string): Promise<AiSnapshotDto> {
+  return aiSnapshot('retry_ai_hook_trust', { id }, (mock) => mock.mockRetryAiHookTrust(id));
+}
+
+/** The exact lines installing would add. Changes nothing. */
+export async function previewAiHooks(id: string): Promise<AiHookPreviewDto> {
+  if (isTauri()) return parseAiHookPreview(await invoke<unknown>('preview_ai_hooks', { id }));
+  if (import.meta.env.DEV) return (await devMock()).mockPreviewAiHooks(id);
+  return unavailable();
+}
+
+export async function onAiSnapshot(handler: (snapshot: AiSnapshotDto) => void): Promise<Unlisten> {
+  if (isTauri()) {
+    const { listen } = await import('@tauri-apps/api/event');
+    return listen<unknown>('ai://snapshot', (event) => {
+      try {
+        handler(parseAiSnapshot(event.payload));
+      } catch {
+        // Invalid payloads never reach the UI.
+      }
+    });
+  }
+  if (import.meta.env.DEV) return (await devMock()).mockOnAiSnapshot(handler);
   return unavailable();
 }

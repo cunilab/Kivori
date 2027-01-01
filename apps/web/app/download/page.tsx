@@ -27,6 +27,7 @@ import {
 import { JsonLd } from '@/components/json-ld';
 import { ReleaseNotes } from '@/components/release-notes';
 import { Eyebrow, Section } from '@/components/section';
+import { catalog } from '@/content/products/catalog.generated';
 import { downloadState } from '@/lib/download-page';
 import { formatBytes, formatDate } from '@/lib/format';
 import { softwareApplicationJsonLd } from '@/lib/jsonld';
@@ -51,11 +52,18 @@ const REQUIREMENTS = [
 ] as const;
 
 const pill = 'site-button h-11 px-6 text-base';
+const publicProductIds = new Set<string>(catalog.map(({ id }) => id));
 
 export default async function DownloadPage(): Promise<ReactElement> {
   const result = await loadReleases();
   const state = downloadState(result);
-  const releases = result.status === 'ok' ? result.releases : [];
+  const releases =
+    result.status === 'ok'
+      ? result.releases.map((release) => ({
+          ...release,
+          firmware: release.firmware.filter(({ product }) => publicProductIds.has(product)),
+        }))
+      : [];
   const ready = state.kind === 'ready' ? state : null;
   const stable = releases.find((release) => !release.prerelease && !release.version.includes('-'));
   const stale = result.status === 'ok' && result.stale;

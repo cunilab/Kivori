@@ -154,6 +154,177 @@ fn handshake_reaches_connected_and_resyncs_desired_state() {
 }
 
 #[test]
+fn buoy_data_requires_a_confirmed_identity_and_pip_state_is_never_sent_to_buoy() {
+    use kivori_protocol::{buoy, Identity, IdentitySource};
+
+    let caps = Capabilities::PRODUCT_IDENTITY_V1.union(Capabilities::BUOY_LINK_V1);
+    let (mut link, mut session, mut manager, mut orch) =
+        connect_with_caps(SendableState::Idle, caps);
+    let nonce = session.current_session().unwrap();
+    let usage = Message::BuoyUsage(buoy::Usage {
+        session: nonce,
+        ..Default::default()
+    });
+    assert!(matches!(
+        desktop_drain(&mut link).as_slice(),
+        [Message::Ready(_)]
+    ));
+    session.send_buoy(&mut link, &usage).unwrap();
+    assert!(desktop_drain(&mut link).is_empty());
+
+    device_push(
+        &mut link,
+        &Message::Identity(Identity {
+            session: nonce,
+            product: 2,
+            board: 2,
+            hw_rev: None,
+            source: IdentitySource::Build,
+        }),
+        wire_version(),
+        1,
+    );
+    session.pump(&mut link, &mut manager, &mut orch).unwrap();
+    assert!(desktop_drain(&mut link).is_empty());
+    session.send_buoy(&mut link, &usage).unwrap();
+    assert_eq!(desktop_drain(&mut link), [usage]);
+}
+
+#[test]
+fn pip_claiming_buoy_cannot_send_actions_or_receive_buoy_data() {
+    use kivori_protocol::buoy;
+
+    let caps = Capabilities::MASCOT_INTERACTION
+        .union(Capabilities::PRODUCT_IDENTITY_V1)
+        .union(Capabilities::BUOY_LINK_V1);
+    let (mut link, mut session, mut manager, mut orch) =
+        connect_with_caps(SendableState::Idle, caps);
+    let nonce = session.current_session().unwrap();
+    desktop_drain(&mut link);
+    device_push(&mut link, &identity_message(nonce, 1, 2), wire_version(), 1);
+    device_push(
+        &mut link,
+        &Message::BuoyAction(buoy::Action {
+            session: nonce,
+            id: 1,
+            kind: buoy::ActionKind::OpenAgent(1),
+        }),
+        wire_version(),
+        2,
+    );
+    session.pump(&mut link, &mut manager, &mut orch).unwrap();
+    assert_eq!(
+        set_state_desired(&desktop_drain(&mut link)),
+        Some(SendableState::Idle)
+    );
+    session
+        .send_buoy(
+            &mut link,
+            &Message::BuoyUsage(buoy::Usage {
+                session: nonce,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    assert!(!session.supports_buoy());
+    assert!(desktop_drain(&mut link).is_empty());
+    assert!(session.take_buoy_actions().is_empty());
+}
+
+#[test]
+fn pip_wire_minor_five_and_six_keep_state_sync_and_build_reports_do_not_trigger_an_offer() {
+    use kivori_desktop::firmware_marker::ImageIdentity;
+    use kivori_desktop::firmware_offer::{decide, FirmwareOffer, OfferDevice, OfferInputs};
+    use kivori_desktop::identity::{missing_required_capabilities, CAPABILITY_NAMES};
+    use kivori_protocol::{buoy, BuildInfo};
+
+    let caps = CAPABILITY_NAMES
+        .iter()
+        .filter(|(_, cap)| *cap != Capabilities::BUOY_LINK_V1)
+        .fold(Capabilities::BUILD_INFO_V1, |caps, (_, cap)| {
+            caps.union(*cap)
+        });
+    for minor in [5, 6] {
+        let mut link = FakeLink::default();
+        let mut session = Session::new(SessionConfig::default());
+        let mut manager = ConnectionManager::new();
+        let mut orch = Orchestrator::new();
+        orch.set_desired(SendableState::Busy);
+        session.open(&mut link, &mut manager).unwrap();
+        let nonce = hello_nonce(&desktop_drain(&mut link));
+        let version = ProtocolVersion::new(PROTOCOL_MAJOR, minor);
+        let Message::HelloAck(mut ack) = device_ack(nonce) else {
+            unreachable!()
+        };
+        ack.device_caps = caps;
+        device_push(&mut link, &Message::HelloAck(ack), version, 0);
+        device_push(&mut link, &identity_message(nonce, 1, 2), version, 1);
+        device_push(
+            &mut link,
+            &Message::BuildInfo(BuildInfo {
+                session: nonce,
+                source_id: Some([minor as u8; 6]),
+                dirty: false,
+            }),
+            version,
+            2,
+        );
+        session.pump(&mut link, &mut manager, &mut orch).unwrap();
+        let sent = desktop_drain(&mut link);
+        assert!(
+            matches!(sent.first(), Some(Message::Ready(ready)) if ready.negotiated_minor == minor)
+        );
+        assert_eq!(set_state_desired(&sent), Some(SendableState::Busy));
+        assert_eq!(session.negotiated_caps(), caps);
+        session
+            .send_buoy(
+                &mut link,
+                &Message::BuoyUsage(buoy::Usage {
+                    session: nonce,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        assert!(desktop_drain(&mut link).is_empty());
+        assert_eq!(
+            session.build_info().unwrap().source_id,
+            Some([minor as u8; 6])
+        );
+        let identity = session.identity().unwrap();
+        let image = ImageIdentity {
+            product: 1,
+            board: 2,
+            version: "1.4.2".into(),
+            min_protocol: (0, 1),
+        };
+        let device = OfferDevice::Connected {
+            hash: "pip".into(),
+            firmware: image.version.clone(),
+            identity: Some(identity),
+            missing_capabilities: missing_required_capabilities(
+                &identity,
+                session.negotiated_caps(),
+            ),
+        };
+        let offer = decide(
+            &OfferInputs {
+                device: &device,
+                generation: 1,
+                image: Some(&image),
+                restorable: true,
+                host_major: PROTOCOL_MAJOR,
+                app_update_due: false,
+                flashing: false,
+                gesture: false,
+            },
+            true,
+            None,
+        );
+        assert_eq!(offer.offer, FirmwareOffer::None);
+    }
+}
+
+#[test]
 fn resync_transmits_the_current_desired_not_the_default() {
     let (mut link, _session, manager, _orch) = connect(SendableState::Happy);
     assert_eq!(manager.state(), ConnectionState::Connected);
