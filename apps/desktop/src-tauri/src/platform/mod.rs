@@ -9,6 +9,7 @@
 //! machine fact the UI needs, "this OS cannot do it", is `ActionAvailability::Unsupported`,
 //! decided by the action catalog (`desk::catalog`), not by a probe.
 
+pub mod agent_process;
 pub mod apps;
 pub mod buoy;
 pub mod foreground;

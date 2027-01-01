@@ -56,6 +56,17 @@ pub(super) const READ_ARGS: [&str; 13] = [
     "0.01",
     "--settings",
 ];
+/// Makes Claude Code print lines about the session's state, also before `init`, so a read does not
+/// pass it on.
+const SESSION_EVENTS: &str = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS";
+/// The `system` lines Claude Code can print before `init`, while it is still starting.
+const STARTUP_LINES: [&str; 5] = [
+    "session_state_changed",
+    "hook_started",
+    "hook_progress",
+    "hook_response",
+    "plugin_install",
+];
 /// Part of the note Claude Code prints when it cannot get new numbers and shows ones it saved up to
 /// an hour before. The report itself says nothing about their age, so this depends on the tool's
 /// wording.
@@ -198,7 +209,7 @@ impl Tool for Claude {
 
     fn read_usage(&self, context: &ReadContext<'_>) -> Result<Vec<UsageWindow>, UsageProblem> {
         let settings = ReadSettings::write(context.work_dir).map_err(|_| UsageProblem::Failed)?;
-        let mut command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
+        let mut command = command(context);
         command.args(READ_ARGS).arg(&settings.0);
         let started = Instant::now();
         let mut run = Run::start(command, context.home, context.timeout)?;
@@ -232,9 +243,16 @@ impl Tool for Claude {
     }
 }
 
+/// Claude Code set up to read this account.
+fn command(context: &ReadContext<'_>) -> Command {
+    let mut command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
+    command.env_remove(SESSION_EVENTS);
+    command
+}
+
 /// Asks `claude auth status`. Only the yes or no is read; the rest is dropped.
 fn signed_out(context: &ReadContext<'_>, timeout: Duration) -> Option<bool> {
-    let mut command: Command = context.command("CLAUDE_CONFIG_DIR", &CREDENTIALS);
+    let mut command = command(context);
     command.args(["auth", "status", "--json"]);
     let mut run = Run::start(command, context.home, timeout).ok()?;
     run.close_input();
@@ -353,6 +371,16 @@ fn look(lines: &[String]) -> Shown {
     shown
 }
 
+/// Whether this line only says that Claude Code is still starting.
+fn starting(line: &str) -> bool {
+    serde_json::from_str::<Value>(line.trim()).is_ok_and(|value| {
+        value["type"] == "system"
+            && value["subtype"]
+                .as_str()
+                .is_some_and(|subtype| STARTUP_LINES.contains(&subtype))
+    })
+}
+
 /// Judges a run by what it printed. `cut` says why reading stopped before the tool closed its
 /// output. `NoLimits` means the run worked but gave no plan limits.
 ///
@@ -363,6 +391,14 @@ fn parse(lines: &[String], cut: Option<UsageProblem>) -> Result<Vec<UsageWindow>
         return Err(UsageProblem::NoAnswer);
     }
     let shown = look(lines);
+    // Cut while still starting: no turn had begun, so this tells no more than silence.
+    let started_only = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .all(|line| starting(line));
+    if cut.is_some() && started_only && !shown.billed {
+        return Err(UsageProblem::NoAnswer);
+    }
     if !shown.ended {
         // A slow or offline computer gets this far. Anything else may be a turn under way.
         return Err(if !shown.billed && (shown.built_in || shown.not_replaced) {
@@ -641,6 +677,59 @@ mod tests {
                 Err(UsageProblem::CostReported),
                 "{line}"
             );
+        }
+    }
+
+    /// What Claude Code can print before `init`, while it is still starting.
+    const STARTUP: [&str; 5] = [
+        "session_state_changed",
+        "hook_started",
+        "hook_progress",
+        "hook_response",
+        "plugin_install",
+    ];
+
+    #[test]
+    fn a_run_cut_while_claude_code_was_still_starting_gave_no_answer() {
+        let line = |subtype: &str| format!(r#"{{"type":"system","subtype":"{subtype}"}}"#);
+        let cut = Some(UsageProblem::Timeout);
+        let all: Vec<String> = STARTUP.into_iter().map(line).collect();
+        let mut runs: Vec<Vec<String>> = all.iter().map(|one| vec![one.clone()]).collect();
+        runs.push(all.clone());
+        runs.push([vec!["\r\n".to_string()], all].concat());
+        for started in &runs {
+            assert_eq!(
+                parse(started, cut),
+                Err(UsageProblem::NoAnswer),
+                "{started:?}"
+            );
+            // Not cut: the tool ended by itself without a result.
+            assert_eq!(
+                parse(started, None),
+                Err(UsageProblem::CostReported),
+                "{started:?}"
+            );
+            for more in [
+                line("something_new"),
+                r#"{"type":"assistant","message":{}}"#.to_string(),
+                r#"{"type":"stream_event","subtype":"hook_started"}"#.to_string(),
+                init(r#""usage""#, r#""usage""#),
+                init("", ""),
+                "Usage: 44%".to_string(),
+                r#"{"type":"system","subtype":"hook_resp"#.to_string(),
+                r#"{"type":"system","subtype":"hook_response","usage_report":{"session":{"total_cost_usd":0.5}}}"#
+                    .to_string(),
+            ] {
+                let lines = [started.clone(), vec![more]].concat();
+                assert_eq!(
+                    parse(&lines, cut),
+                    Err(UsageProblem::CostReported),
+                    "{lines:?}"
+                );
+            }
+            // The run went on as usual.
+            let lines = [started.clone(), vec![init(r#""usage""#, "")]].concat();
+            assert_eq!(parse(&lines, cut), Err(UsageProblem::Timeout), "{lines:?}");
         }
     }
 

@@ -116,6 +116,66 @@ describe('AI accounts', () => {
     expect(within(dialog).getByText(/plugins\\kivori\\index.js/)).toBeVisible();
   });
 
+  it('names what a Copilot limit counts and removes only its own hooks file', async () => {
+    const copilot = account('Copilot', [], {
+      provider: 'copilot',
+      hookFile: 'hooks\\kivori.json',
+      hooks: 'installed',
+      alertsEnabled: true,
+    });
+    const resetsAt = Date.now() + 60 * 60_000;
+    copilot.usage = {
+      ...copilot.usage,
+      readAt: Date.now(),
+      copilotSignIn: 'ghCli',
+      windows: [
+        { kind: 'monthly', label: 'AI credits', usedPercent: 2, resetsAt, windowMinutes: null },
+        { kind: 'monthly', label: 'Chat', usedPercent: 60, resetsAt, windowMinutes: null },
+      ],
+    };
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [copilot],
+      sessions: [],
+      search: DONE,
+    });
+    const user = open();
+    render(<AiPage />);
+    const tile = await card('GitHub Copilot CLI · Copilot');
+    expect(within(tile).getByText(/AI credits · monthly: 98% left/)).toBeVisible();
+    expect(within(tile).getByText(/Chat · monthly: 40% left/)).toBeVisible();
+    expect(within(tile).getByText(/GitHub CLI.*sign-in on this computer/)).toBeVisible();
+    expect(screen.getByText(/Copilot CLI sends nothing when you refuse a request/)).toBeVisible();
+    expect(
+      screen.getByText(/On Windows, Working and Needs you clear within about 15 seconds/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        /This does not cover a request from a sub-agent or agents left working in the background\./,
+      ),
+    ).toBeVisible();
+    await user.click(
+      within(tile).getByRole('switch', { name: 'Alerts: GitHub Copilot CLI · Copilot' }),
+    );
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Kivori removes its own hooks file at hooks\\kivori.json. Your other hook files stay.',
+    );
+  });
+
+  it('does not name an external Copilot sign-in when the read has no source', async () => {
+    const copilot = account('Copilot', [], { provider: 'copilot' });
+    vi.mocked(getAiSnapshot).mockResolvedValueOnce({
+      accounts: [copilot],
+      sessions: [],
+      search: DONE,
+    });
+    open();
+    render(<AiPage />);
+    const tile = await card('GitHub Copilot CLI · Copilot');
+    expect(
+      within(tile).queryByText(/GitHub CLI.*sign-in on this computer/),
+    ).not.toBeInTheDocument();
+  });
+
   it('keeps tokens visible without calling unreadable OpenCode limits unlimited', async () => {
     const openCode = account('OpenCode', [], { provider: 'opencode' });
     openCode.usage = {

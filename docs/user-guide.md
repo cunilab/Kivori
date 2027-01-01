@@ -231,13 +231,13 @@ in the bottom plate. The **R** hole is for RESET.
 
 ## AI accounts and the Buoy preview
 
-The **AI accounts** page follows Claude Code, Codex, Antigravity CLI and OpenCode and shows what Buoy,
+The **AI accounts** page follows Claude Code, Codex, Antigravity CLI, OpenCode and GitHub Copilot CLI and shows what Buoy,
 a separate round desk device, will show. Buoy itself is not available yet. Kivori does not touch any
 AI tool until you open this page.
 
 **Your accounts.** The first time you open the page, Kivori checks for the official programs and
 their folders. For Claude Code and Codex, it asks the tool to confirm each sign-in. It also checks
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and known Orca account folders. Antigravity CLI and OpenCode each
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and known Orca account folders. Antigravity CLI and OpenCode each
 have one account. OpenCode uses `OPENCODE_CONFIG_DIR` or its usual XDG folders when set. You can
 rename the accounts, and an account you remove stays removed. The question about alerts comes at
 the end of the search. Kivori never opens a sign-in file.
@@ -250,7 +250,7 @@ when you ask.
 
 **Add by hand.** For any other folder, or one the page says it could not check, choose **Add by
 hand**, pick the tool, give it a short name and choose its folder if offered. To follow another
-Claude Code or Codex account, use its own folder. Sign in with the tool's own steps. Kivori never sees or stores your
+Claude Code, Codex or Copilot CLI account, use its own folder. Sign in with the tool's own steps. Until you run `/login` in a new Copilot folder, Copilot uses another sign-in saved on this computer, for example the GitHub CLI's. Kivori never sees or stores your
 password. The **Read usage again** button refreshes the usage when **Read usage** is on.
 
 **Usage.** With **Read usage** on, Kivori reads each account every few minutes and after an agent
@@ -264,6 +264,11 @@ If Kivori cannot read the limits, it shows **Limits unavailable now** and keeps 
 Today's token count appears when available and refreshes for each local day.
 The app lists cache reads and writes separately. OpenCode Go shows 5-hour, weekly and monthly
 percentages, and OpenCode Console shows the percentage of the budget spent and its reset time.
+GitHub Copilot CLI shows the percentage of the month's AI credits left and when they reset, and
+chat messages too on a plan that limits them. A plan without a limit shows **No limit**.
+If Copilot uses the GitHub CLI's sign-in on this computer instead of the folder's own sign-in,
+the account says that and explains how to use another account: start Copilot for that account's folder
+and type `/login`.
 
 A reading normally costs nothing. Kivori checks that after every reading, and caps a Claude Code
 reading at 0.01 USD, which is Claude Code's own estimate. A new account starts with **Read usage**
@@ -296,8 +301,9 @@ Buoy. The app reports when Buoy confirms receipt. Quiet mode can hide and silenc
 real alerts take priority. The test checks the connection from Kivori to Buoy. The **Buoy preview**
 tab shows the sample screens.
 
-Kivori adds a named entry for Antigravity CLI and a plugin file for OpenCode. **Show details**
-shows both kinds. Turning alerts off removes the entry or plugin that Kivori installed. If Kivori
+Kivori adds a named entry for Antigravity CLI, a plugin file for OpenCode and a hooks file of its
+own for GitHub Copilot CLI. **Show details** shows each kind. Turning alerts off removes only what
+Kivori installed. If Kivori
 moves, use **Update alerts** on the affected account.
 
 If you already use Claude Code or Codex alerts, **AI
@@ -357,14 +363,25 @@ only its own enabled lines and checks the result. Codex records this in its own 
 - Claude Code reports some prompts only as a general reminder, so "needs you" can stay until the turn
   ends. After an interrupted or failed turn, a request nobody answered goes after 30 minutes.
 - Alerts come only from sessions that use an account's folder.
+- On Windows, **Working** and **Needs you** clear in the app and on Buoy within about 15 seconds
+  when Kivori can confirm that the local Claude Code, Codex or Copilot CLI program closed. Kivori
+  links a session to its program when you send a prompt or the agent asks you something. A session
+  open in two windows clears once both programs have closed. A later event brings the session back.
+  This does not cover a request from a sub-agent or agents left working in the background. Finished
+  alerts keep their usual display time. Antigravity CLI, OpenCode, macOS, Linux, WSL, remote
+  sessions and unverified process chains use the tool's events and the usual timeouts. So does a
+  session once one of its reports came from a program Kivori could not tell.
 - A run without a window can end before "finished" arrives. It then just disappears.
 - Antigravity CLI shows questions, working turns and finishes. Permission waits are not shown.
   A session that stops reporting goes quiet after 60 minutes of Working or 12 hours of Needs you.
 - OpenCode shows failed turns and keeps a permission or question wait until the corresponding
   reply, cancellation or session end clears it.
+- Copilot CLI can leave **Needs you** or **Working** showing while the program is open after you
+  refuse a request or stop a run. Without further updates or a confirmed exit, the timeouts are
+  12 hours for **Needs you** and 60 minutes for **Working**.
 
 **What goes online.** Looking for accounts and reading usage run the official Claude Code, Codex,
-Antigravity CLI and OpenCode programs. Those programs may contact their own services. Turn **Read usage**
+Antigravity CLI, OpenCode and GitHub Copilot CLI programs. Those programs may contact their own services. Turn **Read usage**
 off to stop the readings. Kivori sends nothing online itself, and alerts never leave your computer.
 Kivori stores the account names, folder paths and usage settings; it never stores your sign-in,
 prompts or replies.

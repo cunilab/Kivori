@@ -294,7 +294,7 @@ Timings are initial targets. They may be tuned; the rule behind them may not cha
   indeterminate motion. It is skipped on a fast start and on a hidden start at login, and it never
   delays a ready app.
 - AI accounts and the Buoy preview ([ADR-0020](./adr/0020-ai-usage-and-agent-alerts.md)) are off
-  until an account is added. Usage is read by the official Claude Code, Codex, Antigravity CLI and OpenCode programs, which
+  until an account is added. Usage is read by the official Claude Code, Codex, Antigravity CLI, OpenCode and GitHub Copilot CLI programs, which
   contact their own services; alerts stay on the computer. Kivori never answers an agent or switches
   an account. The Buoy device itself is not part of this beta.
 

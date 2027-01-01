@@ -223,6 +223,7 @@ fn display_name(reading: &Reading, accounts: &[Reading]) -> Name {
         Provider::Codex => "Codex",
         Provider::Antigravity => "Antigravity",
         Provider::OpenCode => "OpenCode",
+        Provider::Copilot => "Copilot",
     };
     if accounts
         .iter()

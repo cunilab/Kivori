@@ -1,5 +1,5 @@
 //! The tool folders Kivori checks. Discovery uses a short list of default and configured paths.
-//! The official Claude Code and Codex programs confirm their own sign-ins.
+//! The official Claude Code, Codex and Copilot programs confirm their own sign-ins.
 
 use std::path::{Path, PathBuf};
 
@@ -13,6 +13,8 @@ pub struct Around {
     pub claude_env: Option<PathBuf>,
     /// `CODEX_HOME` as Kivori got it.
     pub codex_env: Option<PathBuf>,
+    /// `COPILOT_HOME` as Kivori got it.
+    pub copilot_env: Option<PathBuf>,
     pub opencode_config: Option<PathBuf>,
     pub xdg_config: Option<PathBuf>,
     pub xdg_data: Option<PathBuf>,
@@ -28,6 +30,7 @@ impl Around {
         Self {
             claude_env: named("CLAUDE_CONFIG_DIR"),
             codex_env: named("CODEX_HOME"),
+            copilot_env: named("COPILOT_HOME"),
             opencode_config: named("OPENCODE_CONFIG_DIR").filter(|path| path.is_absolute()),
             xdg_config: named("XDG_CONFIG_HOME").filter(|path| path.is_absolute()),
             xdg_data: named("XDG_DATA_HOME").filter(|path| path.is_absolute()),
@@ -138,6 +141,7 @@ pub fn candidates(home: &Path, around: &Around) -> Vec<Candidate> {
         let named = match provider {
             Provider::Claude => &around.claude_env,
             Provider::Codex => &around.codex_env,
+            Provider::Copilot => &around.copilot_env,
             Provider::Antigravity | Provider::OpenCode => continue,
         };
         let mut others: Vec<PathBuf> = named.iter().cloned().collect();
@@ -299,6 +303,26 @@ mod tests {
                 found(Provider::Claude, Some(&claude.join("b").join("home"))),
                 found(Provider::Codex, None),
                 found(Provider::Codex, Some(&codex.join("x").join("home"))),
+            ]
+        );
+    }
+
+    #[test]
+    fn copilots_default_folder_and_the_one_its_variable_names_are_asked_about() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let second = root.path().join("second");
+        std::fs::create_dir_all(home.join(".copilot")).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        let around = Around {
+            copilot_env: Some(second.clone()),
+            ..Around::default()
+        };
+        assert_eq!(
+            candidates(&home, &around),
+            [
+                found(Provider::Copilot, None),
+                found(Provider::Copilot, Some(&second))
             ]
         );
     }

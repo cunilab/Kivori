@@ -1,4 +1,4 @@
-//! Adding and removing Kivori's hook lines in a tool's settings file.
+//! Adding and removing Kivori's hook lines in a tool's settings file, or its own alert file.
 //!
 //! Only Kivori's own entries are ever touched: everything else, the status line included, is kept in
 //! its order. Every write keeps a copy of the file beside it with the same access rights, because a
@@ -198,7 +198,9 @@ fn handler(target: &Target, spec: &HookSpec) -> Value {
             "type": "command",
             "command": format!("/bin/sh -c {}", sh_quote(&guard)),
         }),
-        Provider::Antigravity | Provider::OpenCode => unreachable!("separate alert format"),
+        Provider::Antigravity | Provider::OpenCode | Provider::Copilot => {
+            unreachable!("separate alert format")
+        }
     };
     if spec.background {
         handler["async"] = Value::Bool(true);
@@ -316,7 +318,7 @@ fn own_handler(handler: &Value, provider: Provider) -> Option<(String, String, S
                 .as_ref()
                 .and_then(|(value, rest)| rest.is_empty().then_some(value.as_str()))
         }
-        Provider::Antigravity | Provider::OpenCode => None,
+        Provider::Antigravity | Provider::OpenCode | Provider::Copilot => None,
     };
     let (program, account, endpoint) = own_guard(guard?, provider)?;
     Some((program, account.to_string(), endpoint))
@@ -621,7 +623,7 @@ fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval
 
 /// Reads the complete current Kivori lines and the positions Codex uses for trust.
 pub fn approval(target: &Target) -> Option<Approval> {
-    if target.provider.single_account() {
+    if target.provider.own_alert_entry() {
         return None;
     }
     let loaded = load(&target.file).ok()?;
@@ -845,7 +847,7 @@ fn backup_path(path: &Path) -> PathBuf {
 
 #[must_use]
 pub fn state(target: &Target) -> HookState {
-    if target.provider.single_account() {
+    if target.provider.own_alert_entry() {
         return special::state(target).unwrap_or(HookState::Unreadable);
     }
     let Ok(loaded) = load(&target.file) else {
@@ -916,7 +918,7 @@ fn lines(target: &Target) -> Result<String, HookError> {
 }
 
 pub fn preview(target: &Target) -> Result<Preview, HookError> {
-    if target.provider.single_account() {
+    if target.provider.own_alert_entry() {
         return special::preview(target);
     }
     let loaded = load(&target.file)?;
@@ -939,7 +941,7 @@ pub fn preview(target: &Target) -> Result<Preview, HookError> {
 
 /// Adds the lines the person saw. Doing it again changes nothing.
 pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookError> {
-    if target.provider.single_account() {
+    if target.provider.own_alert_entry() {
         special::install(target, seen)?;
         return Ok(None);
     }
@@ -965,7 +967,7 @@ pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookErro
 
 /// Removes Kivori's lines and nothing else.
 pub fn remove(target: &Target) -> Result<(), HookError> {
-    if target.provider.single_account() {
+    if target.provider.own_alert_entry() {
         return special::remove(target);
     }
     let loaded = load(&target.file)?;
@@ -1396,6 +1398,7 @@ mod tests {
                 Provider::Codex => (0, 179, 0),
                 Provider::Antigravity => (1, 6, 7),
                 Provider::OpenCode => (2, 6, 7),
+                Provider::Copilot => (1, 0, 129),
             }),
         }
     }

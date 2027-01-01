@@ -41,7 +41,7 @@ import {
   type AiHookPreviewDto,
   type AiTestAlertResult,
 } from '@/lib/ipc/types';
-import { AlertDetails, AlertLines, AlertRefusal, alertSetup } from './AlertDetails';
+import { AlertDetails, AlertLines, AlertRefusal, alertFile, alertSetup } from './AlertDetails';
 import { duration, headline, outdated, percentLeft, tokensToday, when, windowName } from './buoy';
 import { errorText, movesAnotherHook } from './errors';
 
@@ -111,6 +111,9 @@ function Usage({ account, now }: { account: AiAccountDto; now: number }): ReactE
       ) : null}
       <div role="status" className="space-y-1">
         {usage.reading ? <p className="text-muted-foreground">{t.usage.reading}</p> : null}
+        {usage.copilotSignIn === 'ghCli' ? (
+          <p className="text-muted-foreground">{t.usage.copilotSignInGhCli}</p>
+        ) : null}
         {usage.limitsUnavailable ? (
           <p className="text-warning">{t.usage.limitsUnavailable}</p>
         ) : null}
@@ -234,6 +237,7 @@ export function AccountCard({
   const { id, name, provider, folder, usageEnabled, alertsEnabled, hooks, usage } = account;
   const tool = t.tool[provider];
   const title = format(t.accountTitle, { tool, name });
+  const kind = alertFile(provider);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [preview, setPreview] = useState<AiHookPreviewDto | null>(null);
   const [turningOff, setTurningOff] = useState(false);
@@ -488,9 +492,7 @@ export function AccountCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{t.turnOff.title}</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
-              {format(provider === 'opencode' ? t.turnOff.plugin : t.turnOff.body, {
-                file: account.hookFile,
-              })}{' '}
+              {format(t.turnOff[kind === 'lines' ? 'body' : kind], { file: account.hookFile })}{' '}
               {provider === 'codex' ? t.turnOff.codex : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -529,7 +531,7 @@ export function AccountCard({
             <AlertDialogTitle>{format(t.removal.title, { account: title })}</AlertDialogTitle>
             <AlertDialogDescription>
               {linesStay
-                ? format(provider === 'opencode' ? t.removal.pluginStays : t.removal.linesStay, {
+                ? format(t.removal[kind === 'lines' ? 'linesStay' : (`${kind}Stays` as const)], {
                     file: account.hookFile,
                   })
                 : t.removal.body}

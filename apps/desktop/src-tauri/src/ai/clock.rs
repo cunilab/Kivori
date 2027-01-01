@@ -81,7 +81,10 @@ mod tests {
 
     #[test]
     fn the_running_clock_counts_milliseconds_and_never_goes_back() {
-        let (from, started) = (up_ms(), Instant::now());
+        // Each reading sits between two others, so a busy computer can stop this test anywhere.
+        let before = Instant::now();
+        let from = up_ms();
+        let started = Instant::now();
         assert!(from > 0);
         let mut last = from;
         while started.elapsed() < Duration::from_millis(200) {
@@ -89,8 +92,14 @@ mod tests {
             assert!(next >= last, "{next} after {last}");
             last = next;
         }
-        let passed = u64::try_from(started.elapsed().as_millis()).unwrap();
-        assert!((up_ms() - from).abs_diff(passed) <= 20);
+        let at_least = started.elapsed();
+        let counted = Duration::from_millis(up_ms() - from);
+        let at_most = before.elapsed();
+        let rounding = Duration::from_millis(20);
+        assert!(
+            counted + rounding >= at_least && counted <= at_most + rounding,
+            "{counted:?} is not between {at_least:?} and {at_most:?}"
+        );
     }
 
     #[test]

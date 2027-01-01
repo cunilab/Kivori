@@ -5,6 +5,12 @@ import type { AiHookPreviewDto, AiProvider } from '@/lib/ipc/types';
 
 const t = strings.ai;
 
+/** What kind of thing Kivori's alerts are for a tool: its own file, or lines among others. */
+export function alertFile(provider: AiProvider): 'plugin' | 'ownFile' | 'lines' {
+  if (provider === 'opencode') return 'plugin';
+  return provider === 'copilot' ? 'ownFile' : 'lines';
+}
+
 export function alertSetup(provider: AiProvider): string {
   return provider === 'claude' ? t.turnOn.safe : t.turnOn[provider];
 }
@@ -64,6 +70,7 @@ export function AlertLines({
   label: string;
   provider: AiProvider;
 }): ReactElement {
+  const kind = alertFile(provider);
   if (!preview.lines) {
     return (
       <p className="wrap-anywhere text-muted-foreground">
@@ -74,7 +81,7 @@ export function AlertLines({
   return (
     <>
       <p className="wrap-anywhere text-muted-foreground">
-        {format(provider === 'opencode' ? t.lines.plugin : t.lines.body, { file: preview.file })}{' '}
+        {format(t.lines[kind === 'lines' ? 'body' : kind], { file: preview.file })}{' '}
         {preview.backup ? format(t.lines.backup, { backup: preview.backup }) : t.lines.newFile}
       </p>
       <pre

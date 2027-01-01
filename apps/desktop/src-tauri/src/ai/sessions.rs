@@ -11,7 +11,7 @@ use std::collections::{HashMap, VecDeque};
 
 use super::buoy::AgentKey;
 use super::model::{Provider, SessionState};
-use super::wire::{AgentOrigin, QuestionCall};
+use super::wire::{AgentOrigin, ProcessIdentity, QuestionCall};
 
 const MINUTE: u64 = 60_000;
 /// A session that says nothing for this long is taken to be gone.
@@ -35,6 +35,9 @@ const MAX_ANSWERED_QUESTIONS: usize = 32;
 const MAX_EXPIRED_ASYNC_QUESTIONS: usize = 128;
 /// An unkeyed permission hook can start shortly after the same tool's answer hook.
 const LATE_QUESTION_PERMISSION: u64 = 2_000;
+const PROCESS_CHECK_MS: u64 = 5_000;
+/// Programs remembered for one session.
+const MAX_REPORTERS: usize = 8;
 
 /// What a hook reported, in words no tool owns.
 ///
@@ -180,6 +183,8 @@ pub struct Session {
     open: bool,
     /// Whether it closed. Only a new prompt opens it again.
     closed: bool,
+    /// Whether the main agent ended a turn with agents still at work, since its last prompt.
+    background: bool,
 }
 
 impl Session {
@@ -201,6 +206,7 @@ impl Session {
             answered_async: VecDeque::new(),
             open: false,
             closed: false,
+            background: false,
         }
     }
 
@@ -442,6 +448,12 @@ impl Session {
         if !main {
             return;
         }
+        // Work left running may outlast what comes next. Only a new prompt says it is over.
+        match event {
+            E::StillWorking => self.background = true,
+            E::Started => self.background = false,
+            _ => {}
+        }
         let next = match event {
             // A request shows that it is at work again.
             E::Started
@@ -607,6 +619,46 @@ pub struct Sessions {
     tracks: Vec<Track>,
     origins: HashMap<AgentKey, (u64, AgentOrigin)>,
     expired_async: VecDeque<ExpiredAsyncQuestion>,
+    copilot_children: Vec<ChildNews>,
+    processes: HashMap<AgentKey, ProcessWatch>,
+    last_process_check: Option<(u64, u64)>,
+}
+
+#[derive(Debug, Default)]
+struct ProcessWatch {
+    /// The programs that have reported for the session.
+    programs: Vec<ProcessIdentity>,
+    /// A report came from a program that cannot be told, or from more than are remembered.
+    unsure: bool,
+    /// A prompt or a request of the main agent has linked the session to them.
+    linked: bool,
+    /// The last check found that all of them had ended.
+    exited: bool,
+}
+
+impl ProcessWatch {
+    fn remember(&mut self, program: ProcessIdentity) {
+        if self.programs.contains(&program) {
+            return;
+        }
+        if self.programs.len() == MAX_REPORTERS {
+            self.unsure = true;
+        } else {
+            self.programs.push(program);
+        }
+    }
+
+    /// Whether the end of these programs would end the session.
+    fn can_end(&self) -> bool {
+        self.linked && !self.unsure && !self.programs.is_empty()
+    }
+}
+
+#[derive(Debug)]
+struct ChildNews {
+    key: AgentKey,
+    at: u64,
+    forget_at: u64,
 }
 
 const fn limit(state: SessionState) -> u64 {
@@ -638,6 +690,140 @@ impl Sessions {
         }
     }
 
+    /// Remember which programs report for a shown session. A prompt or a request of the main agent
+    /// links the session to them, so that it can go once all of them have ended.
+    pub fn observe_process(
+        &mut self,
+        report: &super::wire::Report,
+        identify: impl FnOnce(Provider, Option<&AgentOrigin>) -> Option<ProcessIdentity>,
+        relayed_by: impl Fn(&AgentOrigin, ProcessIdentity) -> bool,
+    ) {
+        use AgentEvent as E;
+
+        // One OpenCode server serves many sessions.
+        if report.provider == Provider::OpenCode
+            || !self
+                .list
+                .iter()
+                .any(|session| session.is(&report.account, &report.session))
+        {
+            return;
+        }
+        let watch = self
+            .processes
+            .entry(AgentKey {
+                account: report.account.clone(),
+                session: report.session.clone(),
+            })
+            .or_default();
+        // Any report starts the confirmation again.
+        watch.exited = false;
+        match identify(report.provider, report.origin.as_ref()) {
+            Some(program) => watch.remember(program),
+            // A hook of a remembered program, running or ended, says nothing new about where the
+            // session runs.
+            None if report.origin.as_ref().is_some_and(|origin| {
+                watch
+                    .programs
+                    .iter()
+                    .any(|&program| relayed_by(origin, program))
+            }) => {}
+            None => watch.unsure = true,
+        }
+        watch.linked |= report.agent.is_none()
+            && matches!(
+                report.event,
+                E::Started | E::NeedsYou | E::QuestionShown | E::FormShown
+            );
+    }
+
+    /// Remove a session after two checks of the same program. Two checks give a report from
+    /// another window time to arrive. An unknown observation or a sleep breaks confirmation.
+    pub fn expire_exited(
+        &mut self,
+        now: u64,
+        awake: impl FnOnce() -> Option<u64>,
+        exited: impl Fn(ProcessIdentity) -> Option<bool>,
+    ) -> bool {
+        let watched = |session: &Session| {
+            matches!(
+                session.state,
+                SessionState::Working | SessionState::NeedsYou
+            ) && !session.background
+                && session.waiting.iter().all(|wait| wait.agent.is_empty())
+        };
+        let key = |session: &Session| AgentKey {
+            account: session.account_id.clone(),
+            session: session.id.clone(),
+        };
+        if !self.list.iter().any(|session| {
+            watched(session)
+                && self
+                    .processes
+                    .get(&key(session))
+                    .is_some_and(ProcessWatch::can_end)
+        }) {
+            self.reset_process_checks();
+            return false;
+        }
+        if self
+            .last_process_check
+            .is_some_and(|(last, _)| now.saturating_sub(last) < PROCESS_CHECK_MS)
+        {
+            return false;
+        }
+        let Some(awake) = awake() else {
+            self.reset_process_checks();
+            return false;
+        };
+        if self
+            .last_process_check
+            .replace((now, awake))
+            .is_some_and(|(last, previous_awake)| {
+                now.saturating_sub(last)
+                    .saturating_sub(awake.saturating_sub(previous_awake))
+                    >= 1_000
+            })
+        {
+            for watch in self.processes.values_mut() {
+                watch.exited = false;
+            }
+            return false;
+        }
+        let processes = &mut self.processes;
+        let tracks = &mut self.tracks;
+        let before = self.list.len();
+        self.list.retain(|session| {
+            let Some(watch) = processes.get_mut(&key(session)) else {
+                return true;
+            };
+            let ended = watched(session)
+                && watch.can_end()
+                && watch
+                    .programs
+                    .iter()
+                    .all(|&program| exited(program) == Some(true));
+            if std::mem::replace(&mut watch.exited, ended) && ended {
+                if let Some(track) = tracks.iter_mut().find(|track| track.is(session)) {
+                    track.seal(Session::new(&session.account_id, &session.id));
+                    track.from = session.event_at.saturating_add(1);
+                    track.forget_at = now + CLOSED_MEMORY;
+                }
+                return false;
+            }
+            true
+        });
+        self.forget(now);
+        before != self.list.len()
+    }
+
+    fn reset_process_checks(&mut self) {
+        self.last_process_check = None;
+        for watch in self.processes.values_mut() {
+            watch.exited = false;
+        }
+    }
+
     /// Applies one event of one agent (`""` for the main one) that happened at `at`. Returns whether
     /// what a screen shows changed.
     #[cfg(test)]
@@ -657,6 +843,19 @@ impl Sessions {
         use AgentEvent as E;
 
         let agent = report.agent.as_deref().unwrap_or_default();
+        let at = report.at.min(now);
+        if report.provider == Provider::Copilot
+            && agent.is_empty()
+            && matches!(report.event, E::NeedsYou | E::FormShown)
+            && self.copilot_children.iter().any(|child| {
+                child.key.account == report.account
+                    && child.key.session == report.session
+                    && now < child.forget_at
+                    && at <= child.at
+            })
+        {
+            return false;
+        }
         let event = if report.provider == Provider::OpenCode
             && report.event == E::QuestionShown
             && agent == report.session
@@ -680,7 +879,62 @@ impl Sessions {
             && !agent.is_empty()
             && agent != report.session
             && self.apply_event(&report.account, agent, agent, (event, None), report.at, now);
-        changed || stand_in_changed
+        // A Copilot sub-agent's notification may name only its own ID as the session. Its other
+        // hooks name both, which shows that what was filed under its own ID is not a session.
+        let stray_dropped = report.provider == Provider::Copilot
+            && !agent.is_empty()
+            && agent != report.session
+            && self.drop_stray(&report.account, agent, at, now);
+        changed || stand_in_changed || stray_dropped
+    }
+
+    /// Drops what was shown as a session of its own but is a sub-agent's, unless it holds newer
+    /// news. Remember both IDs briefly so that older notices cannot recreate the stray session.
+    fn drop_stray(&mut self, account_id: &str, session_id: &str, at: u64, now: u64) -> bool {
+        if let Some(child) = self
+            .copilot_children
+            .iter_mut()
+            .find(|child| child.key.account == account_id && child.key.session == session_id)
+        {
+            if child.at <= at {
+                child.at = at;
+                child.forget_at = now + CLOSED_MEMORY;
+            }
+        } else {
+            let children: Vec<_> = self
+                .copilot_children
+                .iter()
+                .enumerate()
+                .filter(|(_, child)| child.key.account == account_id)
+                .collect();
+            if children.len() >= MAX_HIDDEN {
+                if let Some((index, _)) = children
+                    .into_iter()
+                    .min_by_key(|(_, child)| child.forget_at)
+                {
+                    self.copilot_children.swap_remove(index);
+                }
+            }
+            self.copilot_children.push(ChildNews {
+                key: AgentKey {
+                    account: account_id.to_string(),
+                    session: session_id.to_string(),
+                },
+                at,
+                forget_at: now + CLOSED_MEMORY,
+            });
+        }
+        let Some(shown) = self
+            .list
+            .iter()
+            .position(|shown| shown.is(account_id, session_id) && shown.event_at <= at)
+        else {
+            return false;
+        };
+        self.list.remove(shown);
+        self.tracks
+            .retain(|track| !track.checkpoint.is(account_id, session_id));
+        true
     }
 
     pub fn apply_event(
@@ -803,10 +1057,15 @@ impl Sessions {
 
     /// Drops what shows nothing and is old.
     fn forget(&mut self, now: u64) {
+        self.copilot_children.retain(|child| now < child.forget_at);
         let list = &self.list;
         self.tracks
             .retain(|track| now < track.forget_at || list.iter().any(|shown| track.is(shown)));
         self.origins.retain(|key, _| {
+            list.iter()
+                .any(|session| session.is(&key.account, &key.session))
+        });
+        self.processes.retain(|key, _| {
             list.iter()
                 .any(|session| session.is(&key.account, &key.session))
         });
@@ -859,6 +1118,7 @@ impl Sessions {
     /// The computer slept for this long. Neither an agent nor the person could do anything then, so
     /// it does not count towards a limit.
     pub fn slept(&mut self, time: u64) {
+        self.reset_process_checks();
         for session in &mut self.list {
             session.slept(time);
         }
@@ -869,6 +1129,9 @@ impl Sessions {
             }
             track.forget_at += time;
         }
+        for child in &mut self.copilot_children {
+            child.forget_at += time;
+        }
     }
 
     pub fn remove_account(&mut self, account_id: &str) {
@@ -876,8 +1139,11 @@ impl Sessions {
         self.tracks
             .retain(|track| track.checkpoint.account_id != account_id);
         self.origins.retain(|key, _| key.account != account_id);
+        self.processes.retain(|key, _| key.account != account_id);
         self.expired_async
             .retain(|question| question.key.account != account_id);
+        self.copilot_children
+            .retain(|child| child.key.account != account_id);
     }
 }
 
@@ -1894,5 +2160,425 @@ mod tests {
         assert_eq!(sessions.tracks.len(), MAX_PER_ACCOUNT + MAX_HIDDEN);
         sessions.expire(T + 100 + CLOSED_MEMORY);
         assert_eq!(sessions.tracks.len(), MAX_PER_ACCOUNT);
+    }
+
+    #[test]
+    fn copilot_news_of_a_subagent_ends_the_session_it_was_filed_as_by_itself() {
+        use AgentEvent::{NeedsYou, Resumed, Started};
+
+        let copilot = Provider::from_token("copilot").expect("Copilot is supported");
+        let report = |session: &str, agent: Option<&str>, event, at| super::super::wire::Report {
+            provider: copilot,
+            ..opencode_report(session, agent, event, None, at)
+        };
+        let mut sessions = Sessions::default();
+        sessions.apply_report(&report("root", None, Started, T), T);
+        // A notification that names only the sub-agent's own session.
+        sessions.apply_report(&report("child", None, NeedsYou, T + 1), T + 1);
+        assert_eq!(sessions.list().len(), 2);
+        // Its next hook names both, so the request is answered and that session goes.
+        sessions.apply_report(&report("root", Some("child"), Resumed, T + 2), T + 2);
+        assert_eq!(sessions.list().len(), 1);
+        assert_eq!(sessions.list()[0].state, SessionState::Working);
+        // The same sub-agent may ask again at once.
+        sessions.apply_report(&report("child", None, NeedsYou, T + 4), T + 4);
+        assert_eq!(sessions.list().len(), 2);
+        // News older than that request does not answer it.
+        sessions.apply_report(&report("root", Some("child"), Resumed, T + 3), T + 5);
+        assert_eq!(sessions.list().len(), 2);
+    }
+
+    #[test]
+    fn copilot_child_notices_older_than_an_answer_or_stop_do_not_create_sessions() {
+        for event in [E::Resumed, E::AgentEnded] {
+            let report =
+                |account: &str, session: &str, agent, event, at| super::super::wire::Report {
+                    provider: Provider::Copilot,
+                    account: account.to_string(),
+                    ..opencode_report(session, agent, event, None, at)
+                };
+            let mut sessions = Sessions::default();
+            sessions.apply_report(&report("a", "root", None, E::Started, T), T);
+            sessions.apply_report(&report("a", "root", Some("child"), event, T + 2), T + 2);
+            sessions.apply_report(&report("a", "child", None, E::NeedsYou, T + 1), T + 3);
+            assert!(!sessions.list().iter().any(|s| s.is("a", "child")));
+
+            sessions.apply_report(&report("b", "child", None, E::NeedsYou, T + 1), T + 3);
+            assert!(sessions.list().iter().any(|s| s.is("b", "child")));
+            sessions.apply_report(&report("a", "child", None, E::NeedsYou, T + 4), T + 4);
+            assert!(sessions.list().iter().any(|s| s.is("a", "child")));
+        }
+    }
+
+    #[test]
+    fn remembered_copilot_children_are_bounded_and_age_out() {
+        let mut sessions = Sessions::default();
+        for index in 0..=MAX_HIDDEN {
+            let child = index.to_string();
+            let at = T + index as u64;
+            sessions.apply_report(
+                &super::super::wire::Report {
+                    provider: Provider::Copilot,
+                    ..opencode_report("root", Some(&child), E::AgentEnded, None, at)
+                },
+                at,
+            );
+        }
+        assert_eq!(sessions.copilot_children.len(), MAX_HIDDEN);
+        assert!(sessions
+            .copilot_children
+            .iter()
+            .all(|child| child.key.session != "0"));
+        sessions.expire(T + MAX_HIDDEN as u64 + CLOSED_MEMORY);
+        assert!(sessions.copilot_children.is_empty());
+    }
+
+    #[test]
+    fn exited_programs_clear_only_the_sessions_they_can_be_linked_to() {
+        let pid = |created| ProcessIdentity { pid: 42, created };
+        let report = |session: &str, provider, agent, event, at| super::super::wire::Report {
+            provider,
+            ..opencode_report(session, agent, event, None, at)
+        };
+        let mut sessions = Sessions::default();
+        let mut observe = |session, provider, agent, event, at, process| {
+            let report = report(session, provider, agent, event, at);
+            sessions.apply_report(&report, at);
+            sessions.observe_process(&report, |_, _| process, |_, _| false);
+        };
+        use Provider::{Claude, Codex, Copilot, OpenCode};
+        observe("ended", Copilot, None, E::Started, T, Some(pid(1)));
+        observe("ended", Copilot, None, E::NeedsYou, T + 1, Some(pid(1)));
+        observe("living", Claude, None, E::Started, T, Some(pid(2)));
+        observe("unknown", Claude, None, E::Started, T, Some(pid(3)));
+        observe("missing", Claude, None, E::Started, T, None);
+        observe("resumed", Codex, None, E::Started, T, Some(pid(1)));
+        observe("resumed", Codex, None, E::Started, T + 2, Some(pid(2)));
+        observe("resumed", Codex, None, E::Started, T + 1, Some(pid(1)));
+        observe(
+            "new-chain-unknown",
+            Claude,
+            None,
+            E::Started,
+            T,
+            Some(pid(1)),
+        );
+        observe("new-chain-unknown", Claude, None, E::Started, T + 1, None);
+        observe("shared", OpenCode, None, E::Started, T, Some(pid(1)));
+        observe(
+            "child",
+            Copilot,
+            Some("child-id"),
+            E::NeedsYou,
+            T,
+            Some(pid(1)),
+        );
+        observe("child-wait", Claude, None, E::Started, T, Some(pid(1)));
+        observe(
+            "child-wait",
+            Claude,
+            Some("child-id"),
+            E::NeedsYou,
+            T + 1,
+            Some(pid(1)),
+        );
+        observe("finished", Copilot, None, E::Started, T, Some(pid(1)));
+        observe("finished", Copilot, None, E::Finished, T + 1, Some(pid(1)));
+        observe("background", Claude, None, E::Started, T, Some(pid(1)));
+        observe(
+            "background",
+            Claude,
+            None,
+            E::StillWorking,
+            T + 1,
+            Some(pid(1)),
+        );
+
+        let probe = |identity: ProcessIdentity| match identity.created {
+            1 => Some(true),
+            2 => Some(false), // same PID, different birth
+            _ => None,
+        };
+        assert!(!sessions.expire_exited(T + 5_000, || Some(5_000), probe));
+        assert!(sessions.expire_exited(T + 10_000, || Some(10_000), probe));
+        let mut remaining: Vec<_> = sessions
+            .list()
+            .iter()
+            .map(|session| session.id.as_str())
+            .collect();
+        remaining.sort_unstable();
+        assert_eq!(
+            remaining,
+            [
+                "background",
+                "child",
+                "child-wait",
+                "finished",
+                "living",
+                "missing",
+                "new-chain-unknown",
+                "resumed",
+                "shared",
+                "unknown"
+            ],
+        );
+        sessions.apply_report(
+            &report("ended", Copilot, None, E::NeedsYou, T + 10_001),
+            T + 10_001,
+        );
+        assert!(sessions.list().iter().any(|s| s.id == "ended"));
+    }
+
+    #[test]
+    fn process_checks_confirm_exit_after_awake_time_only() {
+        let mut sessions = Sessions::default();
+        let report = super::super::wire::Report {
+            provider: Provider::Copilot,
+            ..opencode_report("root", None, E::Started, None, T)
+        };
+        sessions.apply_report(&report, T);
+        let program = ProcessIdentity { pid: 1, created: 1 };
+        sessions.observe_process(&report, |_, _| Some(program), |_, _| false);
+        let exited = |_| Some(true);
+        assert!(!sessions.expire_exited(T + 5_000, || Some(5_000), exited));
+        assert!(!sessions.expire_exited(T + 9_999, || panic!("rechecked too soon"), exited));
+        assert!(!sessions.expire_exited(T + 11_000, || Some(5_001), exited));
+        assert!(!sessions.expire_exited(T + 16_000, || Some(10_001), exited));
+        assert!(sessions.expire_exited(T + 21_000, || Some(15_001), exited));
+    }
+
+    #[test]
+    fn process_probe_stays_parked_without_a_linked_session() {
+        let mut sessions = Sessions::default();
+        assert!(!sessions.expire_exited(
+            T,
+            || panic!("no call without a watch"),
+            |_| { panic!("no process to check") }
+        ));
+    }
+
+    const fn program(created: u64) -> ProcessIdentity {
+        ProcessIdentity { pid: 42, created }
+    }
+
+    fn claude_report(agent: Option<&str>, event: E, at: u64) -> super::super::wire::Report {
+        super::super::wire::Report {
+            provider: Provider::Claude,
+            origin: Some(AgentOrigin {
+                ancestry: vec![program(100)],
+                console: None,
+                parent: None,
+            }),
+            ..opencode_report("s", agent, event, None, T + at)
+        }
+    }
+
+    /// One report of a Claude Code session from `process`, as far as that program can be told.
+    fn report_from(
+        sessions: &mut Sessions,
+        agent: Option<&str>,
+        event: E,
+        at: u64,
+        process: Option<ProcessIdentity>,
+    ) {
+        let report = claude_report(agent, event, at);
+        sessions.apply_report(&report, T + at);
+        sessions.observe_process(&report, |_, _| process, |_, _| false);
+    }
+
+    /// Whether the session goes once the programs in `ended` have closed.
+    fn goes(sessions: &mut Sessions, ended: &[ProcessIdentity]) -> bool {
+        let exited = |process| Some(ended.contains(&process));
+        sessions.expire_exited(T + 5_000, || Some(5_000), exited);
+        sessions.expire_exited(T + 10_000, || Some(10_000), exited)
+    }
+
+    #[test]
+    fn only_a_hook_that_outlived_its_program_keeps_the_link_without_naming_it() {
+        for outlived in [true, false] {
+            let mut sessions = Sessions::default();
+            report_from(&mut sessions, None, E::Started, 1, Some(program(1)));
+            let report = claude_report(None, E::Resumed, 2);
+            sessions.apply_report(&report, T + 2);
+            sessions.observe_process(
+                &report,
+                |_, _| None,
+                |_, process| outlived && process == program(1),
+            );
+            assert_eq!(goes(&mut sessions, &[program(1)]), outlived);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_real_origin_uses_passed_through_but_unknown_stays_unknown() {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        const NO_WINDOW: u32 = 0x0800_0000;
+        let mut agent = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep -Seconds 30",
+            ])
+            .creation_flags(NO_WINDOW)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut shell = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "exit 0"])
+            .creation_flags(NO_WINDOW)
+            .spawn()
+            .unwrap();
+        assert!(shell.wait().unwrap().success());
+
+        let agent_process = ProcessIdentity {
+            pid: agent.id(),
+            created: 200,
+        };
+        let origin = AgentOrigin {
+            ancestry: vec![
+                ProcessIdentity {
+                    pid: std::process::id(),
+                    created: 400,
+                },
+                ProcessIdentity {
+                    pid: shell.id(),
+                    created: 300,
+                },
+                agent_process,
+                ProcessIdentity {
+                    pid: std::process::id() + 1,
+                    created: 100,
+                },
+            ],
+            console: None,
+            parent: Some(agent_process.pid),
+        };
+        let real_relay = |origin: &AgentOrigin, process: ProcessIdentity| {
+            crate::platform::agent_process::relayed_by(origin, process)
+        };
+
+        let mut sessions = Sessions::default();
+        let started = super::super::wire::Report {
+            provider: Provider::Claude,
+            origin: Some(origin.clone()),
+            ..opencode_report("real", None, E::Started, None, T)
+        };
+        sessions.apply_report(&started, T);
+        sessions.observe_process(&started, |_, _| Some(agent_process), |_, _| false);
+        let ended_shell = super::super::wire::Report {
+            provider: Provider::Claude,
+            origin: Some(origin.clone()),
+            ..opencode_report("real", None, E::Resumed, None, T + 1)
+        };
+        sessions.apply_report(&ended_shell, T + 1);
+        sessions.observe_process(&ended_shell, |_, _| None, real_relay);
+
+        assert!(!sessions.expire_exited(
+            T + 5_000,
+            || Some(5_000),
+            |process| { Some(process == agent_process) }
+        ));
+        assert!(sessions.expire_exited(
+            T + 10_000,
+            || Some(10_000),
+            |process| { Some(process == agent_process) }
+        ));
+
+        let mut unknown = Sessions::default();
+        unknown.apply_report(&started, T);
+        unknown.observe_process(&started, |_, _| Some(agent_process), |_, _| false);
+        let unknown_report = super::super::wire::Report {
+            session: "real".into(),
+            ..claude_report(None, E::Resumed, 2)
+        };
+        unknown.apply_report(&unknown_report, T + 2);
+        unknown.observe_process(&unknown_report, |_, _| None, |_, _| false);
+        unknown.observe_process(&ended_shell, |_, _| None, real_relay);
+        assert!(!unknown.expire_exited(T + 10_000, || Some(10_000), |_| Some(true)));
+        // The first check never removes a session, so only the second one proves the rule.
+        assert!(!unknown.expire_exited(T + 15_000, || Some(15_000), |_| Some(true)));
+
+        agent.kill().ok();
+        agent.wait().ok();
+    }
+
+    #[test]
+    fn a_request_links_a_session_whose_prompt_was_not_seen() {
+        for request in [E::NeedsYou, E::QuestionShown, E::FormShown] {
+            let mut sessions = Sessions::default();
+            report_from(&mut sessions, None, request, 1, Some(program(1)));
+            assert!(goes(&mut sessions, &[program(1)]), "{request:?}");
+        }
+        for other in [E::Resumed, E::StillNeedsYou] {
+            let mut sessions = Sessions::default();
+            report_from(&mut sessions, None, other, 1, Some(program(1)));
+            assert!(!goes(&mut sessions, &[program(1)]), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn background_work_is_not_watched_until_the_next_prompt() {
+        let background = (E::StillWorking, 2);
+        let request = (E::NeedsYou, 3);
+        // In the order they happened, and with the news of the background work coming late.
+        for order in [[background, request], [request, background]] {
+            let mut sessions = Sessions::default();
+            report_from(&mut sessions, None, E::Started, 1, Some(program(1)));
+            for (event, at) in order {
+                report_from(&mut sessions, None, event, at, Some(program(1)));
+            }
+            assert!(!goes(&mut sessions, &[program(1)]), "{order:?}");
+            report_from(&mut sessions, None, E::Started, 4, Some(program(1)));
+            assert!(goes(&mut sessions, &[program(1)]), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_in_two_windows_goes_only_when_both_programs_have_closed() {
+        let both = [program(1), program(2)];
+        // A second window's question and then news of the first. The second window is also heard
+        // before anything linked the session, and through a sub-agent only.
+        for (first, second, agent) in [
+            (E::Started, E::QuestionShown, None),
+            (E::QuestionShown, E::Resumed, None),
+            (E::Resumed, E::NeedsYou, None),
+            (E::Started, E::Resumed, Some("child")),
+        ] {
+            for ended in [&both[..1], &both[1..], &both[..]] {
+                let mut sessions = Sessions::default();
+                report_from(&mut sessions, None, first, 1, Some(both[0]));
+                report_from(&mut sessions, agent, second, 2, Some(both[1]));
+                report_from(&mut sessions, None, E::Resumed, 3, Some(both[0]));
+                assert_eq!(
+                    goes(&mut sessions, ended),
+                    ended.len() == 2,
+                    "{first:?} {second:?} {ended:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_told_or_remembered_keeps_the_session() {
+        let mut sessions = Sessions::default();
+        report_from(&mut sessions, None, E::Started, 1, Some(program(1)));
+        report_from(&mut sessions, None, E::Resumed, 2, None);
+        report_from(&mut sessions, None, E::Started, 3, Some(program(1)));
+        assert!(!goes(&mut sessions, &[program(1)]));
+
+        for (count, removed) in [(MAX_REPORTERS, true), (MAX_REPORTERS + 1, false)] {
+            let mut sessions = Sessions::default();
+            let all: Vec<_> = (1..=count as u64).map(program).collect();
+            for (at, &process) in (1..).zip(&all) {
+                report_from(&mut sessions, None, E::Started, at, Some(process));
+            }
+            assert_eq!(goes(&mut sessions, &all), removed, "{count}");
+        }
     }
 }

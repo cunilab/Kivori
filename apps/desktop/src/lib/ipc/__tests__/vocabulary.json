@@ -15,7 +15,7 @@
   "aiHookStates": ["notInstalled", "installed", "outdated", "unreadable"],
   "aiHookTrust": ["trusted", "off", "needed"],
   "aiNameMax": 16,
-  "aiProviders": ["claude", "codex", "antigravity", "opencode"],
+  "aiProviders": ["claude", "codex", "antigravity", "opencode", "copilot"],
   "aiSessionStates": ["idle", "working", "needsYou", "finished", "failed"],
   "aiUsageProblems": [
     "notInstalled",

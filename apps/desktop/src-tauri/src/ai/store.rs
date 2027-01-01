@@ -95,7 +95,7 @@ impl File {
     }
 
     fn partition(&self, extra: bool) -> Self {
-        let keep = |provider: Provider| provider.single_account() == extra;
+        let keep = |provider: Provider| provider.in_second_file() == extra;
         let saved = |entries: &[Saved]| {
             entries
                 .iter()
@@ -133,7 +133,7 @@ impl File {
         if self
             .accounts
             .iter()
-            .any(|account| account.provider.single_account())
+            .any(|account| account.provider.in_second_file())
         {
             self.accounts
                 .iter()
@@ -168,6 +168,7 @@ pub fn default_folder(provider: Provider, home: &Path) -> PathBuf {
         Provider::Codex => ".codex",
         Provider::Antigravity => ".gemini",
         Provider::OpenCode => ".config/opencode",
+        Provider::Copilot => ".copilot",
     })
 }
 
@@ -178,6 +179,7 @@ const fn tool_name(provider: Provider) -> &'static str {
         Provider::Codex => "Codex",
         Provider::Antigravity => "Antigravity",
         Provider::OpenCode => "OpenCode",
+        Provider::Copilot => "Copilot",
     }
 }
 
@@ -638,7 +640,7 @@ impl AccountStore {
         if self.unsaved && self.saved_legacy != self.saved_legacy.partition(false) {
             return Err(AccountError::Failed);
         }
-        if provider.single_account() {
+        if provider.in_second_file() {
             write_changed(dir, EXTRA, &mut self.saved_extra, next.partition(true))?;
         } else {
             write_changed(dir, FILE, &mut self.saved_legacy, next.partition(false))?;
@@ -844,10 +846,18 @@ mod tests {
         store
             .finish_search(vec![(Provider::Antigravity, Some(home.clone()))])
             .unwrap();
+        // Copilot can have several accounts and is still unknown to an old build.
+        let first = store.add(Provider::Copilot, "Copilot", None).unwrap();
+        fs::create_dir_all(home.join("second")).unwrap();
+        let second = store
+            .add(Provider::Copilot, "Second", home.join("second").to_str())
+            .unwrap();
         let legacy = fs::read_to_string(data.join(FILE)).unwrap();
-        assert!(!legacy.contains("\"opencode\"") && !legacy.contains("\"antigravity\""));
+        for token in ["opencode", "antigravity", "copilot"] {
+            assert!(!legacy.contains(&format!("\"{token}\"")), "{token}");
+        }
         let reopened = AccountStore::open(Some(&data), &home);
-        assert_eq!(reopened.accounts(), [codex, open]);
+        assert_eq!(reopened.accounts(), [codex, open, first, second]);
         assert!(reopened.was_removed(Provider::Antigravity, None));
     }
 

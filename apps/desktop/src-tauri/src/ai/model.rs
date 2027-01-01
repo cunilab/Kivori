@@ -43,6 +43,7 @@ tokens! {
         Codex => "codex",
         Antigravity => "antigravity",
         OpenCode => "opencode",
+        Copilot => "copilot",
     }
 }
 
@@ -127,6 +128,16 @@ pub struct UsageRead {
     pub windows: Vec<UsageWindow>,
     pub tokens_today: Option<TokensToday>,
     pub limits: LimitsStatus,
+    pub copilot_sign_in: Option<CopilotSignIn>,
+    /// A Copilot quota failure after authentication already confirmed the source.
+    pub copilot_quota_problem: Option<UsageProblem>,
+}
+
+/// A non-folder Copilot sign-in source worth naming to the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CopilotSignIn {
+    GhCli,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -146,8 +157,19 @@ pub struct TokensToday {
 }
 
 impl Provider {
+    /// The tool has one sign-in on a computer, so Kivori keeps one account of it.
     pub const fn single_account(self) -> bool {
         matches!(self, Self::Antigravity | Self::OpenCode)
+    }
+
+    /// Its alerts are an entry or a file of Kivori's own, not lines among the person's hook groups.
+    pub const fn own_alert_entry(self) -> bool {
+        matches!(self, Self::Antigravity | Self::OpenCode | Self::Copilot)
+    }
+
+    /// Its accounts are saved in the second file, which app versions without this tool never read.
+    pub const fn in_second_file(self) -> bool {
+        matches!(self, Self::Antigravity | Self::OpenCode | Self::Copilot)
     }
 }
 
