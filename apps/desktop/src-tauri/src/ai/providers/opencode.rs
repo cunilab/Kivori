@@ -67,6 +67,7 @@ impl Tool for OpenCode {
             windows,
             tokens_today,
             limits,
+            ..UsageRead::default()
         })
     }
 

@@ -19,6 +19,9 @@ pub struct Endpoint {
     pub token: String,
     #[serde(default)]
     pub capture_origin: bool,
+    /// Whether the app takes [`AgentOrigin::parent`]; one that does not refuses the whole report.
+    #[serde(default)]
+    pub capture_parent: bool,
     #[serde(default)]
     pub question_ids: bool,
     #[serde(default)]
@@ -45,7 +48,7 @@ pub struct Report {
     /// When the forwarder started on [`super::clock::up_ms`]. For OpenCode, the receiver converts
     /// the plugin's local event timestamp to that clock.
     pub at: u64,
-    /// Local process identity only. Used for an explicit request to open this session's window.
+    /// Local process identity for opening this session's window and observing program exit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<AgentOrigin>,
 }
@@ -95,6 +98,9 @@ pub struct ConsoleIdentity {
 pub struct AgentOrigin {
     pub ancestry: Vec<ProcessIdentity>,
     pub console: Option<ConsoleIdentity>,
+    /// The process that started the last one in the chain, which is not in the chain itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
 }
 
 impl AgentOrigin {

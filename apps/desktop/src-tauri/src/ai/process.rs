@@ -4,8 +4,8 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use super::model::UsageProblem;
@@ -108,6 +108,57 @@ fn hide_window(command: &mut Command) {
     let _ = command;
 }
 
+fn read_lines(output: ChildStdout, sender: Sender<String>) {
+    let mut reader = BufReader::new(output);
+    for _ in 0..MAX_LINES {
+        let mut line = Vec::new();
+        match (&mut reader).take(MAX_LINE).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                let line = String::from_utf8_lossy(&line).into_owned();
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn read_frames(output: ChildStdout, sender: Sender<String>) {
+    let mut reader = BufReader::new(output);
+    for _ in 0..MAX_LINES {
+        let Some(message) = frame(&mut reader) else {
+            break;
+        };
+        if sender.send(message).is_err() {
+            break;
+        }
+    }
+}
+
+/// One message behind its `Content-Length` header; `None` at the end or at anything else.
+fn frame(reader: &mut impl BufRead) -> Option<String> {
+    let mut length = None;
+    loop {
+        let mut header = String::new();
+        if (&mut *reader).take(1024).read_line(&mut header).ok()? == 0 {
+            return None;
+        }
+        let header = header.trim_end();
+        if header.is_empty() {
+            break;
+        }
+        let (name, value) = header.split_once(':')?;
+        if name.eq_ignore_ascii_case("content-length") {
+            length = value.trim().parse::<u64>().ok();
+        }
+    }
+    let length = length.filter(|length| *length <= MAX_LINE)?;
+    let mut message = vec![0; usize::try_from(length).ok()?];
+    reader.read_exact(&mut message).ok()?;
+    Some(String::from_utf8_lossy(&message).into_owned())
+}
+
 /// A running tool.
 pub struct Run {
     child: Child,
@@ -117,10 +168,25 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn start(
+    pub fn start(command: Command, home: &Path, timeout: Duration) -> Result<Self, UsageProblem> {
+        Self::start_with(command, home, timeout, read_lines)
+    }
+
+    /// Like [`Self::start`], for a tool that frames each message by its length instead of ending
+    /// it with a new line. [`Self::line`] then gives one whole message.
+    pub fn start_framed(
+        command: Command,
+        home: &Path,
+        timeout: Duration,
+    ) -> Result<Self, UsageProblem> {
+        Self::start_with(command, home, timeout, read_frames)
+    }
+
+    fn start_with(
         mut command: Command,
         home: &Path,
         timeout: Duration,
+        read: fn(ChildStdout, Sender<String>),
     ) -> Result<Self, UsageProblem> {
         command
             .stdin(Stdio::piped())
@@ -142,21 +208,7 @@ impl Run {
         let output = child.stdout.take().ok_or(UsageProblem::Failed)?;
         let (sender, lines) = mpsc::channel();
         // Not joined: it ends when the tool's output closes.
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(output);
-            for _ in 0..MAX_LINES {
-                let mut line = Vec::new();
-                match (&mut reader).take(MAX_LINE).read_until(b'\n', &mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        let line = String::from_utf8_lossy(&line).into_owned();
-                        if sender.send(line).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        });
+        std::thread::spawn(move || read(output, sender));
         Ok(Self {
             child,
             input,
@@ -169,6 +221,14 @@ impl Run {
     pub fn send(&mut self, line: &str) -> Result<(), UsageProblem> {
         let input = self.input.as_mut().ok_or(UsageProblem::Failed)?;
         writeln!(input, "{line}")
+            .and_then(|()| input.flush())
+            .map_err(|_| UsageProblem::Failed)
+    }
+
+    /// Writes one message to the tool, framed by its length.
+    pub fn send_framed(&mut self, message: &str) -> Result<(), UsageProblem> {
+        let input = self.input.as_mut().ok_or(UsageProblem::Failed)?;
+        write!(input, "Content-Length: {}\r\n\r\n{message}", message.len())
             .and_then(|()| input.flush())
             .map_err(|_| UsageProblem::Failed)
     }

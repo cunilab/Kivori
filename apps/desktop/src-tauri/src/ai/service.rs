@@ -15,8 +15,8 @@ use super::discovery::{self, Around, Candidate};
 use super::hooks::{self, HookError, Target};
 
 use super::model::{
-    Account, HookState, HookTrust, LimitsStatus, Provider, SessionState, TokensToday, UsageProblem,
-    UsageRead, UsageWindow,
+    Account, CopilotSignIn, HookState, HookTrust, LimitsStatus, Provider, SessionState,
+    TokensToday, UsageProblem, UsageRead, UsageWindow,
 };
 use super::process::find_program;
 use super::providers::{self, tool, Alerts, ReadContext, Tool, TrustGuard, TrustRead, Version};
@@ -126,6 +126,8 @@ pub struct SearchDto {
 pub struct UsageDto {
     pub windows: Vec<UsageWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub copilot_sign_in: Option<CopilotSignIn>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens_today: Option<TokensToday>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens_read_at: Option<u64>,
@@ -211,6 +213,7 @@ pub struct AccountChange {
 #[derive(Debug, Default)]
 struct Usage {
     windows: Vec<UsageWindow>,
+    copilot_sign_in: Option<CopilotSignIn>,
     tokens_today: Option<TokensToday>,
     tokens_day: Option<LocalDay>,
     tokens_at: Option<u64>,
@@ -334,6 +337,7 @@ impl State {
         let tokens_at = daily.and_then(|usage| usage.tokens_at);
         UsageDto {
             windows: usage.map(|usage| usage.windows.clone()).unwrap_or_default(),
+            copilot_sign_in: usage.and_then(|usage| usage.copilot_sign_in),
             tokens_today: daily.and_then(|usage| usage.tokens_today),
             tokens_read_at: tokens_at.map(|at| self.wall(at)),
             unlimited: usage.is_some_and(|usage| usage.limits == LimitsStatus::Unlimited),
@@ -410,6 +414,10 @@ impl State {
         let Some(usage) = self.usage.get_mut(id) else {
             return;
         };
+        let result = result.and_then(|read| {
+            usage.copilot_sign_in = read.copilot_sign_in;
+            read.copilot_quota_problem.map_or(Ok(read), Err)
+        });
         usage.reading = false;
         usage.unanswered = match result {
             Err(UsageProblem::NoAnswer) => usage.unanswered.saturating_add(1),
@@ -432,6 +440,9 @@ impl State {
                 usage.problem = None;
             }
             Err(problem) => {
+                if problem == UsageProblem::SignedOut {
+                    usage.copilot_sign_in = None;
+                }
                 usage.problem = Some(problem);
                 if opencode {
                     usage.limits = LimitsStatus::Unavailable;
@@ -1333,6 +1344,11 @@ impl AiService {
             }
             state.store.retry_save();
             let mut changed = state.wake(now.up);
+            changed |= state.sessions.expire_exited(
+                now.up,
+                crate::platform::agent_process::awake_ms,
+                crate::platform::agent_process::exited,
+            );
             changed |= state.sessions.expire(now.up);
             if state.day != day {
                 state.day = day;
@@ -1598,6 +1614,11 @@ impl AiService {
             }
             let heard = state.heard.insert(report.account.clone(), now);
             let changed = state.sessions.apply_report(report, now);
+            state.sessions.observe_process(
+                report,
+                crate::platform::agent_process::identify,
+                crate::platform::agent_process::relayed_by,
+            );
             if let Some(origin) = report.origin.as_ref().filter(|origin| origin.valid()) {
                 state.sessions.observe_origin(
                     super::buoy::AgentKey {
@@ -2181,6 +2202,60 @@ mod tests {
     }
 
     #[test]
+    fn copilot_sign_in_source_follows_stored_usage_state() {
+        let setup = setup();
+        let id = {
+            let mut state = lock(&setup.service.shared.state);
+            let id = state
+                .store
+                .add(Provider::Copilot, "Copilot", None)
+                .unwrap()
+                .id;
+            state.usage.insert(id.clone(), Usage::default());
+            id
+        };
+
+        let apply = |result| {
+            lock(&setup.service.shared.state).apply(&id, result);
+        };
+        let source = || setup.dto(&id).usage.copilot_sign_in;
+
+        apply(Ok(UsageRead {
+            copilot_sign_in: Some(CopilotSignIn::GhCli),
+            ..UsageRead::default()
+        }));
+        assert_eq!(source(), Some(CopilotSignIn::GhCli));
+
+        apply(Ok(UsageRead::default()));
+        assert_eq!(source(), None);
+
+        apply(Ok(UsageRead {
+            copilot_sign_in: Some(CopilotSignIn::GhCli),
+            ..UsageRead::default()
+        }));
+        apply(Err(UsageProblem::SignedOut));
+        assert_eq!(source(), None);
+
+        apply(Ok(UsageRead {
+            copilot_sign_in: Some(CopilotSignIn::GhCli),
+            ..UsageRead::default()
+        }));
+        apply(Err(UsageProblem::Timeout));
+        assert_eq!(source(), Some(CopilotSignIn::GhCli));
+
+        for source_from_auth in [None, Some(CopilotSignIn::GhCli)] {
+            apply(Ok(UsageRead {
+                copilot_sign_in: source_from_auth,
+                copilot_quota_problem: Some(UsageProblem::Timeout),
+                ..UsageRead::default()
+            }));
+            let usage = setup.dto(&id).usage;
+            assert_eq!(usage.copilot_sign_in, source_from_auth);
+            assert_eq!(usage.problem, Some(UsageProblem::Timeout));
+        }
+    }
+
+    #[test]
     fn failed_first_install_forgets_an_empty_plugin_path() {
         let setup = setup();
         let service = &setup.service;
@@ -2332,6 +2407,7 @@ mod tests {
                     cache_write: 0,
                 }),
                 limits: LimitsStatus::Unlimited,
+                ..UsageRead::default()
             }),
             None,
         );
@@ -4207,7 +4283,9 @@ mod tests {
             Err(match provider {
                 Provider::Claude => UsageProblem::CostReported,
                 Provider::Codex => UsageProblem::Timeout,
-                Provider::Antigravity | Provider::OpenCode => UsageProblem::NotInstalled,
+                Provider::Antigravity | Provider::OpenCode | Provider::Copilot => {
+                    UsageProblem::NotInstalled
+                }
             })
         });
         let snapshot = computer.search(false);

@@ -66,6 +66,7 @@ fn as_the_tool_runs_it(provider: Provider, handler: &Value) -> Command {
             command
         }
         Provider::OpenCode => unreachable!("OpenCode uses a plugin"),
+        Provider::Copilot => unreachable!("Copilot runs a program and its arguments"),
     }
 }
 
@@ -253,6 +254,70 @@ fn the_antigravity_forwarder_exits_if_its_input_never_closes() {
     drop(input);
     // A nonzero exit makes the Unix shell handler print its own empty JSON response.
     assert_eq!(status.and_then(|status| status.code()), Some(1));
+}
+
+#[test]
+fn copilot_lines_run_the_real_program_without_a_shell_and_print_nothing() {
+    let dir = tempfile::tempdir().expect("temp folder");
+    let home = dir.path().join("Zoë's tools (1)");
+    let provider = Provider::Copilot;
+    let target = Target {
+        provider,
+        account_id: ACCOUNT.to_string(),
+        file: tool(provider).hook_file(&home),
+        program: Path::new(env!("CARGO_BIN_EXE_kivori-desktop")).into(),
+        endpoint: home.join("ai-endpoint.json"),
+        version: None,
+    };
+    let preview = hooks::preview(&target).expect("preview");
+    hooks::install(&target, &preview.fingerprint).expect("install");
+    let file = std::fs::read(&target.file).expect("hooks file");
+    let settings: Value = serde_json::from_slice(&file).expect("json");
+    // What Copilot starts for one event: the program and its arguments, with no shell.
+    let line = |event: &str| {
+        let handler = &settings["hooks"][event][0];
+        let mut command = Command::new(handler["exec"].as_str().expect("a program"));
+        command.args(
+            handler["args"]
+                .as_array()
+                .expect("args")
+                .iter()
+                .map(|arg| arg.as_str().expect("text")),
+        );
+        command
+    };
+    let (sender, reports) = mpsc::channel::<Report>();
+    let receiver = Receiver::start(&target.endpoint, move |report| {
+        let _ = sender.send(report);
+    })
+    .expect("receiver");
+
+    // The shapes Copilot 1.0.129 sends: a notification names its session `sessionId`.
+    for (event, fields, expected) in [
+        (
+            "UserPromptSubmit",
+            r#""session_id":"s1""#,
+            AgentEvent::Started,
+        ),
+        (
+            "Notification",
+            r#""sessionId":"s1","notification_type":"permission_prompt""#,
+            AgentEvent::NeedsYou,
+        ),
+        ("Stop", r#""session_id":"s1""#, AgentEvent::Finished),
+    ] {
+        let input = format!(r#"{{"hook_event_name":"{event}",{fields},"prompt":"{PROMPT}"}}"#);
+        silent_success(&run(line(event), &input).0);
+        let report = reports.recv_timeout(LIMIT).expect("a report");
+        assert_eq!(
+            (report.provider, report.session.as_str(), report.event),
+            (provider, "s1", expected),
+            "{event}"
+        );
+    }
+    drop(receiver);
+    let closed = r#"{"hook_event_name":"Stop","session_id":"s1"}"#;
+    silent_success(&run(line("Stop"), closed).0);
 }
 
 #[test]

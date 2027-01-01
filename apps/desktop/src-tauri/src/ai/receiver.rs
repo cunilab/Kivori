@@ -46,6 +46,7 @@ impl Receiver {
             endpoint_file,
             &serde_json::to_vec(&Endpoint {
                 capture_origin: cfg!(windows),
+                capture_parent: cfg!(windows),
                 question_ids: true,
                 async_questions: true,
                 port,
@@ -213,7 +214,8 @@ mod tests {
             let _ = sender.send(report);
         })
         .unwrap();
-        let endpoint = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let endpoint: Endpoint = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(endpoint.capture_parent, cfg!(windows));
         (dir, receiver, endpoint, reports)
     }
 

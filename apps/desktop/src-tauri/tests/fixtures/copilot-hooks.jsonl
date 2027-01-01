@@ -1,0 +1,17 @@
+{"hook_event_name":"SessionStart","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","source":"new","initial_prompt":"<text>"}
+{"hook_event_name":"UserPromptSubmit","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","prompt":"<text>"}
+{"hook_event_name":"PreToolUse","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","tool_use_id":"<id-2>","tool_name":"Bash","tool_input":{"command":"<text>","description":"<text>"}}
+{"hookName":"permissionRequest","sessionId":"<id-1>","timestamp":1798801208672,"cwd":"<text>","toolName":"powershell","toolInput":{"command":"<text>"},"permissionSuggestions":[]}
+{"hook_event_name":"PostToolUse","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","tool_use_id":"<id-2>","tool_name":"Bash","tool_input":{"command":"<text>","description":"<text>"},"tool_result":{"result_type":"success","text_result_for_llm":"<text>"}}
+{"hook_event_name":"Stop","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","transcript_path":"<text>","stop_reason":"end_turn","stop_hook_active":false}
+{"hook_event_name":"PreToolUse","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","tool_use_id":"<id-3>","tool_name":"Agent","tool_input":{"description":"<text>","prompt":"<text>","agent_type":"explore","name":"read-readme"}}
+{"sessionId":"<id-1>","timestamp":1798801252345,"cwd":"<text>","transcriptPath":"<text>","agentName":"explore","agent_id":"<id-4>","agent_type":"explore","parent_agent_id":"<id-1>"}
+{"hook_event_name":"UserPromptSubmit","session_id":"<id-4>","timestamp":"<time>","cwd":"<text>","agent_id":"<id-4>","agent_type":"explore","parent_agent_id":"<id-1>","prompt":"<text>"}
+{"hook_event_name":"ErrorOccurred","session_id":"<id-4>","timestamp":"<time>","cwd":"<text>","agent_id":"<id-4>","agent_type":"explore","parent_agent_id":"<id-1>","error":{"message":"<text>","name":"Error","stack":"<text>"},"error_context":"model_call","recoverable":true}
+{"hook_event_name":"PostToolUseFailure","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","tool_use_id":"<id-3>","tool_name":"Agent","tool_input":{"description":"<text>","prompt":"<text>","agent_type":"explore","name":"read-readme"},"error":"<text>"}
+{"hook_event_name":"PreToolUse","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","tool_use_id":"<id-5>","tool_name":"AskUserQuestion","tool_input":{"message":"<text>","requestedSchema":{"properties":{"choice":{"type":"string","title":"Continue","enum":["yes","no"]}}}}}
+{"sessionId":"<id-1>","timestamp":1798801267358,"cwd":"<text>","message":"<text>","title":"Information requested","hook_event_name":"Notification","notification_type":"elicitation_dialog"}
+{"hook_event_name":"PostToolUse","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","tool_use_id":"<id-5>","tool_name":"AskUserQuestion","tool_input":{"message":"<text>","requestedSchema":{"properties":{"choice":{"type":"string","title":"Continue","enum":["yes","no"]}}}},"tool_result":{"result_type":"success","text_result_for_llm":"<text>"}}
+{"hook_event_name":"SessionEnd","session_id":"<id-1>","timestamp":"<time>","cwd":"<text>","reason":"user_exit"}
+{"hook_event_name":"PreToolUse","session_id":"<id-6>","timestamp":"<time>","cwd":"<text>","tool_use_id":"<id-7>","tool_name":"Read","tool_input":{"path":"<text>"}}
+{"sessionId":"<id-6>","timestamp":1798801388244,"cwd":"<text>","message":"<text>","title":"Permission needed","hook_event_name":"Notification","notification_type":"permission_prompt"}

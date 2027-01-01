@@ -954,7 +954,7 @@ export interface BuoySettingsDto {
 // AI accounts. The native core reads usage, receives agent events and owns every file; the
 // webview only shows the result. No prompt, reply or credential ever appears in these shapes.
 
-export const AI_PROVIDERS = ['claude', 'codex', 'antigravity', 'opencode'] as const;
+export const AI_PROVIDERS = ['claude', 'codex', 'antigravity', 'opencode', 'copilot'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 export const AI_TEST_ALERT_RESULTS = [
@@ -1010,6 +1010,8 @@ export interface AiWindowDto {
 export interface AiUsageDto {
   /** The last good reading, kept while `problem` explains why it is not newer. */
   windows: AiWindowDto[];
+  /** Copilot only: a non-folder sign-in source to explain on the account card. */
+  copilotSignIn?: 'ghCli';
   tokensToday?: { total: number; cacheRead: number; cacheWrite: number };
   tokensReadAt?: number;
   tokensStale?: boolean;

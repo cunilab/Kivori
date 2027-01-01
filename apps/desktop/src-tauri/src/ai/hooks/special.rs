@@ -1,7 +1,8 @@
-//! Two tools with dedicated alert entries, independent of Claude and Codex's shared hook groups.
+//! Three tools with dedicated alert entries or files, independent of Claude and Codex's shared hook
+//! groups.
 
 use super::*;
-use crate::ai::providers::{antigravity, opencode};
+use crate::ai::providers::{antigravity, copilot, opencode};
 
 const ENTRY: &str = "kivori";
 
@@ -9,9 +10,13 @@ fn load_target(target: &Target) -> Result<Loaded, HookError> {
     if target.provider == Provider::Antigravity {
         return load(&target.file);
     }
-    // The plugin is a dedicated file. A person's link at this location is never ours.
+    // The plugin and Copilot's hooks file are files of their own. A person's link at this location
+    // is never ours.
     if fs::symlink_metadata(&target.file).is_ok_and(|meta| meta.is_symlink()) {
         return Err(HookError::SettingsUnreadable);
+    }
+    if target.provider == Provider::Copilot {
+        return load(&target.file);
     }
     load_raw(&target.file)
 }
@@ -26,6 +31,18 @@ fn inspect(target: &Target, loaded: &Loaded) -> Result<(HookState, String), Hook
             Some(_) => return Err(HookError::SettingsUnreadable),
         };
         return Ok((state, json!({(ENTRY): entry}).to_string()));
+    }
+    if target.provider == Provider::Copilot {
+        let document = copilot::hook_document(target)?;
+        let state = match loaded.bytes {
+            None => HookState::NotInstalled,
+            Some(_) if loaded.document == document => HookState::Installed,
+            Some(_) if copilot::own_document(&loaded.document, target) => HookState::Outdated,
+            Some(_) => return Err(HookError::SettingsUnreadable),
+        };
+        let mut text = serde_json::to_string_pretty(&document).map_err(|_| HookError::Failed)?;
+        text.push('\n');
+        return Ok((state, text));
     }
     let plugin = opencode::plugin(&target.account_id, &target.endpoint, &target.program);
     let state = match loaded.bytes.as_deref() {
@@ -308,4 +325,148 @@ fn a_plugin_updates_and_removes_only_the_file_kivori_wrote() {
     remove(&target).unwrap();
     assert!(!target.file.exists());
     assert_eq!(fs::read_to_string(neighbor).unwrap(), "personal");
+}
+
+#[cfg(test)]
+fn copilot_target(dir: &Path) -> Target {
+    let provider = Provider::from_token("copilot").expect("Copilot is supported");
+    Target {
+        provider,
+        account_id: "0123456789abcdef".into(),
+        file: tool(provider).hook_file(dir),
+        program: dir.join("old Kivori's program"),
+        endpoint: dir.join("endpoint.json"),
+        version: None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn copilot_alerts_are_one_file_of_kivoris_own_that_cannot_block_a_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut target = copilot_target(dir.path());
+    let hooks = dir.path().join("hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    let personal = r#"{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"mine"}]}}"#;
+    fs::write(hooks.join("personal.json"), personal).unwrap();
+
+    assert_eq!(state(&target).unwrap(), HookState::NotInstalled);
+    let review = preview(&target).unwrap();
+    assert_eq!(review.backup, None);
+    install(&target, &review.fingerprint).unwrap();
+    assert_eq!(state(&target).unwrap(), HookState::Installed);
+
+    let written: Value = serde_json::from_str(&fs::read_to_string(&target.file).unwrap()).unwrap();
+    assert_eq!(written["version"], 1);
+    let events: Vec<_> = written["hooks"].as_object().unwrap().keys().collect();
+    assert_eq!(
+        events,
+        [
+            "UserPromptSubmit",
+            "Notification",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "Stop",
+            "SubagentStop",
+            "ErrorOccurred",
+            "SessionEnd"
+        ]
+    );
+    for event in events {
+        assert_eq!(
+            written["hooks"][event],
+            json!([{
+                "type": "command",
+                "exec": target.program,
+                "args": [SUBCOMMAND, "copilot", "0123456789abcdef", target.endpoint],
+                "timeoutSec": 5,
+            }]),
+            "{event}"
+        );
+    }
+
+    // Kivori moved: its file is renewed, and the copy is one Copilot does not load.
+    let old = fs::read_to_string(&target.file).unwrap();
+    target.program = dir.path().join("new Kivori");
+    assert_eq!(state(&target).unwrap(), HookState::Outdated);
+    let review = preview(&target).unwrap();
+    let backup = review.backup.unwrap();
+    assert_ne!(backup.extension().and_then(|e| e.to_str()), Some("json"));
+    install(&target, &review.fingerprint).unwrap();
+    assert_eq!(state(&target).unwrap(), HookState::Installed);
+    assert_eq!(fs::read_to_string(backup).unwrap(), old);
+
+    remove(&target).unwrap();
+    assert!(!target.file.exists());
+    assert_eq!(
+        fs::read_to_string(hooks.join("personal.json")).unwrap(),
+        personal
+    );
+    let loaded_by_copilot = fs::read_dir(&hooks)
+        .unwrap()
+        .filter(|entry| {
+            let path = entry.as_ref().unwrap().path();
+            path.extension().is_some_and(|e| e == "json")
+        })
+        .count();
+    assert_eq!(loaded_by_copilot, 1);
+}
+
+#[cfg(test)]
+#[test]
+fn a_copilot_hooks_file_kivori_did_not_write_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = copilot_target(dir.path());
+    fs::create_dir_all(target.file.parent().unwrap()).unwrap();
+    install(&target, &preview(&target).unwrap().fingerprint).unwrap();
+    let ours = fs::read_to_string(&target.file).unwrap();
+    let mut with_theirs: Value = serde_json::from_str(&ours).unwrap();
+    with_theirs["hooks"]["preToolUse"] = json!([{"type": "command", "bash": "theirs"}]);
+    for theirs in [
+        "not json".to_string(),
+        r#"{"version":1,"hooks":{}}"#.to_string(),
+        with_theirs.to_string(),
+        // Another account's file.
+        ours.replace("0123456789abcdef", "fedcba9876543210"),
+    ] {
+        fs::write(&target.file, &theirs).unwrap();
+        assert_eq!(
+            preview(&target).err(),
+            Some(HookError::SettingsUnreadable),
+            "{theirs}"
+        );
+        assert_eq!(
+            install(&target, "any").err(),
+            Some(HookError::SettingsUnreadable)
+        );
+        assert_eq!(remove(&target).err(), Some(HookError::SettingsUnreadable));
+        assert_eq!(fs::read_to_string(&target.file).unwrap(), theirs);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_copilot_hooks_file_that_cannot_be_written_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut target = copilot_target(dir.path());
+    let review = preview(&target).unwrap();
+    FAIL_SETTINGS_STAGE.with(|fail| fail.set(true));
+    assert!(install(&target, &review.fingerprint).is_err());
+    assert!(!target.file.exists());
+
+    install(&target, &review.fingerprint).unwrap();
+    let old = fs::read_to_string(&target.file).unwrap();
+    target.program = dir.path().join("new Kivori");
+    let review = preview(&target).unwrap();
+    FAIL_SETTINGS_STAGE.with(|fail| fail.set(true));
+    assert!(install(&target, &review.fingerprint).is_err());
+    assert_eq!(fs::read_to_string(&target.file).unwrap(), old);
+    // A file that changed after the person looked at it is not replaced either.
+    let reformatted = serde_json::from_str::<Value>(&old).unwrap().to_string();
+    fs::write(&target.file, &reformatted).unwrap();
+    assert_eq!(
+        install(&target, &review.fingerprint).err(),
+        Some(HookError::SettingsChanged)
+    );
+    assert_eq!(fs::read_to_string(&target.file).unwrap(), reformatted);
 }

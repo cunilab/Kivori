@@ -77,11 +77,11 @@ export function isStale(usage: AiUsageDto, now: number): boolean {
 }
 
 export function windowName(window: AiWindowDto): string {
-  if (window.kind === 'fiveHour' || window.kind === 'weekly') {
+  if (window.kind === 'fiveHour' || window.kind === 'weekly' || window.kind === 'monthly') {
     const label = t.window[window.kind];
     return window.label ? format(t.window.group, { name: window.label, window: label }) : label;
   }
-  if (window.kind === 'monthly' || window.kind === 'budget') return t.window[window.kind];
+  if (window.kind === 'budget') return t.window.budget;
   if (window.kind === 'scoped') return format(t.window.scoped, { name: window.label ?? '?' });
   const minutes = window.windowMinutes;
   if (!minutes) return t.window.other;

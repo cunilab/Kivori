@@ -4,6 +4,7 @@
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
+pub mod copilot;
 pub mod opencode;
 
 use std::cell::Cell;
@@ -198,6 +199,7 @@ pub fn tool(provider: Provider) -> &'static dyn Tool {
         Provider::Codex => &codex::Codex,
         Provider::Antigravity => &antigravity::Antigravity,
         Provider::OpenCode => &opencode::OpenCode,
+        Provider::Copilot => &copilot::Copilot,
     }
 }
 
@@ -955,6 +957,11 @@ mod tests {
         );
         for (said, problem) in [
             (String::new(), Some(UsageProblem::NoAnswer)),
+            // Cut while Claude Code was still starting.
+            (
+                "{\"type\":\"system\",\"subtype\":\"session_state_changed\"}\n".to_string(),
+                Some(UsageProblem::NoAnswer),
+            ),
             // Nothing took the place of `/usage`: a slow or offline computer.
             (init(""), Some(UsageProblem::Timeout)),
             (init(r#""usage""#), Some(UsageProblem::CostReported)),
@@ -973,6 +980,8 @@ mod tests {
             assert_eq!(result.err(), problem, "{said}");
         }
     }
+
+    const SESSION_EVENTS: &str = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS";
 
     /// The path of a test in this module, as the test program takes it.
     fn named(test: &str) -> String {
@@ -1006,6 +1015,7 @@ mod tests {
                 again.env(name, "from-outside");
             }
             again.env("CLAUDE_CONFIG_DIR", "from-outside");
+            again.env(SESSION_EVENTS, "1");
             let output = again.env("KIVORI_TEST_PREPARED", "1").output().unwrap();
             let said = String::from_utf8_lossy(&output.stdout);
             assert!(
@@ -1042,6 +1052,7 @@ mod tests {
                 assert_eq!(value(name), None, "{name} in {seen}");
             }
             assert_eq!(value("CLAUDE_CONFIG_DIR"), root.to_str(), "{seen}");
+            assert_eq!(value(SESSION_EVENTS), None, "{seen}");
             let path: Vec<_> = std::env::split_paths(value("PATH").unwrap()).collect();
             // The app's own folders stay together and come before the ones searched besides.
             let kept = path

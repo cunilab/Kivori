@@ -912,6 +912,9 @@ function aiUsage(raw: unknown): AiUsageDto {
     stale: bool('stale', r.stale),
     reading: bool('reading', r.reading),
   };
+  if (r.copilotSignIn !== undefined) {
+    usage.copilotSignIn = oneOf('Copilot sign-in source', ['ghCli'], r.copilotSignIn);
+  }
   if (r.tokensToday !== undefined) {
     const tokens = record('tokens today', r.tokensToday);
     usage.tokensToday = {

@@ -196,6 +196,8 @@ function Accounts({
               <li>{t.limits.question}</li>
               <li>{t.limits.approval}</li>
               <li>{t.limits.antigravity}</li>
+              <li>{t.limits.copilot}</li>
+              <li>{t.limits.programExit}</li>
               <li>{t.limits.parallel}</li>
               <li>{t.limits.folders}</li>
               <li>{t.limits.headless}</li>

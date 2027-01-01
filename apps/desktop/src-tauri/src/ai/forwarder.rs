@@ -15,7 +15,7 @@ use super::model::Provider;
 use super::providers::{tool, READ_MARKER};
 use super::receiver::loopback;
 use super::sessions::AgentEvent;
-use super::wire::{valid_session, Endpoint, QuestionCall, Report};
+use super::wire::{valid_session, AgentOrigin, Endpoint, QuestionCall, Report};
 
 /// The longest wait for the app, to connect and again to send.
 const WAIT: Duration = Duration::from_millis(250);
@@ -119,6 +119,7 @@ fn forward_with(
     };
     let mut stream = connect(&loopback(endpoint.port), wait).ok()?;
     stream.set_write_timeout(Some(wait)).ok()?;
+    let origin = origin_for(&endpoint, crate::platform::buoy::capture_agent_origin);
     let mut message = serde_json::to_vec(&Report {
         token: endpoint.token,
         provider,
@@ -129,14 +130,23 @@ fn forward_with(
         question_call,
         source_event: None,
         at,
-        origin: endpoint
-            .capture_origin
-            .then(crate::platform::buoy::capture_agent_origin)
-            .flatten(),
+        origin,
     })
     .ok()?;
     message.push(b'\n');
     stream.write_all(&message).ok()
+}
+
+/// Where the hook runs, as far as the app asks for it.
+fn origin_for(
+    endpoint: &Endpoint,
+    capture: impl FnOnce() -> Option<AgentOrigin>,
+) -> Option<AgentOrigin> {
+    let mut origin = endpoint.capture_origin.then(capture).flatten()?;
+    if !endpoint.capture_parent {
+        origin.parent = None;
+    }
+    Some(origin)
 }
 
 #[cfg(test)]
@@ -166,6 +176,33 @@ mod tests {
 
     fn input(text: &str) -> BufReader<&[u8]> {
         BufReader::new(text.as_bytes())
+    }
+
+    #[test]
+    fn an_app_that_does_not_take_a_parent_is_not_sent_one() {
+        for (capture_origin, capture_parent, sent) in [
+            (true, true, Some(Some(7))),
+            (true, false, Some(None)),
+            (false, true, None),
+        ] {
+            let endpoint = Endpoint {
+                port: 1,
+                token: String::new(),
+                capture_origin,
+                capture_parent,
+                question_ids: true,
+                async_questions: true,
+            };
+            let captured = || {
+                Some(AgentOrigin {
+                    ancestry: Vec::new(),
+                    console: None,
+                    parent: Some(7),
+                })
+            };
+            let origin = origin_for(&endpoint, captured);
+            assert_eq!(origin.map(|origin| origin.parent), sent);
+        }
     }
 
     #[test]
@@ -488,5 +525,109 @@ mod tests {
             assert!(forward(args(provider, &file), &mut input(hook), 0).is_none());
         }
         assert!(forward(std::iter::empty(), &mut input("{}"), 0).is_none());
+    }
+
+    /// Copilot CLI 1.0.129 events recorded on Windows, with every text, path and ID replaced.
+    const COPILOT: &str = include_str!("../../tests/fixtures/copilot-hooks.jsonl");
+
+    /// What one Copilot hook sends, if anything.
+    fn copilot(listener: &TcpListener, file: &Path, hook: &str) -> Option<Report> {
+        forward(args("copilot", file), &mut input(hook), 42)?;
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut sent = String::new();
+        stream.read_to_string(&mut sent).unwrap();
+        assert!(!sent.contains(PROMPT), "{sent}");
+        Some(serde_json::from_str(&sent).unwrap())
+    }
+
+    #[test]
+    fn copilot_recorded_events_become_states_and_no_text_leaves() {
+        use crate::ai::sessions::AgentEvent as E;
+
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(loopback(0)).unwrap();
+        let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        let sent: Vec<_> = COPILOT
+            .lines()
+            .enumerate()
+            .filter_map(|(at, line)| {
+                let report = copilot(&listener, &file, &line.replace("<text>", PROMPT))?;
+                assert_eq!(report.agent, None, "line {}", at + 1);
+                Some((at + 1, report.session, report.event))
+            })
+            .collect();
+        let main = || "<id-1>".to_string();
+        assert_eq!(
+            sent,
+            [
+                (2, main(), E::Started),
+                (5, main(), E::Resumed),
+                (6, main(), E::Finished),
+                (11, main(), E::Resumed),
+                // A question to the person, and their answer.
+                (13, main(), E::FormShown),
+                (14, main(), E::FormAnswered),
+                (15, main(), E::Ended),
+                (17, "<id-6>".to_string(), E::NeedsYou),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_copilot_subagent_is_filed_under_the_agent_that_started_it() {
+        use crate::ai::sessions::AgentEvent as E;
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(loopback(0)).unwrap();
+        let file = endpoint_file(dir.path(), listener.local_addr().unwrap().port());
+        // A sub-agent's hooks name its own ID as the session.
+        let child = |mut hook: serde_json::Value| {
+            hook["session_id"] = json!("child");
+            hook["agent_id"] = json!("child");
+            hook["parent_agent_id"] = json!("root");
+            hook
+        };
+        let cases = [
+            (
+                child(json!({"hook_event_name": "PostToolUse", "tool_name": "Read"})),
+                Some(("root", Some("child"), E::Resumed)),
+            ),
+            (
+                child(json!({"hook_event_name": "Notification",
+                    "notification_type": "permission_prompt"})),
+                Some(("root", Some("child"), E::NeedsYou)),
+            ),
+            (
+                json!({"hook_event_name": "SubagentStop", "session_id": "root",
+                    "agent_id": "child"}),
+                Some(("root", Some("child"), E::AgentEnded)),
+            ),
+            (child(json!({"hook_event_name": "UserPromptSubmit"})), None),
+            (
+                child(json!({"hook_event_name": "ErrorOccurred", "recoverable": false})),
+                None,
+            ),
+            (
+                json!({"hook_event_name": "ErrorOccurred", "session_id": "root",
+                    "recoverable": false}),
+                Some(("root", None, E::Failed)),
+            ),
+            (
+                json!({"hook_event_name": "ErrorOccurred", "session_id": "root",
+                    "recoverable": true}),
+                None,
+            ),
+        ];
+        for (hook, expected) in cases {
+            let report = copilot(&listener, &file, &hook.to_string());
+            assert_eq!(
+                report
+                    .as_ref()
+                    .map(|r| (r.session.as_str(), r.agent.as_deref(), r.event)),
+                expected,
+                "{hook}"
+            );
+        }
     }
 }

@@ -25,6 +25,7 @@ const HOOK_FILES: Record<AiProvider, [string, string]> = {
   codex: ['.codex', 'hooks.json'],
   antigravity: ['.gemini', 'config\\hooks.json'],
   opencode: ['.config\\opencode', 'plugins\\kivori\\index.js'],
+  copilot: ['.copilot', 'hooks\\kivori.json'],
 };
 
 function hookFile(provider: AiProvider, folder: string | null): string {
@@ -116,6 +117,13 @@ function allProviders(now: number, limitsUnavailable = false): AiSnapshotDto {
           tokensReadAt: now,
           unlimited: !limitsUnavailable,
           limitsUnavailable,
+        }),
+        asksAlerts: true,
+      },
+      {
+        ...account('cp', 'copilot', 'Work', 'C:\\ai\\copilot-work', {
+          ...usage(now, 72, 40),
+          copilotSignIn: 'ghCli',
         }),
         asksAlerts: true,
       },
