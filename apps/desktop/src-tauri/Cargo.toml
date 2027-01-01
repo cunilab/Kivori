@@ -47,7 +47,7 @@ serialport = "4"  # production USB-serial transport (research R-5). Windows/macO
 serde = { version = "1", features = ["derive"] }
 # Config file (de)serialization and the now-playing adapter's JSON lines (ADR-0009). Already in the tree via tauri.
 # `preserve_order`: a tool's settings file keeps its key order when Kivori adds hook lines (ADR-0020).
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 # Product registry and catalog files (ADR-0014). Already in the tree via tauri.
 toml = "1.1"
 tracing = "0.1"

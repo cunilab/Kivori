@@ -183,7 +183,7 @@ pub(super) fn remove(target: &Target) -> Result<(), HookError> {
         document
             .as_object_mut()
             .ok_or(HookError::SettingsUnreadable)?
-            .remove(ENTRY);
+            .shift_remove(ENTRY);
         return write(&target.file, &loaded, &document, Some(&backup));
     }
     copy_new(&loaded.path, &backup).map_err(|_| HookError::Failed)?;
@@ -236,6 +236,30 @@ fn a_changed_antigravity_command_is_left_alone() {
         Err(HookError::SettingsUnreadable)
     ));
     assert_eq!(fs::read_to_string(&target.file).unwrap(), changed);
+}
+
+#[cfg(test)]
+#[test]
+fn removing_antigravity_keeps_the_order_of_the_other_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = Target {
+        provider: Provider::Antigravity,
+        account_id: "0123456789abcdef".into(),
+        file: dir.path().join("hooks.json"),
+        program: dir.path().join("Kivori"),
+        endpoint: dir.path().join("endpoint.json"),
+        version: None,
+    };
+    let entry = antigravity::hook_entry(&target, cfg!(windows)).unwrap();
+    fs::write(
+        &target.file,
+        json!({"first": {}, (ENTRY): entry, "second": {}, "third": {}}).to_string(),
+    )
+    .unwrap();
+    remove(&target).unwrap();
+    let loaded = load(&target.file).unwrap();
+    let names: Vec<_> = loaded.document.as_object().unwrap().keys().collect();
+    assert_eq!(names, ["first", "second", "third"]);
 }
 
 #[cfg(test)]

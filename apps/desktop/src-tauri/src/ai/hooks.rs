@@ -708,6 +708,35 @@ fn load(file: &Path) -> Result<Loaded, HookError> {
 /// Keep JSON's original value types and member order, but refuse ambiguous objects.
 struct UniqueKeys(Value);
 
+enum JsonKey {
+    Member(String),
+    Number,
+}
+
+impl<'de> Deserialize<'de> for JsonKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Key;
+        impl<'de> Visitor<'de> for Key {
+            type Value = JsonKey;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON member name")
+            }
+
+            fn visit_some<D: Deserializer<'de>>(self, member: D) -> Result<Self::Value, D::Error> {
+                String::deserialize(member).map(JsonKey::Member)
+            }
+
+            fn visit_borrowed_str<E: de::Error>(self, _: &'de str) -> Result<Self::Value, E> {
+                Ok(JsonKey::Number)
+            }
+        }
+        // serde_json visits actual object keys as Some. Its exact-number adapter instead
+        // supplies a borrowed string directly, even when an object uses that same key text.
+        deserializer.deserialize_option(Key)
+    }
+}
+
 impl<'de> Deserialize<'de> for UniqueKeys {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct Json;
@@ -752,7 +781,15 @@ impl<'de> Deserialize<'de> for UniqueKeys {
 
             fn visit_map<A: MapAccess<'de>>(self, mut values: A) -> Result<Self::Value, A::Error> {
                 let mut object = Map::new();
-                while let Some((key, UniqueKeys(value))) = values.next_entry()? {
+                while let Some(key) = values.next_key()? {
+                    let JsonKey::Member(key) = key else {
+                        let number: serde_json::Number = values
+                            .next_value::<String>()?
+                            .parse()
+                            .map_err(de::Error::custom)?;
+                        return Ok(UniqueKeys(Value::Number(number)));
+                    };
+                    let UniqueKeys(value) = values.next_value()?;
                     if object.insert(key, value).is_some() {
                         return Err(de::Error::custom("duplicate JSON key"));
                     }
@@ -1904,6 +1941,37 @@ mod tests {
         add_lines(&target);
         assert_eq!(icacls(&[], &target.file), wanted);
         assert_eq!(icacls(&[], &backups(dir.path()).remove(0)), wanted);
+    }
+
+    #[test]
+    fn settings_writes_keep_exact_numbers_for_each_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        for provider in [Provider::Claude, Provider::Codex, Provider::Antigravity] {
+            let target = target(dir.path(), provider);
+            fs::create_dir_all(target.file.parent().unwrap()).unwrap();
+            fs::write(
+                &target.file,
+                r#"{"other":[18446744073709551617,0.1,1.0,1e3],"$serde_json::private::Number":"personal"}"#,
+            )
+            .unwrap();
+            add_lines(&target);
+            let written = fs::read_to_string(&target.file).unwrap();
+            for number in ["18446744073709551617", "0.1", "1.0", "1e+3"] {
+                assert!(
+                    written
+                        .lines()
+                        .any(|line| line.trim().trim_end_matches(',') == number),
+                    "{provider:?} changed {number}"
+                );
+            }
+            assert!(written.contains(r#""$serde_json::private::Number": "personal""#));
+        }
+        let plugin = target(dir.path(), Provider::OpenCode);
+        let personal = "const big = 18446744073709551617n; const decimals = [0.1, 1.0, 1e3];";
+        fs::create_dir_all(plugin.file.parent().unwrap()).unwrap();
+        fs::write(&plugin.file, personal).unwrap();
+        assert_eq!(preview(&plugin).unwrap_err(), HookError::SettingsUnreadable);
+        assert_eq!(fs::read_to_string(&plugin.file).unwrap(), personal);
     }
 
     #[test]
