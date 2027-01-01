@@ -114,11 +114,8 @@ impl File {
             removed: saved(&self.removed),
             costly: saved(&self.costly),
             unchecked: saved(&self.unchecked),
-            order: if extra && self.accounts.iter().any(|account| keep(account.provider)) {
-                self.accounts
-                    .iter()
-                    .map(|account| account.id.clone())
-                    .collect()
+            order: if extra {
+                self.extra_order()
             } else {
                 Vec::new()
             },
@@ -129,6 +126,21 @@ impl File {
                 Vec::new()
             },
             ..Self::empty()
+        }
+    }
+
+    fn extra_order(&self) -> Vec<String> {
+        if self
+            .accounts
+            .iter()
+            .any(|account| account.provider.single_account())
+        {
+            self.accounts
+                .iter()
+                .map(|account| account.id.clone())
+                .collect()
+        } else {
+            Vec::new()
         }
     }
 }
@@ -266,7 +278,7 @@ impl AccountStore {
             });
         }
         store.file = legacy;
-        if migrate && store.save(store.file.clone()).is_err() {
+        if migrate && store.save_pending().is_err() {
             store.unsaved = true;
         }
         store
@@ -376,10 +388,7 @@ impl AccountStore {
             provider,
             folder: folder.map(Path::to_path_buf),
         });
-        self.file.clone_from(&next);
-        let saved = self.save(next);
-        self.unsaved |= saved.is_err();
-        saved
+        self.keep_pending(next)
     }
 
     /// Whether no other account fits.
@@ -408,10 +417,7 @@ impl AccountStore {
             .filter(|(provider, folder)| self.is_new(*provider, folder.as_deref()))
             .map(|(provider, folder)| Saved { provider, folder })
             .collect();
-        self.file.clone_from(&next);
-        let saved = self.save(next);
-        self.unsaved |= saved.is_err();
-        saved
+        self.keep_pending(next)
     }
 
     /// Adds a sign-in a search found, under the next free name of its tool. `usage_billed`: asking
@@ -477,7 +483,7 @@ impl AccountStore {
         next.unchecked
             .retain(|saved| !self.is_same(account.provider, saved, &wanted));
         next.accounts.push(account.clone());
-        self.save(next)?;
+        self.save_account(next, account.provider)?;
         Ok(account)
     }
 
@@ -532,7 +538,8 @@ impl AccountStore {
         account.usage_enabled = usage_enabled;
         account.alerts_enabled = alerts_enabled;
         account.alerts_asked |= alerts_enabled;
-        self.save(next)
+        let provider = account.provider;
+        self.save_account(next, provider)
     }
 
     fn check_name(&self, name: &str, except: Option<&str>) -> Result<(), AccountError> {
@@ -557,10 +564,7 @@ impl AccountStore {
             next.opencode_plugin = None;
         }
         // The hook file has already changed. Use the current switch and retry saving it if needed.
-        self.file.clone_from(&next);
-        let saved = self.save(next);
-        self.unsaved |= saved.is_err();
-        saved
+        self.keep_pending(next)
     }
 
     pub fn opencode_plugin(&self) -> Option<&Path> {
@@ -575,11 +579,10 @@ impl AccountStore {
         let mut next = self.file.clone();
         next.opencode_plugin = path.map(Path::to_path_buf);
         if path.is_none() {
-            self.file.clone_from(&next);
+            self.keep_pending(next)
+        } else {
+            self.save_account(next, Provider::OpenCode)
         }
-        let saved = self.save(next);
-        self.unsaved |= path.is_none() && saved.is_err();
-        saved
     }
 
     /// A billed read is remembered at once, saved or not. See [`Self::retry_save`].
@@ -594,12 +597,12 @@ impl AccountStore {
             return Ok(());
         }
         account.usage_billed = billed;
+        let provider = account.provider;
         if billed {
-            self.file.clone_from(&next);
+            self.keep_pending(next)
+        } else {
+            self.save_account(next, provider)
         }
-        let saved = self.save(next);
-        self.unsaved |= billed && saved.is_err();
-        saved
     }
 
     /// Saves a pause or a possible charge that could not be saved before, if there is one. Until
@@ -607,7 +610,7 @@ impl AccountStore {
     pub fn retry_save(&mut self) {
         if self.unsaved {
             // A failure is tried again at the next call.
-            let _ = self.save(self.file.clone());
+            let _ = self.save_pending();
         }
     }
 
@@ -623,35 +626,71 @@ impl AccountStore {
         if gone.provider == Provider::OpenCode {
             next.opencode_plugin = None;
         }
+        let provider = gone.provider;
         next.removed.push(gone);
-        self.save(next)
+        self.save_account(next, provider)
     }
 
-    /// Each tool's records move together. Only the optional display order spans the two files.
-    fn save(&mut self, next: File) -> Result<(), AccountError> {
+    /// An account change commits with its own file. A stale display order is harmless.
+    fn save_account(&mut self, next: File, provider: Provider) -> Result<(), AccountError> {
         let dir = self.dir.as_deref().ok_or(AccountError::Failed)?;
-        let legacy = next.partition(false);
-        let extra = next.partition(true);
-        let extra_changed = extra != self.saved_extra;
-        if extra_changed {
-            write_atomic(dir, EXTRA, &extra).map_err(|_| AccountError::Failed)?;
-            self.saved_extra = extra;
+        // A failed migration may still have a copy of this account in the legacy file.
+        if self.unsaved && self.saved_legacy != self.saved_legacy.partition(false) {
+            return Err(AccountError::Failed);
         }
-        if legacy != self.saved_legacy {
-            if write_atomic(dir, FILE, &legacy).is_err() {
-                if extra_changed {
-                    // Retain the part already written and retry the rest on the next save.
-                    self.file = next;
-                    self.unsaved = true;
-                }
-                return Err(AccountError::Failed);
-            }
-            self.saved_legacy = legacy;
+        if provider.single_account() {
+            write_changed(dir, EXTRA, &mut self.saved_extra, next.partition(true))?;
+        } else {
+            write_changed(dir, FILE, &mut self.saved_legacy, next.partition(false))?;
+            save_order(dir, &mut self.saved_extra, next.extra_order());
         }
         self.file = next;
+        Ok(())
+    }
+
+    fn keep_pending(&mut self, next: File) -> Result<(), AccountError> {
+        self.file = next;
+        let saved = self.save_pending();
+        self.unsaved = saved.is_err();
+        saved
+    }
+
+    /// Migration copies before removing the source. Search history and decisions already made
+    /// by hooks or a read stay in memory until each file has been saved.
+    fn save_pending(&mut self) -> Result<(), AccountError> {
+        let dir = self.dir.as_deref().ok_or(AccountError::Failed)?;
+        let mut extra = self.file.partition(true);
+        let order = std::mem::replace(&mut extra.order, self.saved_extra.order.clone());
+        if extra != self.saved_extra {
+            extra.order.clone_from(&order);
+            write_changed(dir, EXTRA, &mut self.saved_extra, extra)?;
+        }
+        write_changed(
+            dir,
+            FILE,
+            &mut self.saved_legacy,
+            self.file.partition(false),
+        )?;
+        save_order(dir, &mut self.saved_extra, order);
         self.unsaved = false;
         Ok(())
     }
+}
+
+fn save_order(dir: &Path, saved: &mut File, order: Vec<String>) {
+    if saved.order != order {
+        let mut next = saved.clone();
+        next.order = order;
+        let _ = write_changed(dir, EXTRA, saved, next);
+    }
+}
+
+fn write_changed(dir: &Path, name: &str, saved: &mut File, next: File) -> Result<(), AccountError> {
+    if *saved != next {
+        write_atomic(dir, name, &next).map_err(|_| AccountError::Failed)?;
+        *saved = next;
+    }
+    Ok(())
 }
 
 fn merge_unique<T: PartialEq>(target: &mut Vec<T>, incoming: Vec<T>) {
@@ -982,6 +1021,45 @@ mod tests {
     }
 
     #[test]
+    fn legacy_add_or_remove_is_committed_only_by_the_legacy_write() {
+        for remove in [false, true] {
+            let (_root, data, home) = folders();
+            let mut store = AccountStore::open(Some(&data), &home);
+            store.add(Provider::OpenCode, "OpenCode", None).unwrap();
+            let work = store.add(Provider::Claude, "Work", None).unwrap();
+            let before = store.accounts().to_vec();
+            let change = |store: &mut AccountStore| {
+                if remove {
+                    store.remove(&work.id)
+                } else {
+                    store.add(Provider::Codex, "Codex", None).map(|_| ())
+                }
+            };
+
+            let legacy = fs::read(data.join(FILE)).unwrap();
+            let extra = fs::read(data.join(EXTRA)).unwrap();
+            fs::remove_file(data.join(FILE)).unwrap();
+            fs::create_dir(data.join(FILE)).unwrap();
+            assert_eq!(change(&mut store), Err(AccountError::Failed));
+            assert_eq!(store.accounts(), before);
+            assert_eq!(fs::read(data.join(EXTRA)).unwrap(), extra);
+            fs::remove_dir(data.join(FILE)).unwrap();
+            fs::write(data.join(FILE), &legacy).unwrap();
+            store.retry_save();
+            assert_eq!(AccountStore::open(Some(&data), &home).accounts(), before);
+
+            fs::remove_file(data.join(EXTRA)).unwrap();
+            fs::create_dir(data.join(EXTRA)).unwrap();
+            assert_eq!(change(&mut store), Ok(()));
+            fs::remove_dir(data.join(EXTRA)).unwrap();
+            fs::write(data.join(EXTRA), extra).unwrap();
+            let reopened = AccountStore::open(Some(&data), &home);
+            assert_eq!(reopened.accounts(), store.accounts());
+            assert_eq!(reopened.was_removed(Provider::Claude, None), remove);
+        }
+    }
+
+    #[test]
     fn a_failed_write_reports_failure_and_retries_only_the_missing_file() {
         let (_root, data, home) = folders();
         let mut store = AccountStore::open(Some(&data), &home);
@@ -989,31 +1067,36 @@ mod tests {
         let open = store.add(Provider::OpenCode, "OpenCode", None).unwrap();
         let legacy = fs::read(data.join(FILE)).unwrap();
         let extra = fs::read(data.join(EXTRA)).unwrap();
-        let mut next = store.file.clone();
-        next.accounts[0].name = "Still Work".into();
-        next.accounts[1].name = "Changed".into();
+        let unchecked = vec![(Provider::Antigravity, None), (Provider::Codex, None)];
 
         fs::remove_file(data.join(EXTRA)).unwrap();
         fs::create_dir(data.join(EXTRA)).unwrap();
-        assert_eq!(store.save(next.clone()), Err(AccountError::Failed));
+        assert_eq!(
+            store.finish_search(unchecked.clone()),
+            Err(AccountError::Failed)
+        );
         assert_eq!(fs::read(data.join(FILE)).unwrap(), legacy);
-        assert_eq!(store.accounts(), [work.clone(), open.clone()]);
+        assert_eq!(store.accounts(), [work, open]);
         fs::remove_dir(data.join(EXTRA)).unwrap();
         fs::write(data.join(EXTRA), extra).unwrap();
 
         fs::remove_file(data.join(FILE)).unwrap();
         fs::create_dir(data.join(FILE)).unwrap();
-        assert_eq!(store.save(next), Err(AccountError::Failed));
+        assert_eq!(store.finish_search(unchecked), Err(AccountError::Failed));
         fs::remove_dir(data.join(FILE)).unwrap();
         fs::write(data.join(FILE), &legacy).unwrap();
         let reopened = AccountStore::open(Some(&data), &home);
-        assert_eq!(reopened.get(&work.id).unwrap().name, "Work");
-        assert_eq!(reopened.get(&open.id).unwrap().name, "Changed");
+        assert!(!reopened.searched());
+        assert_eq!(reopened.unchecked(), [home.join(".gemini")]);
 
         let saved_extra = fs::read(data.join(EXTRA)).unwrap();
         store.retry_save();
         let reopened = AccountStore::open(Some(&data), &home);
-        assert_eq!(reopened.get(&work.id).unwrap().name, "Still Work");
+        assert!(reopened.searched());
+        assert_eq!(
+            reopened.unchecked(),
+            [home.join(".codex"), home.join(".gemini")]
+        );
         assert_eq!(fs::read(data.join(EXTRA)).unwrap(), saved_extra);
     }
 
