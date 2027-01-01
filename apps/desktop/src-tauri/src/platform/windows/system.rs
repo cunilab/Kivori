@@ -67,6 +67,10 @@ pub fn local_date_time() -> Option<LocalTime> {
 }
 
 pub fn local_at(unix_ms: u64) -> Option<LocalTime> {
+    local_from_system_time(local_system_time_at(unix_ms)?)
+}
+
+pub fn local_system_time_at(unix_ms: u64) -> Option<SYSTEMTIME> {
     use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
     let ticks = unix_ms
         .checked_mul(10_000)?
@@ -81,7 +85,7 @@ pub fn local_at(unix_ms: u64) -> Option<LocalTime> {
         FileTimeToSystemTime(&file_time, &mut utc).ok()?;
         SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?;
     }
-    local_from_system_time(local)
+    Some(local)
 }
 
 pub fn twelve_hour() -> Option<bool> {

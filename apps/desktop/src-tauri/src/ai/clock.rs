@@ -27,24 +27,13 @@ impl Now {
     }
 }
 
-/// Identifies today's local token bucket, including the wall clock's current UTC offset.
+/// Identifies today's local calendar date for the token total.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LocalDay(i64);
+pub struct LocalDay(chrono::NaiveDate);
 
 impl LocalDay {
     pub fn at(wall: u64) -> Option<Self> {
-        let local = crate::platform::system::local_at(wall)?;
-        let seconds = i64::try_from(wall / 1000).ok()?;
-        Some(Self::from_clock(seconds, local.time))
-    }
-
-    fn from_clock(seconds: i64, time: kivori_model::desk::ClockTime) -> Self {
-        Self(
-            seconds
-                - i64::from(time.hour) * 3600
-                - i64::from(time.minute) * 60
-                - i64::from(time.second),
-        )
+        crate::platform::system::local_date_at(wall).map(Self)
     }
 }
 
@@ -113,17 +102,19 @@ mod tests {
     }
 
     #[test]
-    fn the_local_day_changes_after_midnight_and_after_a_time_zone_change() {
-        use kivori_model::desk::ClockTime;
-        let clock = |hour, minute, second| ClockTime {
-            hour,
-            minute,
-            second,
-        };
-        let end = LocalDay::from_clock(172_799, clock(23, 59, 59));
-        assert_eq!(end, LocalDay::from_clock(86_400, clock(0, 0, 0)));
-        assert_ne!(end, LocalDay::from_clock(172_800, clock(0, 0, 0)));
-        // The UTC time is unchanged but local midnight moved one hour later in UTC.
-        assert_ne!(end, LocalDay::from_clock(172_799, clock(22, 59, 59)));
+    fn the_same_utc_midnight_can_begin_two_different_local_dates() {
+        use chrono::{DateTime, FixedOffset};
+
+        let utc = DateTime::from_timestamp(1_800_057_600, 0).unwrap();
+        let local = |hours| utc.with_timezone(&FixedOffset::east_opt(hours * 3600).unwrap());
+        assert_eq!(local(14).time(), local(-10).time());
+        assert_ne!(
+            LocalDay(local(14).date_naive()),
+            LocalDay(local(-10).date_naive())
+        );
+        assert_eq!(
+            LocalDay(local(14).date_naive()),
+            LocalDay(local(13).date_naive())
+        );
     }
 }
