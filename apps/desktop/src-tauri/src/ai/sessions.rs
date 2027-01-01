@@ -10,7 +10,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use super::buoy::AgentKey;
-use super::model::SessionState;
+use super::model::{Provider, SessionState};
 use super::wire::{AgentOrigin, QuestionCall};
 
 const MINUTE: u64 = 60_000;
@@ -40,12 +40,14 @@ const LATE_QUESTION_PERMISSION: u64 = 2_000;
 ///
 /// Declared in the order in which reports of the same moment apply: what ends a request before what
 /// raises one, so that a tie never hides a request, a prompt before the finish of its turn, and a
-/// close last.
+/// close last. A stand-in question comes before the subagent stop that clears it.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "camelCase")]
 pub enum AgentEvent {
+    /// OpenCode has a question but could not find the agent's parent session.
+    StandInQuestionShown,
     /// A subagent ended.
     AgentEnded,
     /// A tool ran, so whatever this agent was waiting for has happened.
@@ -81,7 +83,8 @@ impl AgentEvent {
     fn shows(self) -> bool {
         !matches!(
             self,
-            Self::AgentEnded
+            Self::StandInQuestionShown
+                | Self::AgentEnded
                 | Self::Recovered
                 | Self::QuestionAnswered
                 | Self::FormAnswered
@@ -206,7 +209,12 @@ impl Session {
     }
 
     fn is_shown(&self) -> bool {
-        self.open && !self.closed
+        !self.closed
+            && (self.open
+                || self
+                    .waiting
+                    .iter()
+                    .any(|wait| wait.agent == self.id && wait.ask == Ask::Question))
     }
 
     /// What a screen shows of it.
@@ -231,7 +239,7 @@ impl Session {
             self.closed = true;
             return;
         }
-        if report.event == E::QuestionShown
+        if matches!(report.event, E::QuestionShown | E::StandInQuestionShown)
             && report
                 .call
                 .as_ref()
@@ -353,7 +361,9 @@ impl Session {
         }
         match event {
             E::NeedsYou => self.wait(Ask::Permission, report),
-            E::QuestionShown | E::QuestionPermission => self.wait(Ask::Question, report),
+            E::QuestionShown | E::StandInQuestionShown | E::QuestionPermission => {
+                self.wait(Ask::Question, report);
+            }
             E::AsyncQuestionShown => {
                 if call.as_ref().is_none_or(|call| {
                     !self
@@ -636,6 +646,36 @@ impl Sessions {
         now: u64,
     ) -> bool {
         self.apply_event(account_id, session_id, agent, (event, None), at, now)
+    }
+
+    pub fn apply_report(&mut self, report: &super::wire::Report, now: u64) -> bool {
+        use AgentEvent as E;
+
+        let agent = report.agent.as_deref().unwrap_or_default();
+        let event = if report.provider == Provider::OpenCode
+            && report.event == E::QuestionShown
+            && agent == report.session
+        {
+            E::StandInQuestionShown
+        } else {
+            report.event
+        };
+        let changed = self.apply_event(
+            &report.account,
+            &report.session,
+            agent,
+            (event, report.question_call.as_ref()),
+            report.at,
+            now,
+        );
+        // Once ancestry is known, a child stop reaches the parent. It also clears any waits
+        // previously sent under the child's own session ID.
+        let stand_in_changed = report.provider == Provider::OpenCode
+            && event == E::AgentEnded
+            && !agent.is_empty()
+            && agent != report.session
+            && self.apply_event(&report.account, agent, agent, (event, None), report.at, now);
+        changed || stand_in_changed
     }
 
     pub fn apply_event(
@@ -1259,6 +1299,88 @@ mod tests {
         ]);
         assert_eq!(state(&sessions), Some(S::NeedsYou));
         assert_eq!(sessions.list()[0].started_at, Some(T + 50));
+    }
+
+    #[test]
+    fn opencode_closes_stand_in_waits_when_the_question_or_child_ends() {
+        use AgentEvent::{AgentEnded, QuestionAnswered, QuestionShown};
+
+        let question = ("child", "child", QuestionShown, Some("first"));
+        let answer = ("child", "child", QuestionAnswered, Some("first"));
+        let second = ("child", "child", QuestionShown, Some("second"));
+        let second_answer = ("child", "child", QuestionAnswered, Some("second"));
+        let finish = ("child", "child", AgentEnded, None);
+        let routed_finish = ("main", "child", AgentEnded, None);
+        let other = ("other", "other", QuestionShown, Some("first"));
+        let other_answer = ("other", "other", QuestionAnswered, Some("first"));
+        let other_finish = ("main", "other", AgentEnded, None);
+        for steps in [
+            vec![(question, &["child"][..]), (answer, &[])],
+            vec![(question, &["child"]), (finish, &[])],
+            vec![(question, &["child"]), (routed_finish, &[])],
+            vec![
+                (question, &["child"]),
+                (second, &["child"]),
+                (answer, &["child"]),
+                (second_answer, &[]),
+            ],
+            vec![
+                (question, &["child"]),
+                (second, &["child"]),
+                (answer, &["child"]),
+                (routed_finish, &[]),
+            ],
+            vec![(question, &["child"]), (second, &["child"]), (finish, &[])],
+            vec![
+                (question, &["child"]),
+                (other, &["child", "other"]),
+                (routed_finish, &["other"]),
+                (other_answer, &[]),
+            ],
+            vec![
+                (question, &["child"]),
+                (other, &["child", "other"]),
+                (answer, &["other"]),
+                (other_finish, &[]),
+            ],
+            vec![
+                (question, &["child"]),
+                (other, &["child", "other"]),
+                (finish, &["other"]),
+                (other_finish, &[]),
+            ],
+        ] {
+            // The regular session started before the child asks anything.
+            let mut sessions = Sessions::default();
+            sessions.apply("a", "main", "", E::Started, T, T);
+            for (index, ((session, agent, event, call), waiting)) in steps.into_iter().enumerate() {
+                let at = T + 1 + index as u64;
+                sessions.apply_report(
+                    &super::super::wire::Report {
+                        token: String::new(),
+                        provider: Provider::OpenCode,
+                        account: "a".into(),
+                        session: session.into(),
+                        agent: Some(agent.into()),
+                        event,
+                        question_call: call.and_then(|id| QuestionCall::new(id.into())),
+                        source_event: None,
+                        at,
+                        origin: None,
+                    },
+                    at,
+                );
+                let states: Vec<_> = sessions
+                    .list()
+                    .iter()
+                    .map(|s| (s.id.as_str(), s.state))
+                    .collect();
+                let expected: Vec<_> = std::iter::once(("main", SessionState::Working))
+                    .chain(waiting.iter().map(|&id| (id, SessionState::NeedsYou)))
+                    .collect();
+                assert_eq!(states, expected, "{event:?} for {agent}");
+            }
+        }
     }
 
     #[test]

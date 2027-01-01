@@ -1595,14 +1595,7 @@ impl AiService {
                 return;
             }
             let heard = state.heard.insert(report.account.clone(), now);
-            let changed = state.sessions.apply_event(
-                &report.account,
-                &report.session,
-                report.agent.as_deref().unwrap_or_default(),
-                (report.event, report.question_call.as_ref()),
-                report.at,
-                now,
-            );
+            let changed = state.sessions.apply_report(report, now);
             if let Some(origin) = report.origin.as_ref().filter(|origin| origin.valid()) {
                 state.sessions.observe_origin(
                     super::buoy::AgentKey {
