@@ -41,20 +41,20 @@ pub fn local_date_at(unix_ms: u64) -> Option<chrono::NaiveDate> {
     #[cfg(windows)]
     {
         let local = super::windows::system::local_system_time_at(unix_ms)?;
-        return chrono::NaiveDate::from_ymd_opt(
+        chrono::NaiveDate::from_ymd_opt(
             i32::from(local.wYear),
             u32::from(local.wMonth),
             u32::from(local.wDay),
-        );
+        )
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let local = unix_local_tm(unix_ms)?;
-        return chrono::NaiveDate::from_ymd_opt(
+        chrono::NaiveDate::from_ymd_opt(
             local.tm_year.checked_add(1900)?,
             u32::try_from(local.tm_mon + 1).ok()?,
             u32::try_from(local.tm_mday).ok()?,
-        );
+        )
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
