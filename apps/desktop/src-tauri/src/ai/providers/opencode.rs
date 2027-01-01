@@ -59,9 +59,13 @@ impl Tool for OpenCode {
             .then(|| command_json(limits, context, remaining).ok())
             .flatten();
         let (limits, windows) = limits_report(limits);
+        let tokens_today = stats.ok().map(|stats| stats.tokens.today());
+        if tokens_today.is_none() && limits == LimitsStatus::Unavailable {
+            return Err(UsageProblem::NoAnswer);
+        }
         Ok(UsageRead {
             windows,
-            tokens_today: stats.ok().map(|stats| stats.tokens.today()),
+            tokens_today,
             limits,
         })
     }
@@ -202,17 +206,36 @@ impl Limits {
 pub const PLUGIN_HEADER: &str = "// Managed by Kivori. Agent alerts only.\n";
 
 pub fn plugin(account: &str, endpoint: &Path, program: &Path) -> String {
-    plugin_with_body(account, endpoint, program, QUEUE, PARENT_EVENT)
+    plugin_with_body(account, endpoint, program, "", QUEUE, PARENT_EVENT)
 }
 
 pub fn legacy_plugin(account: &str, endpoint: &Path, program: &Path) -> String {
-    plugin_with_body(account, endpoint, program, OLD_QUEUE, OLD_PARENT_EVENT)
+    plugin_with_body(
+        account,
+        endpoint,
+        program,
+        SERIAL_SETUP,
+        OLD_QUEUE,
+        OLD_PARENT_EVENT,
+    )
+}
+
+pub fn previous_plugin(account: &str, endpoint: &Path, program: &Path) -> String {
+    plugin_with_body(
+        account,
+        endpoint,
+        program,
+        SERIAL_SETUP,
+        PREVIOUS_QUEUE,
+        PREVIOUS_PARENT_EVENT,
+    )
 }
 
 fn plugin_with_body(
     account: &str,
     endpoint: &Path,
     program: &Path,
+    setup: &str,
     queue: &str,
     parent_event: &str,
 ) -> String {
@@ -222,10 +245,15 @@ fn plugin_with_body(
         .to_string()
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
-    format!("{PLUGIN_HEADER}// Desktop program: {program}\nconst endpointFile = {endpoint};\nconst account = {account};\n{PLUGIN_START}{queue}{PLUGIN_SUBSCRIBE}{parent_event}{PLUGIN_END}")
+    let enqueue = if setup.is_empty() { "" } else { SERIAL_ENQUEUE };
+    format!("{PLUGIN_HEADER}// Desktop program: {program}\nconst endpointFile = {endpoint};\nconst account = {account};\n{PLUGIN_START}{setup}{queue}{PLUGIN_SUBSCRIBE}{parent_event}{enqueue}{PLUGIN_END}")
 }
 
-// Keep the shipped body for exact ownership checks on upgrade.
+// Keep both shipped bodies for exact ownership checks on upgrade.
+const SERIAL_SETUP: &str = r#"    const queue = [];
+    let sending = false;
+"#;
+
 const OLD_QUEUE: &str = r#"    async function flush() {
       sending = true;
       try {
@@ -235,7 +263,7 @@ const OLD_QUEUE: &str = r#"    async function flush() {
       }
     }"#;
 
-const QUEUE: &str = r#"    function remember(session, parent) {
+const PREVIOUS_QUEUE: &str = r#"    function remember(session, parent) {
       if (!parents.has(session) && parents.size >= 4096) parents.delete(parents.keys().next().value);
       parents.set(session, parent);
     }
@@ -308,7 +336,7 @@ const OLD_PARENT_EVENT: &str = r#"          if (e.type === "session.created") {
             seen.add(e.id);
             queue.push({ provider: "opencode", account, session, agent, event,"#;
 
-const PARENT_EVENT: &str = r#"          if (e.type === "session.created") {
+const PREVIOUS_PARENT_EVENT: &str = r#"          if (e.type === "session.created") {
             if (id(d?.sessionID)) remember(d.sessionID, id(d.parentID) ? d.parentID : null);
             continue;
           }
@@ -324,6 +352,92 @@ const PARENT_EVENT: &str = r#"          if (e.type === "session.created") {
             if (seen.size >= 2048) seen.delete(seen.keys().next().value);
             seen.add(e.id);
             queue.push({ provider: "opencode", account, session, event,"#;
+
+const QUEUE: &str = r#"    const active = new Set();
+    const lookups = new Map();
+    const questions = new Map();
+
+    function remember(session, parent) {
+      if (!parents.has(session) && parents.size >= 4096) parents.delete(parents.keys().next().value);
+      parents.set(session, parent);
+    }
+
+    async function lookupParent(session) {
+      let timer;
+      try {
+        const found = await Promise.race([
+          Promise.resolve().then(() => ctx.session?.get?.({ sessionID: session })).catch(() => undefined),
+          new Promise((resolve) => { timer = setTimeout(resolve, 1000); }),
+        ]);
+        if (parents.has(session)) return parents.get(session);
+        if (found?.id === session && (found.parentID == null || id(found.parentID))) {
+          const parent = found.parentID ?? null;
+          remember(session, parent);
+          return parent;
+        }
+      } finally {
+        clearTimeout(timer);
+        lookups.delete(session);
+      }
+    }
+
+    async function rootOf(session) {
+      let root = session;
+      for (let depth = 0; depth < 32; depth++) {
+        if (!parents.has(root) && !lookups.has(root)) lookups.set(root, lookupParent(root));
+        const parent = parents.has(root) ? parents.get(root) : await lookups.get(root);
+        if (parent === undefined) return undefined;
+        if (parent === null) return root;
+        root = parent;
+      }
+    }
+
+    async function forward(report) {
+      const origin = report.session;
+      let root;
+      if (report.question_call) {
+        const key = JSON.stringify([origin, report.question_call]);
+        if (!questions.has(key)) {
+          if (questions.size >= 2048) questions.delete(questions.keys().next().value);
+          questions.set(key, rootOf(origin));
+        }
+        root = await questions.get(key);
+      } else {
+        root = await rootOf(origin);
+      }
+      const terminal = ["finished", "failed", "interrupted", "ended"].includes(report.event);
+      if (!root && !terminal && !report.question_call) return;
+      if (root !== origin) {
+        report.agent = origin;
+        report.session = root ?? origin;
+        // An unclassified finish can clear that agent's wait, but cannot finish the main turn.
+        if (terminal) report.event = "agentEnded";
+      }
+      await send(report, stop.signal);
+    }"#;
+
+const PARENT_EVENT: &str = r#"          if (e.type === "session.created") {
+            if (id(d?.sessionID)) remember(d.sessionID, id(d.parentID) ? d.parentID : null);
+            continue;
+          }
+          const event = types.get(e.type);
+          if (!event || !id(e.id) || !d || seen.has(e.id)) continue;
+          const session = e.type === "form.created" ? d.form?.sessionID : d.sessionID;
+          if (!id(session)) continue;
+          if (id(d.parentID)) remember(session, d.parentID);
+          const question_call = e.type === "form.created" ? d.form?.id :
+            e.type === "permission.replied" ? d.requestID : d.id;
+          if (event.startsWith("question") && !id(question_call)) continue;
+          if (seen.size >= 2048) seen.delete(seen.keys().next().value);
+          seen.add(e.id);
+          const at = Date.now();
+          // Backpressure applies to this subscriber only. Keep the events while lookups run.
+          if (active.size >= 16) await Promise.race(active);
+          if (stop.signal.aborted) break;
+          const work = forward({ provider: "opencode", account, session, event,
+            question_call: event.startsWith("question") ? question_call : undefined,
+            source_event: e.id, at }).catch(() => {}).finally(() => active.delete(work));
+          active.add(work);"#;
 
 const PLUGIN_START: &str = r#"
 import { open } from "node:fs/promises";
@@ -373,8 +487,6 @@ export default {
   setup(ctx) {
     if (process.env.KIVORI_USAGE_READ !== undefined) return;
     const stop = new AbortController();
-    const queue = [];
-    let sending = false;
 "#;
 
 const PLUGIN_SUBSCRIBE: &str = r#"
@@ -384,11 +496,13 @@ const PLUGIN_SUBSCRIBE: &str = r#"
           const d = e.data;
 "#;
 
-const PLUGIN_END: &str = r#"
+const SERIAL_ENQUEUE: &str = r#"
               question_call: event.startsWith("question") ? question_call : undefined,
               source_event: e.id, at: Date.now() });
             if (!sending) void flush().catch(() => {});
-          }
+          }"#;
+
+const PLUGIN_END: &str = r#"
         }
       } catch {
         // Subscription and teardown failures stay inside this plugin.
@@ -403,6 +517,23 @@ const PLUGIN_END: &str = r#"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_stats_and_limits_count_as_no_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = ReadContext {
+            program: &dir.path().join("missing"),
+            home: dir.path(),
+            folder: Some(dir.path()),
+            work_dir: dir.path(),
+            timeout: std::time::Duration::from_secs(1),
+            alerts: None,
+        };
+        assert!(matches!(
+            OpenCode.read_report(&context),
+            Err(UsageProblem::NoAnswer)
+        ));
+    }
 
     #[test]
     fn no_limit_leaves_tokens_and_cache_separate() {

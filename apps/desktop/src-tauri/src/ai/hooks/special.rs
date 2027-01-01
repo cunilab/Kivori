@@ -108,7 +108,18 @@ fn own_plugin(bytes: &[u8], target: &Target) -> bool {
         return false;
     };
     bytes == opencode::plugin(&target.account_id, &path, &program).as_bytes()
+        || bytes == opencode::previous_plugin(&target.account_id, &path, &program).as_bytes()
         || bytes == opencode::legacy_plugin(&target.account_id, &path, &program).as_bytes()
+}
+
+pub(super) fn owns_plugin(target: &Target) -> Option<bool> {
+    let loaded = load_target(target).ok()?;
+    Some(
+        loaded
+            .bytes
+            .as_deref()
+            .is_some_and(|bytes| own_plugin(bytes, target)),
+    )
 }
 
 fn saved_copy(target: &Target, loaded: &Loaded) -> PathBuf {

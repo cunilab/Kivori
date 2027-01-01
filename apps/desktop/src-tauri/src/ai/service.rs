@@ -127,6 +127,8 @@ pub struct UsageDto {
     pub windows: Vec<UsageWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens_today: Option<TokensToday>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens_read_at: Option<u64>,
     pub unlimited: bool,
     pub limits_unavailable: bool,
     pub tokens_stale: bool,
@@ -211,6 +213,7 @@ struct Usage {
     tokens_today: Option<TokensToday>,
     tokens_day: Option<LocalDay>,
     tokens_at: Option<u64>,
+    tokens_unavailable: bool,
     limits: LimitsStatus,
     /// When the read that gave these numbers began.
     read_at: Option<u64>,
@@ -326,17 +329,19 @@ impl State {
         let usage = self.usage.get(&account.id);
         let billed = account.usage_billed.then_some(UsageProblem::CostReported);
         let read_at = usage.and_then(|usage| usage.read_at);
+        let daily = usage.filter(|usage| day.is_some() && usage.tokens_day == day);
+        let tokens_at = daily.and_then(|usage| usage.tokens_at);
         UsageDto {
             windows: usage.map(|usage| usage.windows.clone()).unwrap_or_default(),
-            tokens_today: usage
-                .filter(|usage| day.is_some() && usage.tokens_day == day)
-                .and_then(|usage| usage.tokens_today),
+            tokens_today: daily.and_then(|usage| usage.tokens_today),
+            tokens_read_at: tokens_at.map(|at| self.wall(at)),
             unlimited: usage.is_some_and(|usage| usage.limits == LimitsStatus::Unlimited),
             limits_unavailable: usage
                 .is_some_and(|usage| usage.limits == LimitsStatus::Unavailable),
-            tokens_stale: usage
-                .and_then(|usage| usage.tokens_at)
-                .is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
+            tokens_stale: tokens_at.is_some_and(|at| {
+                daily.is_some_and(|usage| usage.tokens_unavailable)
+                    || now.saturating_sub(at) > STALE_AFTER
+            }),
             read_at: read_at.map(|at| self.wall(at)),
             problem: billed.or_else(|| usage.and_then(|usage| usage.problem)),
             stale: read_at.is_some_and(|at| now.saturating_sub(at) > STALE_AFTER),
@@ -376,6 +381,24 @@ impl State {
         }
     }
 
+    fn reconcile_alerts(&mut self, target: &Target) {
+        let enabled = match hooks::state(target) {
+            HookState::Installed | HookState::Outdated => true,
+            HookState::NotInstalled => false,
+            HookState::Unreadable => return,
+        };
+        let id = &target.account_id;
+        if self.store.set_alerts(id, enabled).is_err() {
+            tracing::warn!("the current alerts switch could not be saved");
+        }
+        self.forget_trust(id);
+        if !enabled {
+            self.clear_account_alerts(id);
+        } else if tool(target.provider).needs_trust() {
+            self.take_trust(id, HookTrust::Needed);
+        }
+    }
+
     /// Takes one read's answer into one account.
     fn apply(&mut self, id: &str, result: Result<UsageRead, UsageProblem>) {
         let opencode = self
@@ -404,17 +427,20 @@ impl State {
                     usage.tokens_day = usage.started_day;
                     usage.tokens_at = usage.started;
                 }
+                usage.tokens_unavailable = opencode && read.tokens_today.is_none();
                 usage.problem = None;
             }
             Err(problem) => {
                 usage.problem = Some(problem);
                 if opencode {
                     usage.limits = LimitsStatus::Unavailable;
+                    usage.tokens_unavailable = true;
                 }
                 // These say the old numbers belong to a sign-in that no longer has them.
                 if matches!(problem, UsageProblem::SignedOut | UsageProblem::NoLimits) {
                     usage.windows.clear();
                     usage.tokens_today = None;
+                    usage.tokens_at = None;
                     usage.read_at = None;
                 }
                 if problem == UsageProblem::CostReported && self.store.set_billed(id, true).is_err()
@@ -1678,6 +1704,15 @@ impl AiService {
                 .clone();
             let target = self.target(&state, &account);
             let removed = hooks::remove(&target);
+            if let Err(error) = &removed {
+                if error.backup_elsewhere() {
+                    state.reconcile_alerts(&target);
+                    drop(state);
+                    drop(_writer);
+                    self.publish();
+                    return Err(error.report());
+                }
+            }
             may_forget(removed, account.alerts_enabled, keep_lines)
                 .map_err(|error| error.report())?;
             state.store.remove(id).map_err(|error| error.code())?;
@@ -1784,21 +1819,34 @@ impl AiService {
                     return Err(HookError::SettingsChanged.report());
                 }
             }
-            if target.provider == Provider::OpenCode && state.store.opencode_plugin().is_none() {
+            let recording_plugin =
+                target.provider == Provider::OpenCode && state.store.opencode_plugin().is_none();
+            if recording_plugin {
                 let preview = hooks::preview(&target).map_err(|error| error.report())?;
                 if preview.fingerprint != fingerprint && !preview.lines.is_empty() {
                     return Err(HookError::SettingsChanged.report());
                 }
                 state
                     .store
-                    .remember_opencode_plugin(&preview.file)
+                    .set_opencode_plugin(Some(&preview.file))
                     .map_err(|error| error.code())?;
                 target.file = preview.file;
             }
             let approved = match hooks::install(&target, fingerprint) {
                 Ok(approved) => approved,
                 Err(error) => {
-                    if matches!(
+                    if recording_plugin
+                        && hooks::owns_opencode_plugin(&target) == Some(false)
+                        && state.store.set_opencode_plugin(None).is_err()
+                    {
+                        tracing::warn!("the unused OpenCode plugin path could not be cleared");
+                    }
+                    if error.backup_elsewhere() {
+                        state.reconcile_alerts(&target);
+                        drop(state);
+                        drop(_writer);
+                        self.publish();
+                    } else if matches!(
                         error,
                         HookError::ReplacedNewer { .. } | HookError::NotRestored { .. }
                     ) {
@@ -1892,7 +1940,15 @@ impl AiService {
             let _writer = lock(&self.shared.hook_writes);
             let mut state = lock(&self.shared.state);
             let target = self.account_target(&state, id)?;
-            hooks::remove(&target).map_err(|error| error.report())?;
+            if let Err(error) = hooks::remove(&target) {
+                if error.backup_elsewhere() {
+                    state.reconcile_alerts(&target);
+                    drop(state);
+                    drop(_writer);
+                    self.publish();
+                }
+                return Err(error.report());
+            }
             state
                 .store
                 .set_alerts(id, false)
@@ -2130,6 +2186,81 @@ mod tests {
     }
 
     #[test]
+    fn failed_first_install_forgets_an_empty_plugin_path() {
+        let setup = setup();
+        let service = &setup.service;
+        let id = {
+            let mut state = lock(&service.shared.state);
+            state.generation = Some(1);
+            state
+                .store
+                .add(Provider::OpenCode, "OpenCode", None)
+                .unwrap()
+                .id
+        };
+        let preview = service.preview_hooks(&id).unwrap();
+        hooks::FAIL_SETTINGS_STAGE.with(|fail| fail.set(true));
+        assert_eq!(
+            service
+                .install_hooks(&id, &preview.fingerprint, false)
+                .unwrap_err(),
+            "failed"
+        );
+        assert!(!Path::new(&preview.file).exists());
+        assert_eq!(lock(&service.shared.state).store.opencode_plugin(), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn alerts_follow_the_file_if_the_backup_must_stay_elsewhere() {
+        let setup = setup();
+        let service = &setup.service;
+        let id = {
+            let mut state = lock(&service.shared.state);
+            state.generation = Some(1);
+            state
+                .store
+                .add(Provider::Antigravity, "Antigravity", None)
+                .unwrap()
+                .id
+        };
+        let preview = service.preview_hooks(&id).unwrap();
+        let file = Path::new(&preview.file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "{}").unwrap();
+        let preview = service.preview_hooks(&id).unwrap();
+        hooks::BLOCK_BACKUP_PUBLICATION.with(|block| block.set(true));
+        let error = service
+            .install_hooks(&id, &preview.fingerprint, false)
+            .unwrap_err();
+        let backup = error
+            .strip_prefix("settingsBackupElsewhere:")
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "{}");
+        let enabled = setup.dto(&id).alerts_enabled;
+
+        hooks::BLOCK_BACKUP_PUBLICATION.with(|block| block.set(true));
+        let error = service.remove_hooks(&id).unwrap_err();
+        let backup = error
+            .strip_prefix("settingsBackupElsewhere:")
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap();
+        assert!(std::fs::read_to_string(backup)
+            .unwrap()
+            .contains("\"kivori\""));
+        assert!(enabled, "the settings already contained Kivori's hooks");
+        assert!(
+            !setup.dto(&id).alerts_enabled,
+            "the settings no longer contain Kivori's hooks"
+        );
+    }
+
+    #[test]
     fn disabling_opencode_cleans_up_where_alerts_were_installed_before_a_restart() {
         let root = tempfile::tempdir().unwrap();
         let mut places = places(root.path());
@@ -2267,6 +2398,62 @@ mod tests {
             .usage
             .tokens_today
             .is_none());
+    }
+
+    #[test]
+    fn missing_opencode_tokens_keep_their_own_time_and_no_answers_back_off() {
+        let setup = setup();
+        let service = &setup.service;
+        let id = {
+            let mut state = lock(&service.shared.state);
+            state.generation = Some(1);
+            state
+                .store
+                .add(Provider::OpenCode, "OpenCode", None)
+                .unwrap()
+                .id
+        };
+        let key = (Provider::OpenCode, Provider::OpenCode.token().into());
+        let answer = |result| {
+            assert!(matches!(
+                service.reserve_read(&mut lock(&service.shared.state), &id),
+                Some(Reserved::Ask(..))
+            ));
+            service.finish_read(&key, &result, None);
+        };
+        answer(Ok(UsageRead {
+            tokens_today: Some(TokensToday {
+                total: 27,
+                cache_read: 0,
+                cache_write: 0,
+            }),
+            limits: LimitsStatus::Unlimited,
+            ..UsageRead::default()
+        }));
+        let tokens_at = setup.dto(&id).usage.tokens_read_at;
+        assert!(tokens_at.is_some());
+        setup.pass(1_000);
+        answer(Ok(UsageRead {
+            limits: LimitsStatus::Unlimited,
+            ..UsageRead::default()
+        }));
+        let usage = setup.dto(&id).usage;
+        assert_ne!(usage.read_at, tokens_at);
+        assert_eq!(usage.tokens_read_at, tokens_at);
+        assert_eq!(usage.tokens_today.unwrap().total, 27);
+        assert!(usage.tokens_stale);
+        assert!(service.buoy_snapshot().accounts[0].usage.tokens_stale);
+
+        for tries in [1, 2] {
+            setup.pass(1_000);
+            answer(Err(UsageProblem::NoAnswer));
+            let state = lock(&service.shared.state);
+            let usage = &state.usage[&id];
+            let day = usage.started_day;
+            let ready = usage.started.unwrap() + POLL_EVERY * tries;
+            assert!(!usage.due(ready - 1, day));
+            assert!(usage.due(ready, day));
+        }
     }
 
     const WAIT: Duration = Duration::from_secs(5);

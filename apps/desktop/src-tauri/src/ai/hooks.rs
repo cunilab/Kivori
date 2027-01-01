@@ -93,6 +93,17 @@ pub enum HookError {
 }
 
 impl HookError {
+    pub(super) fn backup_elsewhere(&self) -> bool {
+        #[cfg(windows)]
+        {
+            matches!(self, Self::BackupElsewhere { .. })
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
@@ -843,6 +854,10 @@ pub fn state(target: &Target) -> HookState {
     state_in(&loaded.document, target)
 }
 
+pub(super) fn owns_opencode_plugin(target: &Target) -> Option<bool> {
+    special::owns_plugin(target)
+}
+
 pub fn supports_question_alerts(target: &Target) -> bool {
     tool(target.provider)
         .hooks()
@@ -1024,12 +1039,23 @@ fn write(
     write_bytes(file, loaded, &bytes, backup)
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static FAIL_SETTINGS_STAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[cfg(windows)]
+    pub(super) static BLOCK_BACKUP_PUBLICATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn write_bytes(
     file: &Path,
     loaded: &Loaded,
     bytes: &[u8],
     backup: Option<&Path>,
 ) -> Result<(), HookError> {
+    #[cfg(test)]
+    if FAIL_SETTINGS_STAGE.with(|fail| fail.replace(false)) {
+        return Err(HookError::Failed);
+    }
     let tmp = stage(&loaded.path, bytes).map_err(|_| HookError::Failed)?;
     // Writing the new file took a while. Check the original file and the reviewed copy path.
     let taken = backup.is_some_and(|path| {
@@ -1163,6 +1189,10 @@ fn replace_with_reviewed_backup(
     let held = directory.join("settings.backup");
     let result = replace_or_restore(target, new, &held, old, replace_keeping_backup);
     let result = result.and_then(|()| {
+        #[cfg(test)]
+        if BLOCK_BACKUP_PUBLICATION.with(|block| block.replace(false)) {
+            fs::create_dir(backup).unwrap();
+        }
         place_new(&held, backup).map_err(|_| HookError::BackupElsewhere {
             file: target.to_path_buf(),
             backup: held,
