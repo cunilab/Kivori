@@ -4320,6 +4320,8 @@ mod tests {
         assert_eq!(snapshot.accounts[0].id, saved.accounts[0].id);
         assert_eq!(snapshot.search.unchecked, [text(&a)]);
         assert!(snapshot.search.costly.is_empty());
+        // The saved account's own first read runs on another thread.
+        wait_for(|| lock(&computer.asked).contains(&(Provider::Claude, None)));
         computer.asked();
         computer.search(true);
         assert_eq!(computer.asked(), [(Provider::Claude, Some(a))]);
