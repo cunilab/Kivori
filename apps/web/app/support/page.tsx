@@ -48,9 +48,9 @@ const LIGHTS: [string, string][] = [
   ['Blue arrow: Started', 'Your computer accepted it and started it, for example opening an app.'],
   [
     'Amber question mark: Unverified',
-    'It was sent, but your computer cannot confirm what happened. Shortcuts and media keys always show this.',
+    'Sent, but the effect cannot be confirmed. Shortcuts and media keys show a key pulse instead.',
   ],
-  ['Red cross: Error', 'It did not work, and nothing was changed.'],
+  ['Red cross: Error', 'The action did not finish. Earlier macro steps may have run.'],
 ];
 
 export default function SupportPage(): ReactElement {
@@ -62,7 +62,7 @@ export default function SupportPage(): ReactElement {
       body: (
         <Steps
           items={[
-            'Install the Kivori app on your computer (Windows, macOS or Linux) and open it.',
+            'Install the Kivori app on your computer (Windows or Apple Silicon Mac) and open it.',
             'Plug Kivori into a USB-C data cable. The app finds it by itself, so there is no port to choose.',
             'Follow the short setup. You can skip any step, and you can run it again any time from the Device page.',
             'Try it: turn the knob, press the knob and press a side button. Each step ticks when Kivori sees it.',
@@ -96,9 +96,7 @@ export default function SupportPage(): ReactElement {
       title: 'What the status lights mean',
       body: (
         <>
-          <p>
-            After every action the screen shows a short badge that says what Kivori really knows.
-          </p>
+          <p>When an action reports its status, a badge on the screen shows what Kivori knows.</p>
           <dl className="mt-3 divide-y divide-border">
             {LIGHTS.map(([light, meaning]) => (
               <div key={light} className="grid gap-1 py-3 sm:grid-cols-[2fr_3fr] sm:gap-6">
@@ -157,8 +155,8 @@ export default function SupportPage(): ReactElement {
             </>,
             <>
               <strong className="font-medium text-foreground">Restore your Kivori.</strong> If an
-              update ever goes wrong or the device will not connect, open the Device page in the app
-              and choose Restore. It walks you through every step.
+              update fails or the device will not connect, choose Restore with the BOOT button on
+              the Device page. Hold BOOT while plugging the device back in. The app shows each step.
             </>,
             <>
               <strong className="font-medium text-foreground">Asking for help.</strong> On the
@@ -172,23 +170,7 @@ export default function SupportPage(): ReactElement {
     {
       id: 'linux',
       title: 'Linux setup',
-      body: (
-        <p>
-          On Ubuntu / Debian, install the .deb with your package installer; it includes the USB
-          access rule. AppImage users must install the Kivori udev rule separately, make the file
-          executable and install libfuse2 (libfuse2t64 on Ubuntu 24.04+) if needed. Reconnect the
-          device after installing the rule. Volume and MPRIS media work on Wayland; shortcuts and
-          automatic app profiles require an X11 session. GNOME needs the AppIndicator extension for
-          the tray icon. See{' '}
-          <a
-            href="https://github.com/cunilab/Kivori/blob/main/docs/linux.md"
-            className="text-primary underline"
-          >
-            Linux setup and troubleshooting
-          </a>
-          .
-        </p>
-      ),
+      body: <p>Kivori Desktop for Linux is not available yet.</p>,
     },
     {
       id: 'contact',

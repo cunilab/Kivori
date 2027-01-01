@@ -208,7 +208,8 @@ Device page (or in setup). Connect only one Kivori, then follow the three steps 
 2. Hold down the BOOT button, and keep holding it while you plug the USB cable back in.
 3. Let go of the BOOT button, then choose **Restore now**.
 
-BOOT is the pinhole in the base labelled BOOT; a paperclip reaches it.
+On the updated v8 Pip enclosure, use a blunt nonconductive probe through the **B** hole
+in the bottom plate. The **R** hole is for RESET.
 
 ## Troubleshooting
 

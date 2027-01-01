@@ -24,7 +24,8 @@ export function WaitlistClose({
         Be first to know.
       </h2>
       <p className="mx-auto mt-5 max-w-[46ch] text-lg text-home-graphite">
-        There is no price or ship date yet. Leave your email and we will tell you when there is.
+        There is no price or ship date yet. Join for Kivori news, starting with the product you
+        choose if you pick one.
       </p>
       <div className="mx-auto mt-9 flex max-w-[480px] justify-center text-left">
         <WaitlistSection initialProduct={initialProduct} idPrefix="final" variant="inline" />

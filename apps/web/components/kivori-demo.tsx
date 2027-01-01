@@ -38,7 +38,7 @@ const MOVE_TOLERANCE_DEG = 6;
 
 const FIRST_SAY: Readout = {
   lead: 'Turn the knob',
-  rest: 'or press a key. Kivori shows what happened, and how sure it is.',
+  rest: 'or press a key and watch the screen.',
 };
 
 interface Drag {

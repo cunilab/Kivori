@@ -5,7 +5,8 @@ import { pageMetadata } from '@/lib/metadata';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Privacy',
-  description: 'What the Kivori website collects, why, and how to have it deleted.',
+  description:
+    'What the Kivori website and app send or collect, and how to delete your waitlist details.',
   path: '/privacy',
 });
 
@@ -19,22 +20,24 @@ export default function PrivacyPage(): ReactElement {
       <div className="mx-auto max-w-3xl">
         <h1 className="display-1 mt-3">Privacy</h1>
         <p className="lead mt-6">
-          This page covers this website. The Kivori desktop app works offline, needs no account and
-          sends no telemetry.
+          Kivori's controls work offline without an account. On Windows, the app checks GitHub for
+          updates after startup and once a day while it is running. You can turn these checks off.
+          These checks send no IDs or usage data. GitHub sees your IP address when the app connects.
+          On Mac, you install updates by hand.
         </p>
 
         <h2 className="mt-14 font-display text-2xl font-semibold tracking-tight sm:text-3xl">
           Visiting the site
         </h2>
         <p className="mt-3 text-base text-muted-foreground sm:text-lg">
-          We use Cloudflare Web Analytics to count page views. It is cookieless: it sets no cookies,
-          does not track you across sites and does not build a profile of you. (It is being added to
-          the site; this is how it will work.) Download clicks are counted in Cloudflare Analytics
-          Engine as totals by operating system and version, with no personal data.
+          When a download starts, we count the operating system, app version, the referring
+          website's host and the source tag in the link, if provided. When you join the waitlist, we
+          count the product choice and the source tag, without your email. Neither count includes
+          your IP address. These counts go to Cloudflare Analytics Engine.
         </p>
 
         <p className="mt-3 text-base text-muted-foreground sm:text-lg">
-          Your appearance preference is saved in this browser and is not sent as account data.
+          Your appearance choice is saved in this browser.
         </p>
 
         <h2 className="mt-14 font-display text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -45,26 +48,28 @@ export default function PrivacyPage(): ReactElement {
         </p>
         <ul className="mt-3 list-disc space-y-1.5 pl-6 text-base text-muted-foreground marker:text-primary sm:text-lg">
           <li>your email address</li>
-          <li>the product you chose</li>
+          <li>your product choice, if you made one</li>
           <li>your answer to &ldquo;What would you use Kivori for?&rdquo;, if you wrote one</li>
           <li>
-            where you came from: the UTM tags in the link you used (source, medium, campaign) and
-            the referring page
+            the campaign tags in your link (source, medium and campaign) and the referring page
+            address your browser provides, if available
           </li>
           <li>the time you signed up</li>
         </ul>
         <p className="mt-3 text-base text-muted-foreground sm:text-lg">
-          We use this only to contact you about Kivori availability. We never sell it or share it
-          for advertising. It is stored in Cloudflare D1.
+          We store these details in Cloudflare D1 and use them only to contact you about Kivori. We
+          never sell them or share them for advertising.
         </p>
 
         <h2 className="mt-14 font-display text-2xl font-semibold tracking-tight sm:text-3xl">
           Your IP address
         </h2>
         <p className="mt-3 text-base text-muted-foreground sm:text-lg">
-          Your IP address is not stored. It is used only for a moment, to limit how many sign-ups
-          one network can send per minute, and is passed to Cloudflare Turnstile, the bot check on
-          the form.
+          The sign-up form uses Cloudflare Turnstile to check for bots. It usually loads when the
+          form nears the visible part of the page. Cloudflare receives your IP address and browser
+          details when it loads. When you submit the form, we send your IP address to Turnstile to
+          verify the check and use it to limit sign-ups. We do not save your IP address in the
+          waitlist.
         </p>
 
         <h2 className="mt-14 font-display text-2xl font-semibold tracking-tight sm:text-3xl">

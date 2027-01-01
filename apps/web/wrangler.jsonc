@@ -54,6 +54,8 @@
   ],
   "vars": {
     // Owner-selected public support/privacy address; mailbox delivery is verified before launch.
-    "CONTACT_EMAIL": "andresholivin01@gmail.com",
+    "CONTACT_EMAIL": "cuni.lab.new@gmail.com",
+    // Public site origin; change this one value when moving to a custom domain.
+    "SITE_URL": "https://kivori-web.andres12holivin.workers.dev",
   },
 }

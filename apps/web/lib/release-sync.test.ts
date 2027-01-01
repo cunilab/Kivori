@@ -27,6 +27,7 @@ it('authenticates each provider separately and persists only published data usin
     const url = String(input),
       headers = new Headers(init?.headers);
     if (url.startsWith('https://api.github.com/')) {
+      expect(url).toBe('https://api.github.com/repos/cunilab/Solmarin/releases?per_page=100');
       expect(headers.get('Authorization')).toBe('Bearer test-github');
       return Response.json([
         published,
@@ -64,6 +65,35 @@ it('does not overwrite the last snapshot after an upstream failure', async () =>
   await expect(syncWebReleases({ ...config, fetcher })).rejects.toThrow('Unable to fetch a fresh');
   expect(writes).toBe(0);
 });
+
+it.each(['Kivori_0.3.1_x64-setup.exe', 'Kivori_0.3.1_aarch64.dmg', 'Kivori_0.3.1_amd64.deb'])(
+  'retains the snapshot when a stable release advertises only a rejected %s',
+  async (name) => {
+    let writes = 0;
+    const fetcher = (async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('https://api.github.com/')) {
+        return Response.json([
+          {
+            ...published,
+            assets: [
+              {
+                name,
+                size: 100,
+                browser_download_url: `https://github.com/cunilab/Other/releases/download/v0.3.1/${name}`,
+              },
+            ],
+          },
+        ]);
+      }
+      writes++;
+      return Response.json({ success: true, result: [{ success: true }] });
+    }) as typeof fetch;
+    await expect(syncWebReleases({ ...config, fetcher })).rejects.toThrow(
+      'Unable to fetch a fresh published release list',
+    );
+    expect(writes).toBe(0);
+  },
+);
 
 it('publishes a successful empty result so withdrawn releases disappear', async () => {
   let payload: string | undefined;

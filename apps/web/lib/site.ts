@@ -19,6 +19,35 @@ export function resolveSiteUrl(raw: string | undefined): URL {
   return new URL(DEFAULT_SITE_URL);
 }
 
+/** Validates the production `SITE_URL` origin; throws if missing, invalid, or localhost. */
+export function requireProductionSiteUrl(raw: string | undefined): string {
+  const value = raw?.trim();
+  if (!value) {
+    throw new Error('SITE_URL must be set for production builds.');
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`SITE_URL is not a valid URL: ${value}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`SITE_URL must use http:// or https://: ${value}`);
+  }
+  const host = url.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    /^127(?:\.\d{1,3}){3}$/.test(host) ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host === '0.0.0.0'
+  ) {
+    throw new Error(`SITE_URL must not point to localhost for production builds: ${value}`);
+  }
+  return url.origin;
+}
+
 export const SITE_NAME = 'Kivori';
 export const TAGLINE = 'Control the desktop physically. Understand the desktop visually.';
 export const DESCRIPTION =
