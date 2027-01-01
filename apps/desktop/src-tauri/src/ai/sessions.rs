@@ -359,6 +359,11 @@ impl Session {
         if matches!(event, E::Started | E::Interrupted | E::AgentEnded) {
             self.clear_async_questions(agent);
         }
+        // A main agent's question sent before its place was known is filed under its own ID.
+        if main && matches!(event, E::Started | E::Interrupted | E::Failed) {
+            let own = self.id.clone();
+            self.answer(Ask::Question, &own);
+        }
         match event {
             E::NeedsYou => self.wait(Ask::Permission, report),
             E::QuestionShown | E::StandInQuestionShown | E::QuestionPermission => {
@@ -1301,6 +1306,48 @@ mod tests {
         assert_eq!(sessions.list()[0].started_at, Some(T + 50));
     }
 
+    fn opencode_report(
+        session: &str,
+        agent: Option<&str>,
+        event: AgentEvent,
+        call: Option<&str>,
+        at: u64,
+    ) -> super::super::wire::Report {
+        super::super::wire::Report {
+            token: String::new(),
+            provider: Provider::OpenCode,
+            account: "a".into(),
+            session: session.into(),
+            agent: agent.map(Into::into),
+            event,
+            question_call: call.and_then(|id| QuestionCall::new(id.into())),
+            source_event: None,
+            at,
+            origin: None,
+        }
+    }
+
+    #[test]
+    fn opencode_closes_a_main_stand_in_question_when_the_turn_ends_or_a_new_one_starts() {
+        use AgentEvent::{Failed, Finished, Interrupted, QuestionShown, Started};
+
+        for (event, expected) in [
+            (Finished, SessionState::Finished),
+            (Interrupted, SessionState::Idle),
+            (Failed, SessionState::Failed),
+            (Started, SessionState::Working),
+        ] {
+            let mut sessions = Sessions::default();
+            sessions.apply("a", "main", "", E::Started, T, T);
+            // The lookup for the question failed. A later one found the main session.
+            let question = opencode_report("main", Some("main"), QuestionShown, Some("q"), T + 1);
+            sessions.apply_report(&question, T + 1);
+            assert_eq!(sessions.list()[0].state, SessionState::NeedsYou);
+            sessions.apply_report(&opencode_report("main", None, event, None, T + 2), T + 2);
+            assert_eq!(sessions.list()[0].state, expected, "{event:?}");
+        }
+    }
+
     #[test]
     fn opencode_closes_stand_in_waits_when_the_question_or_child_ends() {
         use AgentEvent::{AgentEnded, QuestionAnswered, QuestionShown};
@@ -1355,21 +1402,7 @@ mod tests {
             sessions.apply("a", "main", "", E::Started, T, T);
             for (index, ((session, agent, event, call), waiting)) in steps.into_iter().enumerate() {
                 let at = T + 1 + index as u64;
-                sessions.apply_report(
-                    &super::super::wire::Report {
-                        token: String::new(),
-                        provider: Provider::OpenCode,
-                        account: "a".into(),
-                        session: session.into(),
-                        agent: Some(agent.into()),
-                        event,
-                        question_call: call.and_then(|id| QuestionCall::new(id.into())),
-                        source_event: None,
-                        at,
-                        origin: None,
-                    },
-                    at,
-                );
+                sessions.apply_report(&opencode_report(session, Some(agent), event, call, at), at);
                 let states: Vec<_> = sessions
                     .list()
                     .iter()
