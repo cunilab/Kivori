@@ -151,7 +151,7 @@ unsafe fn send_cstr_arg(receiver: Id, selector: &CStr, arg: *const c_char) -> Id
 mod tests {
     use super::*;
 
-    /// Real OS calls: `cargo test -p kivori-desktop -- --ignored --nocapture mac_apps_now`.
+    /// Real OS calls: `cargo test -p solmarin-desktop -- --ignored --nocapture mac_apps_now`.
     #[test]
     #[ignore = "reads the live running apps and an installed app's icon"]
     fn mac_apps_now() {

@@ -13,7 +13,7 @@
 //! hold.
 //!
 //! OUTSIDE CHANGES: a source event makes the thread re-read; the change is `EndpointRebind` when the
-//! set of devices changed, else `External`. Own writes are published as `Kivori` at write time, so
+//! set of devices changed, else `External`. Own writes are published as `Solmarin` at write time, so
 //! their echo changes nothing. Like the output backend, the subscribe callback is ingress only.
 //!
 //! IN USE: any app capture stream (source output) that is not corked and is not on a monitor. It is
@@ -88,7 +88,7 @@ impl LinuxMicBackend {
         let (thread_health, thread_in_use) = (Arc::clone(&health), Arc::clone(&in_use));
         let self_commands = command_tx.clone();
         let thread = std::thread::Builder::new()
-            .name("kivori-mic".to_string())
+            .name("solmarin-mic".to_string())
             .spawn(move || {
                 mic_thread(
                     &command_rx,
@@ -368,7 +368,7 @@ impl Mic {
         self.hold_muted = muted;
         self.known = mics.iter().map(|m| m.name.clone()).collect();
         let devices: Vec<MicDevice> = self.sources()?.iter().map(device_of).collect();
-        self.report(&devices, ChangeOrigin::Kivori);
+        self.report(&devices, ChangeOrigin::Solmarin);
         Ok(devices)
     }
 
@@ -395,7 +395,7 @@ impl Mic {
     }
 }
 
-/// Body of the dedicated `kivori-mic` OS thread. Owns the connection for its whole lifetime.
+/// Body of the dedicated `solmarin-mic` OS thread. Owns the connection for its whole lifetime.
 fn mic_thread(
     commands: &Receiver<Command>,
     changes: &Sender<MicChange>,
@@ -542,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_source_unmuted_from_outside_is_not_muted_again_and_is_reported_external() {
-        // Kivori muted "a"; the GNOME panel then unmuted it.
+        // Solmarin muted "a"; the GNOME panel then unmuted it.
         let mut known = names(&[source(1, "a", true, false)]);
         let now = [source(1, "a", false, false)];
         assert_eq!(
@@ -620,13 +620,13 @@ mod tests {
 
     /// Real audio server, opt-in: mutes every microphone, reads each back, then puts each one's own
     /// prior mute back through a second connection (the backend has no per-device API, by design).
-    /// `cargo test -p kivori-desktop -- --ignored --nocapture linux_mic_round_trip`.
+    /// `cargo test -p solmarin-desktop -- --ignored --nocapture linux_mic_round_trip`.
     #[test]
     #[ignore = "changes the live microphone mute (restored afterwards)"]
     fn linux_mic_round_trip() {
         let backend = LinuxMicBackend::new();
         println!("availability: {:?}", backend.availability());
-        let mut raw = Conn::connect("Kivori test", &[], |_| {}).expect("audio server");
+        let mut raw = Conn::connect("Solmarin test", &[], |_| {}).expect("audio server");
         let prior: Vec<(u32, bool)> = microphones(raw.sources().expect("list sources"))
             .iter()
             .map(|s| (s.index, s.mute))

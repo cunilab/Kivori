@@ -27,7 +27,7 @@ for (const [id, wire] of Object.entries(registry.products ?? {})) {
   if (entry.public_catalog === false) continue;
   if (
     typeof entry.model !== 'string' ||
-    !/^[A-Z]{2}-[A-Z0-9]+$/.test(entry.model) ||
+    !/^[A-Z]{2,3}-[A-Z0-9]+$/.test(entry.model) ||
     models.has(entry.model)
   ) {
     throw new Error(`Invalid or duplicate model: ${id}`);

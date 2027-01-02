@@ -1,5 +1,5 @@
 [package]
-name = "kivori-asset-compiler"
+name = "solmarin-asset-compiler"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,17 +7,17 @@ license.workspace = true
 description = "Host tool: compiles layered SVG art into the deterministic RGB565 asset blob (ADR-0004)."
 
 [[bin]]
-name = "kivori-asset-compiler"
+name = "solmarin-asset-compiler"
 path = "src/main.rs"
 
 [dependencies]
-kivori-model = { path = "../../crates/kivori-model" }
-kivori-assets = { path = "../../crates/kivori-assets" }
+solmarin-model = { path = "../../crates/solmarin-model" }
+solmarin-assets = { path = "../../crates/solmarin-assets" }
 # Deterministic, pure-Rust SVG rasterization (research R-9). Host-only; not a firmware dependency.
 resvg = "0.50"
 heapless = { version = "0.9", features = ["serde"] }
 postcard = { version = "1", features = ["use-std"] }
 
 [dev-dependencies]
-kivori-assets = { path = "../../crates/kivori-assets" }
-kivori-model = { path = "../../crates/kivori-model" }
+solmarin-assets = { path = "../../crates/solmarin-assets" }
+solmarin-model = { path = "../../crates/solmarin-model" }

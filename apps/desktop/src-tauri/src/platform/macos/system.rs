@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use kivori_model::desk::ClockTime;
+use solmarin_model::desk::ClockTime;
 
 use crate::platform::system::{CpuTimes, SystemProbe};
 

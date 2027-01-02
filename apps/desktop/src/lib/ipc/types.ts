@@ -116,7 +116,7 @@ export type UpdateAdvice = (typeof UPDATE_ADVICE)[number];
 
 /** Which OS this build runs on, for the wording of the start-at-login switch. */
 /**
- * Whether first-run setup is finished (or was skipped), and whether Kivori already made its one
+ * Whether first-run setup is finished (or was skipped), and whether Solmarin already made its one
  * automatic macOS Accessibility ask (after that it never asks by itself again).
  */
 export interface OnboardingDto {
@@ -132,7 +132,7 @@ export const STARTUP_PLATFORMS = ['windows', 'macos', 'linux', 'other'] as const
 export type StartupPlatform = (typeof STARTUP_PLATFORMS)[number];
 
 /**
- * Whether Kivori may open its USB device. Only Linux can refuse (no udev rule yet): `denied` is
+ * Whether Solmarin may open its USB device. Only Linux can refuse (no udev rule yet): `denied` is
  * true while the last attempt was refused for permission, `canFix` while the one-click fix can run
  * (`pkexec` is installed), and `manualCommand` is that fix as one command to copy when it cannot.
  */
@@ -142,7 +142,7 @@ export interface SerialAccessDto {
   manualCommand: string | null;
 }
 
-/** Whether Kivori starts at login; read from the OS entry, never stored in the config file. */
+/** Whether Solmarin starts at login; read from the OS entry, never stored in the config file. */
 export interface StartupSettingsDto {
   launchAtLogin: boolean;
   platform: StartupPlatform;
@@ -263,11 +263,12 @@ export const CAPABILITY_NAMES = [
   'holdRingV1',
   'knobHoldV1',
   'heldTurnModeV1',
-  'buoyLinkV1',
-  'buoyDisplaysV1',
+  'bobberLinkV1',
+  'bobberDisplaysV1',
   'usageTokensV1',
   'usageLimitStatusV1',
   'usageScreenV1',
+  'usageStepV1',
 ] as const;
 export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
 
@@ -390,7 +391,7 @@ export interface ConnectionStatusDto {
   capabilities: CapabilityName[];
   mascotInteraction: boolean;
   mascotAction: MascotActionAppliedDto | null;
-  /** `locked` shows the sleeping buddy; `sleeping` means the port was released for a suspend. */
+  /** `locked` shows the sleeping asa; `sleeping` means the port was released for a suspend. */
   host: HostPresence;
 }
 
@@ -498,7 +499,7 @@ export const MASCOT_ACTIONS: readonly MascotAction[] = [
   'comfort',
 ];
 
-export const DISPLAY_MODES = ['buddy', 'clock', 'volume', 'media', 'system'] as const;
+export const DISPLAY_MODES = ['asa', 'clock', 'volume', 'media', 'system'] as const;
 export type DisplayMode = (typeof DISPLAY_MODES)[number];
 
 export const INTENSITIES = ['low', 'normal', 'high'] as const;
@@ -670,7 +671,7 @@ export interface ConfigDto {
   /** The user's macros, in the order they were created. */
   macros: MacroSpec[];
   display: { defaultView: DisplayMode; secondaryView: DisplayMode | 'cycle'; brightness: number };
-  buddy: { reactions: boolean; intensity: Intensity };
+  asa: { reactions: boolean; intensity: Intensity };
 }
 export const MEDIA_STATUSES = ['playing', 'paused', 'stopped'] as const;
 export type MediaStatus = (typeof MEDIA_STATUSES)[number];
@@ -771,7 +772,7 @@ export interface DeskStatusDto {
   mediaArtist: string | null;
   lastAction: DeskActionDto | null;
   mic: MicDto;
-  /** The last app in front that is not Kivori itself (`null` = none yet). */
+  /** The last app in front that is not Solmarin itself (`null` = none yet). */
   recentApp: AppRefDto | null;
 }
 
@@ -889,7 +890,7 @@ export const COMPANION_STATES: readonly CompanionState[] = [
 /** States a host may request the device enter (a subset of {@link COMPANION_STATES}). */
 export const SENDABLE_STATES: readonly SendableState[] = ['idle', 'happy', 'busy', 'sleeping'];
 
-/** Panel edge length in pixels (square). Matches `DeviceProfile::KIVORI_240`. */
+/** Panel edge length in pixels (square). Matches `DeviceProfile::SOLMARIN_240`. */
 export const PREVIEW_DIM = 240;
 
 /** Canonical preview stream rate (frames per second); the native side caps to this. */
@@ -916,13 +917,13 @@ export interface AnimationTimeline {
   initialState: CompanionState;
   events: AnimationEvent[];
   actionEvents: MascotActionEvent[];
-  /** The buddy's own idle moments, replayed by the same code the firmware runs (fixed seed). */
+  /** Asa's own idle moments, replayed by the same code the firmware runs (fixed seed). */
   idleLife?: { personality: MascotPersonality; selfPlay: boolean };
 }
 export const MAX_ANIMATION_EVENTS = 256;
 
-export const BUOY_DISPLAYS = ['usage', 'clock', 'agents', 'focus', 'music', 'load'] as const;
-export const BUOY_USAGE_FACES = [
+export const BOBBER_DISPLAYS = ['usage', 'clock', 'agents', 'focus', 'music', 'load'] as const;
+export const BOBBER_USAGE_FACES = [
   'livingSeaB',
   'livingSeaA',
   'rings',
@@ -930,23 +931,23 @@ export const BUOY_USAGE_FACES = [
   'allAccounts',
   'willItLast',
 ] as const;
-export const BUOY_CLOCK_FACES = ['digital', 'hands', 'clockWithUsage'] as const;
-export const BUOY_HOLD_ACTIONS = ['quiet', 'microphone', 'lock'] as const;
-export const BUOY_CLOCK_FORMATS = ['system', 'twelveHour', 'twentyFourHour'] as const;
+export const BOBBER_CLOCK_FACES = ['digital', 'hands', 'clockWithUsage'] as const;
+export const BOBBER_HOLD_ACTIONS = ['quiet', 'microphone', 'lock'] as const;
+export const BOBBER_CLOCK_FORMATS = ['system', 'twelveHour', 'twentyFourHour'] as const;
 
-export type BuoyDisplay = (typeof BUOY_DISPLAYS)[number];
+export type BobberDisplay = (typeof BOBBER_DISPLAYS)[number];
 type Six<T> = [T, T, T, T, T, T];
 
-export interface BuoySettingsDto {
-  order: Six<BuoyDisplay>;
-  /** Indexed by BUOY_DISPLAYS, not by the customized order. */
+export interface BobberSettingsDto {
+  order: Six<BobberDisplay>;
+  /** Indexed by BOBBER_DISPLAYS, not by the customized order. */
   enabled: Six<boolean>;
-  usageFace: (typeof BUOY_USAGE_FACES)[number];
-  clockFace: (typeof BUOY_CLOCK_FACES)[number];
-  hold: (typeof BUOY_HOLD_ACTIONS)[number];
+  usageFace: (typeof BOBBER_USAGE_FACES)[number];
+  clockFace: (typeof BOBBER_CLOCK_FACES)[number];
+  hold: (typeof BOBBER_HOLD_ACTIONS)[number];
   byItself: boolean;
   welcome: boolean;
-  clockFormat: (typeof BUOY_CLOCK_FORMATS)[number];
+  clockFormat: (typeof BOBBER_CLOCK_FORMATS)[number];
   brightness: number;
   volume: number;
 }
@@ -1052,11 +1053,11 @@ export interface AiSessionDto {
   state: AiSessionState;
   /** When this state began. */
   since: number;
-  /** When the current piece of work began; `null` if Kivori did not see it start. */
+  /** When the current piece of work began; `null` if Solmarin did not see it start. */
   startedAt: number | null;
 }
 
-/** The most accounts Kivori keeps. */
+/** The most accounts Solmarin keeps. */
 export const AI_ACCOUNTS_MAX = 12;
 
 export const AI_SEARCH_STATES = ['never', 'running', 'done'] as const;
@@ -1073,6 +1074,24 @@ export interface AiSearchDto {
   full: boolean;
 }
 
+/** What is left to tell someone who came from the app under its earlier name. */
+export interface CarryOverDto {
+  oldName: string;
+  /**
+   * What is open about the earlier settings: some are still to copy (`unmarked`: and that could not
+   * be noted), the two versions differ (`ask`), or the earlier ones are chosen and not in place yet.
+   */
+  settings: 'pending' | 'unmarked' | 'ask' | 'switching' | null;
+  /** Where this app's settings are kept before earlier ones replace them. */
+  keptFolder: string;
+  /** Files that should be in `keptFolder` and are not; the settings can't be put back without them. */
+  missingCopies: string[];
+  /** Full paths of this app's own settings files that were gone when it started. */
+  missingSettings: string[];
+  /** macOS: the old app is still installed. */
+  oldAppInstalled: boolean;
+}
+
 export interface AiSnapshotDto {
   accounts: AiAccountDto[];
   sessions: AiSessionDto[];
@@ -1084,7 +1103,7 @@ export interface AiHookPreviewDto {
   file: string;
   /** Where the untouched original is copied, or `null` if no copy will be made. */
   backup: string | null;
-  /** The lines Kivori would write. Empty when the file is current. */
+  /** The lines Solmarin would write. Empty when the file is current. */
   lines: string;
   /** Identifies the file as previewed; installing is refused if it changed since. */
   fingerprint: string;
@@ -1105,3 +1124,10 @@ export interface AiAccountChange {
 
 /** The longest account name that fits on the round usage display. */
 export const AI_NAME_MAX = 16;
+
+/** The words beside Bobber's figure, each with a preview picture. */
+export type BobberScreenId =
+  'level' | 'detail' | 'all' | 'agents' | 'need' | 'done' | 'stopped' | 'next';
+
+/** A preview picture: the device renderer's frame, or a fixed example in the browser mock. */
+export type ScreenPreview = { pixels: Uint8ClampedArray } | { example: string };

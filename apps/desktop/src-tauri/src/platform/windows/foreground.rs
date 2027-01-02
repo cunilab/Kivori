@@ -23,7 +23,7 @@ use crate::platform::foreground::{classify_windows, classify_windows_no_window};
 use crate::platform::{Foreground, ForegroundObserver};
 
 pub struct WindowsForeground {
-    /// Kivori's own elevation, fixed for the life of the process. Unreadable counts as not
+    /// Solmarin's own elevation, fixed for the life of the process. Unreadable counts as not
     /// elevated, which only ever makes more surfaces Protected.
     self_elevated: bool,
 }

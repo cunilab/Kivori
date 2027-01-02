@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import type { ReactElement } from 'react';
-import { cn } from '@kivori/ui/lib/utils';
+import { cn } from '@solmarin/ui/lib/utils';
 import { smallRender, type MediaImage } from '@/lib/media';
 
 interface ProductShotProps {

@@ -1,10 +1,159 @@
-@import '@kivori/ui/globals.css';
+@import '@solmarin/ui/globals.css';
+@import './styles/desk.css';
+@import './styles/panel.css';
+@import './styles/pages.css';
+@import './styles/bobber.css';
+@import './styles/sea.css';
 
 /* Tailwind scans the shared components for utility classes. */
 @source '../../../packages/ui/src';
 
+@font-face {
+  font-family: Gabarito;
+  src: url('./assets/fonts/gabarito-latin-wght.ttf') format('truetype');
+  font-weight: 400 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('./assets/fonts/instrument-sans-latin-wght.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: block;
+}
+@font-face {
+  font-family: Silkscreen;
+  src: url('./assets/fonts/silkscreen-latin-400.woff2') format('woff2');
+  font-weight: 400;
+}
+@font-face {
+  font-family: Silkscreen;
+  src: url('./assets/fonts/silkscreen-latin-700.woff2') format('woff2');
+  font-weight: 700;
+}
+
+/* The Solmarin desktop palette, independent of the shared web tokens. */
+:root {
+  --background: #f9f7f2;
+  --foreground: #0b1220;
+  --card: #f9f7f2;
+  --card-foreground: #0b1220;
+  --popover: #ffffff;
+  --popover-foreground: #0b1220;
+  --primary: #185778;
+  --primary-foreground: #f9f7f2;
+  --secondary: #e4ecf0;
+  --secondary-foreground: #0b1220;
+  --muted: #e4ecf0;
+  --muted-foreground: #485c6e;
+  --accent: #daebf4;
+  --accent-foreground: #0b1220;
+  --destructive: #a3283b;
+  --destructive-foreground: #ffffff;
+  --success: #365f77;
+  --warning: #80500b;
+  --border: #cfdce1;
+  --input: #738596;
+  --ring: #185778;
+  --radius: 0.625rem;
+
+  --desk: #c9e6f4;
+  --desk-ink: #0b2638;
+  --desk-mute: #152d39;
+  --desk-press: rgb(11 38 56 / 9%);
+  --hover: rgb(11 18 32 / 6%);
+  --cap: #f9f7f2;
+  --cap-side: #bac8d0;
+  --field: #ffffff;
+  --live: #365f77;
+  --selection-fill: #86d0f4;
+  --selection-ink: #0b1220;
+  --selection-edge: #245f80;
+  --live-on-primary: #bfe1f0;
+}
+
+.dark {
+  --background: #0b1220;
+  --foreground: #f9f7f2;
+  --card: #0b1220;
+  --card-foreground: #f9f7f2;
+  --popover: #1c2c40;
+  --popover-foreground: #f9f7f2;
+  --primary: #86d0f4;
+  --primary-foreground: #0b1220;
+  --secondary: #1c2c40;
+  --secondary-foreground: #f9f7f2;
+  --muted: #1c2c40;
+  --muted-foreground: #adbdd0;
+  --accent: #233a51;
+  --accent-foreground: #f9f7f2;
+  --destructive: #ff9292;
+  --destructive-foreground: #0b1220;
+  --success: #a6cddf;
+  --warning: #ffb547;
+  --border: #304358;
+  --input: #7e94aa;
+  --ring: #86d0f4;
+
+  --desk: #182f44;
+  --desk-ink: #f1f7fa;
+  --desk-mute: #bad4e4;
+  --desk-press: rgb(249 247 242 / 10%);
+  --hover: rgb(249 247 242 / 8%);
+  --cap: #ecedea;
+  --cap-side: #a1b1bf;
+  --field: #0e192a;
+  --live: #a6cddf;
+  --selection-fill: #86d0f4;
+  --selection-ink: #0b1220;
+  --selection-edge: #245f80;
+  --live-on-primary: #274c63;
+}
+
+@theme inline {
+  --font-sans: 'Instrument Sans', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+}
+
 @layer base {
+  html,
+  body,
   #root {
-    min-height: 100vh;
+    height: 100%;
   }
+
+  body {
+    overflow: hidden;
+    font-size: 15px;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid currentcolor;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+    }
+  }
+}
+
+:is(
+  .big-title,
+  .panel h2,
+  .panel-head h2,
+  .sheet h2,
+  .setup h1,
+  .app-top nav button,
+  .names button:not(.names__more),
+  .big-name input,
+  .desk-head select
+) {
+  font-family: Gabarito, var(--font-sans);
+}
+
+:is(.big-title, .big-name input, .setup h1) {
+  letter-spacing: -0.035em;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the macOS Kivori.app + .dmg (M3 S5, ADR-0009). Run on a Mac with Xcode Command Line Tools.
+# Builds the macOS Solmarin.app + .dmg (M3 S5, ADR-0009). Run on a Mac with Xcode Command Line Tools.
 #
 #   scripts/bundle-macos.sh
 #
@@ -9,7 +9,7 @@
 #
 # Signing: with APPLE_SIGNING_IDENTITY set (a "Developer ID Application: ..." identity) the bundle is
 # signed with it, hardened runtime. Otherwise scripts/sign-macos-bundle.sh signs it with a stable
-# identity (KIVORI_MACOS_SIGNING_IDENTITY, else "Kivori Dev" if present, else ad-hoc with a warning)
+# identity (SOLMARIN_MACOS_SIGNING_IDENTITY, else "Solmarin Dev" if present, else ad-hoc with a warning)
 # so the macOS Accessibility approval survives rebuilds and updates. Notarization is not done here.
 set -euo pipefail
 
@@ -17,14 +17,14 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 bun install --frozen-lockfile
-bun --filter kivori-desktop-ui build
+bun --filter solmarin-desktop-ui build
 
 firmware_dir="$(mktemp -d)"
 trap 'rm -rf "$firmware_dir"' EXIT
-unset KIVORI_FIRMWARE_PATH
-KIVORI_FIRMWARE_MANIFEST="$(bun scripts/build-firmware-set.mjs --out-dir "$firmware_dir/images" --manifest-out "$firmware_dir/manifest.json")"
-[ -s "$KIVORI_FIRMWARE_MANIFEST" ] || { echo "Missing firmware manifest" >&2; exit 1; }
-export KIVORI_FIRMWARE_MANIFEST
+unset SOLMARIN_FIRMWARE_PATH
+SOLMARIN_FIRMWARE_MANIFEST="$(bun scripts/build-firmware-set.mjs --out-dir "$firmware_dir/images" --manifest-out "$firmware_dir/manifest.json")"
+[ -s "$SOLMARIN_FIRMWARE_MANIFEST" ] || { echo "Missing firmware manifest" >&2; exit 1; }
+export SOLMARIN_FIRMWARE_MANIFEST
 
 # CI passes absent Apple secrets as empty strings. Tauri treats a set-but-empty APPLE_CERTIFICATE as
 # a certificate to import and fails, so drop the empty ones and let the stable identity sign below.
@@ -38,7 +38,7 @@ done
   -- --no-default-features)
 
 bundle_dir="$root/target/release/bundle"
-app="$bundle_dir/macos/Kivori.app"
+app="$bundle_dir/macos/Solmarin.app"
 [ -d "$app" ] || { echo "error: $app was not produced" >&2; exit 1; }
 
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
@@ -58,13 +58,13 @@ if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
   # TODO(#36): notarize and staple once the owner's Apple Developer ID exists.
   dmg="$(ls "$bundle_dir"/dmg/*.dmg | head -n1)"
   rm -f "$dmg"
-  hdiutil create -volname Kivori -srcfolder "$app" -ov -format UDZO "$dmg"
+  hdiutil create -volname Solmarin -srcfolder "$app" -ov -format UDZO "$dmg"
 else
   bash scripts/sign-macos-bundle.sh "$app"
   # The .dmg Tauri wrote holds the pre-signing app, so rebuild it from the signed one.
   dmg="$(ls "$bundle_dir"/dmg/*.dmg | head -n1)"
   rm -f "$dmg"
-  hdiutil create -volname Kivori -srcfolder "$app" -ov -format UDZO "$dmg"
+  hdiutil create -volname Solmarin -srcfolder "$app" -ov -format UDZO "$dmg"
   # The macOS bundle config creates no updater archive. Should one appear, it holds the pre-signing
   # app and its signature would no longer match: refuse rather than ship a stale one.
   if compgen -G "$bundle_dir/macos/*.tar.gz" >/dev/null; then

@@ -3,7 +3,7 @@
 //! sleep/lock. Target: Ubuntu / GNOME on X11 and Wayland.
 //!
 //! Wayland keyboard access uses an explicit RemoteDesktop portal session. GNOME focus observation
-//! uses the optional Kivori extension; media uses MPRIS on both session types.
+//! uses the optional Solmarin extension; media uses MPRIS on both session types.
 
 mod apps;
 mod audio;

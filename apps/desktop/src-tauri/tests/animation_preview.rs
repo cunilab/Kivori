@@ -1,7 +1,7 @@
-use kivori_desktop::render::animation::{
+use solmarin_desktop::render::animation::{
     AnimationEvent, AnimationTimeline, IdleLifeSpec, MascotActionEvent,
 };
-use kivori_model::{CompanionState, MascotAction, MascotAnimator, MascotPersonality};
+use solmarin_model::{CompanionState, MascotAction, MascotAnimator, MascotPersonality};
 
 #[test]
 fn seeking_replays_the_same_interrupted_pose_as_live_device_events() {
@@ -85,8 +85,8 @@ fn seeking_replays_seeded_social_action_cues() {
 /// fixed seed, so a preview of any moment equals a live animator driven the same way.
 #[test]
 fn idle_life_preview_matches_the_live_loop_including_events() {
-    use kivori_model::mascot::DEFAULT_IDLE_SEED;
-    use kivori_model::IdleLife;
+    use solmarin_model::mascot::DEFAULT_IDLE_SEED;
+    use solmarin_model::IdleLife;
 
     let timeline = AnimationTimeline {
         initial_state: "idle".into(),

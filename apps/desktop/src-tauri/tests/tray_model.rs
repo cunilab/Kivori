@@ -1,10 +1,10 @@
 //! Tray projection table (M3 S4). Pure: no tray, no window.
 
-use kivori_desktop::firmware::UpdateAdvice;
-use kivori_desktop::ipc::dto::{
+use solmarin_desktop::firmware::UpdateAdvice;
+use solmarin_desktop::ipc::dto::{
     initial_status, ConnectionStatusDto, DeviceInfoDto, ProtocolVersionDto,
 };
-use kivori_desktop::runtime::lifecycle::tray_model;
+use solmarin_desktop::runtime::lifecycle::tray_model;
 
 fn status(connection: &str, host: &'static str, firmware: Option<&str>) -> ConnectionStatusDto {
     ConnectionStatusDto {
@@ -60,7 +60,7 @@ fn tooltip_names_desktop_and_firmware_versions() {
     );
     assert_eq!(
         connected.tooltip,
-        format!("Kivori \u{b7} Desktop {desktop} \u{b7} Firmware 0.1.0")
+        format!("Solmarin \u{b7} Desktop {desktop} \u{b7} Firmware 0.1.0")
     );
     let absent = tray_model(
         &status("disconnected", "active", None),
@@ -68,7 +68,7 @@ fn tooltip_names_desktop_and_firmware_versions() {
         None,
         false,
     );
-    assert_eq!(absent.tooltip, format!("Kivori \u{b7} Desktop {desktop}"));
+    assert_eq!(absent.tooltip, format!("Solmarin \u{b7} Desktop {desktop}"));
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn an_offered_app_update_adds_the_menu_item_and_tooltip() {
     assert_eq!(
         offered.tooltip,
         format!(
-            "Kivori \u{b7} Desktop {desktop} \u{b7} Firmware 0.1.0 \u{b7} Kivori 0.4.0 is ready"
+            "Solmarin \u{b7} Desktop {desktop} \u{b7} Firmware 0.1.0 \u{b7} Solmarin 0.4.0 is ready"
         )
     );
     // The app update is offered whether or not a device is connected.
@@ -133,7 +133,7 @@ fn a_firmware_offer_adds_its_item_only_while_no_app_update_is_offered() {
     let offered = tray_model(&connected, UpdateAdvice::UpdateAvailable, None, true);
     assert_eq!(
         offered.firmware_update,
-        Some("Update Kivori firmware\u{2026}")
+        Some("Update Solmarin firmware\u{2026}")
     );
     assert_eq!(offered.app_update, None);
     // App first: with both, only the app update's item shows.

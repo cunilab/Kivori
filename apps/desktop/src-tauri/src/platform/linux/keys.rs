@@ -20,7 +20,7 @@ use crate::platform::{
 };
 
 /// Why shortcuts are unavailable on a Wayland session. Shown in the UI.
-pub const WAYLAND_SHORTCUTS_REASON: &str = "Enable Kivori app profiles in Controls, or update the extension, then log out and back in once and approve the GNOME keyboard dialog.";
+pub const WAYLAND_SHORTCUTS_REASON: &str = "Enable Solmarin app profiles in Controls, or update the extension, then log out and back in once and approve the GNOME keyboard dialog.";
 /// Why shortcuts are unavailable with no graphical session.
 pub const HEADLESS_SHORTCUTS_REASON: &str = "Keyboard shortcuts need a graphical session";
 
@@ -33,7 +33,7 @@ pub const X11_UNRESPONSIVE_REASON: &str =
 
 /// Reason for refusing media-key fallback without authorized GNOME input.
 pub(super) const NO_PLAYER_GNOME_REASON: &str =
-    "No media player; enable and approve the Kivori GNOME extension for media keys";
+    "No media player; enable and approve the Solmarin GNOME extension for media keys";
 
 /// Caps discovery before falling back to synthesized input.
 const SEND_CEILING: Duration = Duration::from_secs(2);

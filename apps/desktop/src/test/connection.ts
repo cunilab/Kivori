@@ -11,8 +11,8 @@ export function connectionFixture(
     reported: 'idle',
     device: {
       presentation: {
-        displayName: 'Kivori Pip',
-        model: 'KV-P1',
+        displayName: 'Solmarin Capstan',
+        model: 'SLM-CP',
         art: null,
         controlLayout: 'rotary-three-button',
         desktopFeatures: ['controls', 'display'],
@@ -21,7 +21,7 @@ export function connectionFixture(
       protocolVersion: { major: 0, minor: 1 },
       deviceIdHashShort: 'deadbeef',
       identity: {
-        product: 'Kivori Pip',
+        product: 'Solmarin Capstan',
         board: 'C3 SuperMini',
         hwRev: null,
         source: 'chip',

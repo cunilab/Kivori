@@ -44,11 +44,11 @@ pub use presence_scenarios::presence_smoke;
 mod endurance_scenarios;
 pub use endurance_scenarios::endurance_smoke;
 
-/// The board the runner models, from `KIVORI_VIRTUAL_BOARD` (the child inherits it, so this is also
+/// The board the runner models, from `SOLMARIN_VIRTUAL_BOARD` (the child inherits it, so this is also
 /// what it was started with): v1 `c3-supermini` by default, v2 `rp2040-zero`. The runner rejects any
 /// other value, so a bad one never gets as far as a connected session.
 pub fn virtual_board() -> String {
-    std::env::var("KIVORI_VIRTUAL_BOARD").unwrap_or_else(|_| "c3-supermini".into())
+    std::env::var("SOLMARIN_VIRTUAL_BOARD").unwrap_or_else(|_| "c3-supermini".into())
 }
 
 const MAX_LINE: usize = 400_000;
@@ -112,7 +112,7 @@ fn read_response(reader: &mut impl BufRead) -> io::Result<Response> {
             .is_some_and(|frame| frame.len() != FRAME_PIXELS)
         || response
             .brightness
-            .is_some_and(|step| !(1..=kivori_model::desk::BRIGHTNESS_STEPS).contains(&step))
+            .is_some_and(|step| !(1..=solmarin_model::desk::BRIGHTNESS_STEPS).contains(&step))
         || !DEVICE_STATES.contains(&response.state.as_str())
     {
         return Err(invalid("virtual response exceeds contract"));
@@ -446,7 +446,7 @@ impl Sandbox {
         self.internals_polled = true;
         let mut diagnostics = DiagnosticsSnapshot::initial();
         if self.snapshot.connected {
-            diagnostics.connection = connection_token(kivori_model::ConnectionState::Connected);
+            diagnostics.connection = connection_token(solmarin_model::ConnectionState::Connected);
             diagnostics.connection_generation = self.snapshot.generation;
             diagnostics.effective_caps = self.session.effective_caps();
             diagnostics.internals = self.session.internals();
@@ -472,7 +472,7 @@ impl Sandbox {
         if let Some(link) = self.link.as_mut() {
             let _ = self
                 .session
-                .close(link, kivori_protocol::ByeReason::Shutdown);
+                .close(link, solmarin_protocol::ByeReason::Shutdown);
         }
         self.manager.apply(ManagerEvent::PortRemoved);
         synchronize_session(
@@ -781,7 +781,7 @@ impl Sandbox {
             &mut self.rotary,
             &mut self.desk,
         );
-        if self.manager.state() == kivori_model::ConnectionState::Incompatible {
+        if self.manager.state() == solmarin_model::ConnectionState::Incompatible {
             return Err(invalid(
                 self.manager
                     .incompatible_reason()
@@ -826,7 +826,7 @@ impl Sandbox {
         }
         self.snapshot.detents += inputs
             .iter()
-            .filter(|event| matches!(event.kind, kivori_protocol::InputKind::Detent(_)))
+            .filter(|event| matches!(event.kind, solmarin_protocol::InputKind::Detent(_)))
             .count();
         let mut presentations = Vec::new();
         let freshness = Freshness {

@@ -4,9 +4,11 @@
 //! single three-axis `connection://status` event; typed session activity (including lifecycle changes)
 //! through `activity-log://event`.
 
+use solmarin_model::input::Direction;
 use tauri::{AppHandle, Emitter};
 
 use crate::activity::ActivityEvent;
+use crate::input::LogicalInput;
 use crate::ipc::dto::{
     self, ActivityEventDto, ConfigDto, ConnectionStatusDto, DeskStatusDto, FirmwareOfferDto,
     SerialAccessDto, StartupSettingsDto,
@@ -16,13 +18,16 @@ use crate::ipc::dto::{
 pub const CONNECTION_STATUS: &str = "connection://status";
 /// Event name for desk projection changes (mode, monitoring, last action).
 pub const DESK_STATUS: &str = "desk://status";
+/// Event name for one detent of the real knob, so the window can move with it. The payload is 1
+/// (clockwise) or -1.
+pub const KNOB_TURN: &str = "knob://turn";
 /// Event name for a saved or reset config.
 pub const CONFIG_CHANGED: &str = "config://changed";
 /// Event name for a changed launch-at-login entry (from the tray or the Device page).
 pub const STARTUP_CHANGED: &str = "startup://changed";
 /// Event name for a changed firmware update offer (ADR-0015, step 6).
 pub const FIRMWARE_OFFER: &str = "firmware://offer";
-/// Event name asking the window to show the firmware offer dialog (the tray's "Update Kivori
+/// Event name asking the window to show the firmware offer dialog (the tray's "Update Solmarin
 /// firmware…").
 pub const FIRMWARE_OFFER_SHOW: &str = "firmware://show-offer";
 /// Event name for a changed USB access state (Linux: permission to open the device).
@@ -69,6 +74,27 @@ pub fn emit_desk_status(app: &AppHandle, status: &DeskStatusDto) {
     let _ = app.emit(DESK_STATUS, status);
 }
 
+/// The direction to tell the webview about, for an input that is a turn of the knob.
+#[must_use]
+pub fn knob_turn(input: &LogicalInput) -> Option<i8> {
+    match input {
+        LogicalInput::Detent { direction, .. } | LogicalInput::PressedDetent { direction, .. } => {
+            Some(match direction {
+                Direction::Cw => 1,
+                Direction::Ccw => -1,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Tells the webview that the real knob turned; other inputs say nothing.
+pub fn emit_knob_turn(app: &AppHandle, input: &LogicalInput) {
+    if let Some(direction) = knob_turn(input) {
+        let _ = app.emit(KNOB_TURN, direction);
+    }
+}
+
 /// Broadcasts the config after every successful save or reset.
 pub fn emit_config_changed(app: &AppHandle, config: &ConfigDto) {
     let _ = app.emit(CONFIG_CHANGED, config);
@@ -96,6 +122,22 @@ mod tests {
     #[test]
     fn the_startup_event_name_is_the_one_the_webview_listens_for() {
         assert_eq!(STARTUP_CHANGED, "startup://changed");
+    }
+
+    #[test]
+    fn only_a_turn_of_the_knob_is_passed_on_with_its_direction() {
+        let turn = |direction| LogicalInput::Detent {
+            gesture_id: 1,
+            direction,
+        };
+        assert_eq!(knob_turn(&turn(Direction::Cw)), Some(1));
+        assert_eq!(knob_turn(&turn(Direction::Ccw)), Some(-1));
+        let held = LogicalInput::PressedDetent {
+            gesture_id: 2,
+            direction: Direction::Ccw,
+        };
+        assert_eq!(knob_turn(&held), Some(-1));
+        assert_eq!(knob_turn(&LogicalInput::Press { gesture_id: 3 }), None);
     }
 
     #[test]

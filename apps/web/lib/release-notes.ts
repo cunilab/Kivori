@@ -19,7 +19,7 @@ function clean(text: string): string {
     .replace(/[`*_~]/g, '')
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/(?:api\.)?github\.com(?:\/[^\s]*)?/gi, '')
-    .replace(/\bcunilab\/kivori(?:#[0-9]+)?\b/gi, '')
+    .replace(/\bcunilab\/(?:solmarin|kivori)(?:#[0-9]+)?\b/gi, '')
     .replace(/ESP32|ST7789|HW-040|SuperMini/gi, 'device')
     .replace(/blueprint/gi, 'design')
     .replace(/\b\d+(?:\.\d+)?\s?mm\b/gi, 'specified size')

@@ -1,4 +1,4 @@
-# Kivori enclosure (prototype v3, "big keycap")
+# Solmarin enclosure (prototype v3, "big keycap")
 
 A 110 × 70 mm wedge case (32.7 mm thick at the far edge, 20.7 mm at the near edge, so the face tilts
 about 10° towards you). It follows the blueprints in [`docs/assets/`](../../docs/assets/) and is
@@ -55,7 +55,7 @@ the display pegs, so a staked head still fits.
 | File | What |
 |---|---|
 | `build_case.py` | The whole model. Every dimension is a parameter at the top. |
-| `kivori-case.FCStd` | Generated FreeCAD document (printed parts plus blue stand-ins for the bought parts). |
+| `solmarin-case.FCStd` | Generated FreeCAD document (printed parts plus blue stand-ins for the bought parts). |
 | `export/*.stl` | Printed parts, already in print orientation (binary STL). |
 | `export/pcb-outline.dxf` | PCB outline, mounting holes and pin holes, in mm (the real-PCB version: SuperMini pin holes, not the printed slots). |
 

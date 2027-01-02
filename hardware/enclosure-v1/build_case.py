@@ -1,4 +1,4 @@
-"""Kivori enclosure: parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
+"""Solmarin enclosure: parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
 
 Run it inside FreeCAD (GUI Python console, the FreeCAD MCP, or freecadcmd):
 
@@ -281,7 +281,7 @@ TEXT_D = 0.4
 TEXT_STROKE = 0.15          # stroke round every letter, so small raised letters still print
 LABEL_PAD, LABEL_R = 1.0, 0.8  # label box: recessed round the letters, which stay standing
 
-DOC_NAME = "KivoriCase"
+DOC_NAME = "SolmarinCase"
 EXPORT = True
 
 # ---------------------------------------------------------------------------------------------
@@ -708,7 +708,7 @@ def make_back_plate():
     sa, ca = math.sin(ALPHA), math.cos(ALPHA)
     under = []  # desk-side details, mirrored so they read correctly with the case turned over
     # the wordmark is engraved into the bed side: a recessed box would leave a bridge over it
-    for t in (text_solid("KIVORI", W / 2, H_DESK / 2, 5.0, zb - 0.1, TEXT_D + 0.1, mirror=True),):
+    for t in (text_solid("SOLMARIN", W / 2, H_DESK / 2, 5.0, zb - 0.1, TEXT_D + 0.1, mirror=True),):
         if t:
             under.append(t)
     for (x, y), label in ([] if SM_FRONT else zip(sm_btns, ["RST", "BOOT"])):  # BOOT left, RST right
@@ -1218,7 +1218,7 @@ def make_carrier():
 
     # labels engraved on the back, mirrored so they read correctly from behind
     # (none with copper traces: fine print on the bed side prints badly, the traces say it all)
-    labels = [] if COPPER_TRACES else [("KIVORI PROTO v3", 25.0, 60.0, 2.0)]
+    labels = [] if COPPER_TRACES else [("SOLMARIN PROTO v3", 25.0, 60.0, 2.0)]
     for n, (x, y) in ({} if COPPER_TRACES else disp_pins).items():
         labels.append((n, x - DISP_HEADER_SIDE * 5.0, y, 1.4))
     for i, (x, y, a) in enumerate([] if COPPER_TRACES else BTNS):
@@ -1532,7 +1532,7 @@ def export(doc, here):
     comp = Part.makeCompound(section)
     comp.translate(V(0, 0, -zc))
     write_dxf(comp, os.path.join(exp, "pcb-outline.dxf"))
-    doc.saveAs(os.path.join(here, "kivori-case.FCStd"))
+    doc.saveAs(os.path.join(here, "solmarin-case.FCStd"))
 
 
 def main():

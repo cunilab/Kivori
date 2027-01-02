@@ -12,10 +12,10 @@
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@kivori/ui/components",
-    "utils": "@kivori/ui/lib/utils",
-    "ui": "@kivori/ui/components",
-    "lib": "@kivori/ui/lib",
-    "hooks": "@kivori/ui/hooks"
+    "components": "@solmarin/ui/components",
+    "utils": "@solmarin/ui/lib/utils",
+    "ui": "@solmarin/ui/components",
+    "lib": "@solmarin/ui/lib",
+    "hooks": "@solmarin/ui/hooks"
   }
 }

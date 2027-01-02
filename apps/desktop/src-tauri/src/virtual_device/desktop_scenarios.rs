@@ -8,7 +8,7 @@ use crate::platform::{
     ActionAvailability, ActionError, FakeForeground, FakeMediaObserver, FakeMicBackend,
     FakeMicQuirk, Foreground,
 };
-use kivori_model::desk::{FeedbackKind, MediaStatus};
+use solmarin_model::desk::{FeedbackKind, MediaStatus};
 
 fn check(ok: bool, message: &str) -> Result<(), String> {
     ok.then_some(()).ok_or_else(|| message.into())

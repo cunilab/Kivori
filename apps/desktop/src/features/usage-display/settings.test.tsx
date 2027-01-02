@@ -2,13 +2,13 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as ipc from '@/lib/ipc';
-import { BUOY_DISPLAYS, type BuoySettingsDto } from '@/lib/ipc/types';
-import { DisplaysPage } from './DisplaysPage';
-import { TouchPage } from './TouchPage';
+import { BOBBER_DISPLAYS, type BobberSettingsDto } from '@/lib/ipc/types';
+import { DisplaysPanel } from './DisplaysPanel';
+import { TouchPanel } from './TouchPanel';
 import { useUsageDisplaySettings } from './settings';
 
-const saved: BuoySettingsDto = {
-  order: [...BUOY_DISPLAYS],
+const saved: BobberSettingsDto = {
+  order: [...BOBBER_DISPLAYS],
   enabled: [true, true, true, true, true, true],
   usageFace: 'livingSeaB',
   clockFace: 'digital',
@@ -24,15 +24,15 @@ afterEach(() => vi.restoreAllMocks());
 
 it.each(['Displays', 'Touch'] as const)('retries a failed settings read from %s', async (page) => {
   const read = vi
-    .spyOn(ipc, 'getBuoySettings')
+    .spyOn(ipc, 'getBobberSettings')
     .mockRejectedValueOnce(new Error('Settings are temporarily unavailable.'))
     .mockResolvedValueOnce(saved);
   function Panel() {
     const preferences = useUsageDisplaySettings(true);
     return page === 'Displays' ? (
-      <DisplaysPage preferences={preferences} connected={false} />
+      <DisplaysPanel preferences={preferences} connected={false} onClose={() => {}} />
     ) : (
-      <TouchPage preferences={preferences} />
+      <TouchPanel preferences={preferences} onClose={() => {}} />
     );
   }
   const user = userEvent.setup();
@@ -52,10 +52,10 @@ it.each(['Displays', 'Touch'] as const)('retries a failed settings read from %s'
 });
 
 it('reverts a rejected change and saves the next change against the saved settings', async () => {
-  vi.spyOn(ipc, 'getBuoySettings').mockResolvedValue(saved);
+  vi.spyOn(ipc, 'getBobberSettings').mockResolvedValue(saved);
   let reject!: (reason: string) => void;
   const write = vi
-    .spyOn(ipc, 'setBuoySettings')
+    .spyOn(ipc, 'setBobberSettings')
     .mockImplementationOnce(
       () =>
         new Promise((_, fail) => {

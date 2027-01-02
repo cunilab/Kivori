@@ -12,7 +12,7 @@ Buoy is a small USB desk device with a round screen. It shows how much of an AI 
 
 **Accounts.** An account is one sign-in of one tool, told apart by its configuration folder. Kivori can add accounts up to a total of 12 and still shows any extra accounts saved by an older build. `ai-accounts.json` keeps Claude Code and Codex readable by older builds. `ai-accounts-extra.json` keeps the other tools, the list order and the installed OpenCode plugin path. Each account change is saved in its own tool's file. Saving the display order happens separately. Kivori can recover the pending copy written by a previous test build. Open the current build first to finish any pending migration before returning to an older build. An unfamiliar tool entry is kept separately so the known accounts can still load.
 
-**Finding accounts.** Kivori finds sign-ins itself. The first search runs when the person first opens the AI accounts page, not at app start, so a computer whose owner never opens it sees no new activity; "Look again" repeats it. Only the folders of this list that exist are looked at, the disk is never searched, and no file in a folder is opened:
+**Finding accounts.** Kivori finds sign-ins itself. The first search runs when the person first opens Buoy's page, not at app start, so a computer whose owner never opens it sees no new activity; "Look again" repeats it. Only the folders of this list that exist are looked at, the disk is never searched, and no file in a folder is opened:
 
 | Tool        | Folder                                                  | Confirmed in                             |
 | ----------- | ------------------------------------------------------- | ---------------------------------------- |

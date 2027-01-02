@@ -13,7 +13,7 @@ export function useUsageSetup(
   model: string | null,
   connected: boolean,
 ): { open: boolean; reopen: () => void; finish: () => void } {
-  const key = model ? `kivori.device-setup.${model}` : null;
+  const key = model ? `solmarin.device-setup.${model}` : null;
   const [opened, setOpened] = useState<string | null>(null);
   const firstConnection = key !== null && connected && !completed(key);
   useEffect(() => {

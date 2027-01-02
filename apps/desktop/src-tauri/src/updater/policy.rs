@@ -17,7 +17,8 @@ use semver::Version;
 use crate::config::{UpdateSettings, UpdateSnooze};
 
 /// The one place updates come from: the latest non-draft, non-pre-release GitHub Release.
-pub const ENDPOINT: &str = "https://github.com/cunilab/Kivori/releases/latest/download/latest.json";
+pub const ENDPOINT: &str =
+    "https://github.com/cunilab/Solmarin/releases/latest/download/latest.json";
 /// The first check waits this long after start, so it never delays startup.
 pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(30);
 /// Then one check a day while the app runs.

@@ -53,15 +53,15 @@ use crate::orchestrator::Orchestrator;
 use crate::platform::host_events::{HostEvent, HostPresenceTracker, HostSignal, PresenceAction};
 use crate::platform::{self, ActionAvailability, VolumeBackend};
 use crate::presentation::{PresentationResolver, ProductSnapshot};
-use crate::runtime::buoy::BuoyRuntime;
+use crate::runtime::bobber::BobberRuntime;
 use crate::runtime::lifecycle;
 use crate::runtime::recovery_scan::{RecoveryScans, ScanResult};
 use crate::runtime::state::{AppState, DeviceCommand};
-use kivori_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
-use kivori_model::internals::DeviceInternals;
-use kivori_model::{Capabilities, CompanionState, ConnectionState, MascotPersonality};
-use kivori_protocol::ByeReason;
-use kivori_protocol::{ErrorCategory, InputEvent, PlayMascotAction, Presentation};
+use solmarin_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
+use solmarin_model::internals::DeviceInternals;
+use solmarin_model::{Capabilities, CompanionState, ConnectionState, MascotPersonality};
+use solmarin_protocol::ByeReason;
+use solmarin_protocol::{ErrorCategory, InputEvent, PlayMascotAction, Presentation};
 
 const TICK: Duration = Duration::from_millis(50);
 
@@ -167,7 +167,7 @@ pub fn spawn(
     firmware_offer: Arc<Mutex<OfferTracker>>,
 ) -> JoinHandle<()> {
     std::thread::Builder::new()
-        .name("kivori-device".to_string())
+        .name("solmarin-device".to_string())
         .spawn(move || {
             device_loop(
                 app,
@@ -185,7 +185,7 @@ pub fn spawn(
                 firmware_offer,
             );
         })
-        .expect("spawn kivori-device thread")
+        .expect("spawn solmarin-device thread")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -208,8 +208,8 @@ fn device_loop(
     let mut orchestrator = Orchestrator::new();
     let mut session = Session::new(SessionConfig::default());
     let mut companion = CompanionDirector::new(
-        config.buddy.intensity.personality(),
-        config.buddy.reactions,
+        config.asa.intensity.personality(),
+        config.asa.reactions,
         0x4B49_564F,
         0,
     );
@@ -237,20 +237,21 @@ fn device_loop(
     let mut retry_at: Option<Instant> = None;
     let mut reconnect_deadline: Option<Instant> = None;
     let mut deadlines = ConnectionDeadlines::default();
+    let mut previous_pump = None::<Instant>;
     let mut presence = HostPresenceTracker::new();
     // The configured reactions setting, and whether a locked screen is holding them off.
-    let mut self_play_wanted = config.buddy.reactions;
+    let mut self_play_wanted = config.asa.reactions;
     let mut self_play_paused = false;
-    // The brightness step to show, and the last buddy settings the device was sent (per session).
+    // The brightness step to show, and the last asa settings the device was sent (per session).
     let mut brightness = config.display.brightness;
-    let mut buddy_sent: Option<(u32, u32, MascotPersonality, bool, u8)> = None;
+    let mut asa_sent: Option<(u32, u32, MascotPersonality, bool, u8)> = None;
     let mut flash = FlashWorkflow::new(!firmware::bundled_images().images().is_empty(), 0);
     let mut writer = firmware::FlashWriter::default();
     let mut recovery_scans = RecoveryScans::default();
     // Setup initialized the shared status; publishing Idle here could erase a queued reservation.
     drain_firmware_activity(&app, &activity_log, &mut flash);
     let started = Instant::now();
-    let mut usage_display = BuoyRuntime::new(
+    let mut usage_display = BobberRuntime::new(
         crate::desk::Platform {
             volume: Arc::clone(&backend),
             app_volume: Arc::clone(&app_volume),
@@ -370,7 +371,7 @@ fn device_loop(
                     usage_display.set_settings(config.usage_display);
                     let now = elapsed_ms(started.elapsed());
                     let (personality, self_play) =
-                        (config.buddy.intensity.personality(), config.buddy.reactions);
+                        (config.asa.intensity.personality(), config.asa.reactions);
                     self_play_wanted = self_play;
                     brightness = config.display.brightness;
                     let running = self_play && !self_play_paused;
@@ -724,13 +725,14 @@ fn device_loop(
         }
         match link.as_mut() {
             None => {
+                previous_pump = None;
                 usage_display.disconnect();
                 // Asleep, or another user has the console: the port is not ours to open.
                 let ready = presence.may_use_port()
                     && retry_at.is_none_or(|deadline| Instant::now() >= deadline);
                 if ready {
                     retry_at = None;
-                    if manager.state() == kivori_model::ConnectionState::Error {
+                    if manager.state() == solmarin_model::ConnectionState::Error {
                         manager.apply(ManagerEvent::BackoffElapsed);
                     }
                     let ports = enumerate();
@@ -810,22 +812,48 @@ fn device_loop(
             }
             Some(open_link) => {
                 session.set_host_ms(elapsed_ms(started.elapsed()));
-                session.set_host_instant(Instant::now());
-                let pump_error = session
-                    .pump(open_link, &mut manager, &mut orchestrator)
+                let pump_started = Instant::now();
+                session.set_host_instant(pump_started);
+                let trace_link = tracing::enabled!(target: "solmarin_link", tracing::Level::TRACE);
+                let between_pumps = trace_link
+                    .then(|| previous_pump.replace(pump_started))
+                    .flatten()
+                    .map(|previous| pump_started.duration_since(previous));
+                let pumped = session.pump(open_link, &mut manager, &mut orchestrator);
+                let pump_elapsed = trace_link.then(|| pump_started.elapsed());
+                let pump_error = pumped
                     .and_then(|()| {
                         if manager.state().can_drive_device() && !flash.is_busy() {
+                            let ai_active =
+                                sync_ai_demand(&app, &manager, &session, &mut ai_demand);
                             if let Some(report) = session.take_usage_screen() {
                                 usage_display.observe_screen(&report);
                                 if let Some(state) = app.try_state::<AppState>() {
+                                    let seen = Instant::now();
                                     state.usage_screen.update(
                                         session.connection_generation(),
-                                        Instant::now(),
+                                        seen,
                                         report,
+                                        session
+                                            .device_clock()
+                                            .at(elapsed_ms(seen.duration_since(started))),
                                     );
                                 }
                             }
-                            usage_display.drive(&app, open_link, &mut session)
+                            if ai_active {
+                                let extended_usage_lease = manager.device().is_some_and(|device| {
+                                    let version = device.firmware_version;
+                                    (version.major, version.minor, version.patch) >= (0, 1, 6)
+                                });
+                                usage_display.drive(
+                                    &app,
+                                    open_link,
+                                    &mut session,
+                                    extended_usage_lease,
+                                )
+                            } else {
+                                Ok(())
+                            }
                         } else {
                             usage_display.disconnect();
                             Ok(())
@@ -836,13 +864,24 @@ fn device_loop(
                     usage_display.disconnect();
                 }
                 let now = started.elapsed();
+                if let Some(pump_elapsed) = pump_elapsed {
+                    let turn_elapsed = pump_started.elapsed();
+                    if between_pumps.is_some_and(|gap| gap >= TICK * 2) || turn_elapsed >= TICK * 2
+                    {
+                        tracing::trace!(target: "solmarin_link", generation = session.connection_generation(),
+                            host_ms = elapsed_ms(now), between_pumps_ms = ?between_pumps.map(|gap| gap.as_millis()),
+                            pump_ms = pump_elapsed.as_millis(),
+                            drive_ms = turn_elapsed.saturating_sub(pump_elapsed).as_millis(),
+                            "slow device turn");
+                    }
+                }
                 let event = if let Some(error) = pump_error {
                     Some(if matches!(error, SessionError::PeerClosed) {
                         ManagerEvent::PortRemoved
                     } else {
                         ManagerEvent::IoError
                     })
-                } else if manager.state() == kivori_model::ConnectionState::Connecting
+                } else if manager.state() == solmarin_model::ConnectionState::Connecting
                     && deadlines.handshake_timed_out(now)
                 {
                     Some(ManagerEvent::HandshakeTimeout)
@@ -878,13 +917,20 @@ fn device_loop(
                     && flash.status().phase != crate::firmware::FirmwarePhase::Reconnecting
                 {
                     // The UI keeps showing Incompatible; drop this link and skip the port until it
-                    // is unplugged so other candidates (a real Kivori) get their turn.
+                    // is unplugged so other candidates (a real Solmarin) get their turn.
                     if let Some(port) = connected_port.take() {
                         rotator.mark_skipped(&port);
                     }
                     link = None;
                     deadlines.on_link_lost();
                 } else if let Some(event) = event {
+                    if trace_link {
+                        let diagnostics = session.diagnostics();
+                        tracing::trace!(target: "solmarin_link", generation = session.connection_generation(),
+                            host_ms = elapsed_ms(now), ?event, unread_bytes = ?open_link.queued_input_bytes().ok(),
+                            malformed_frames = diagnostics.malformed_frames, sequence_gaps = diagnostics.sequence_gaps,
+                            "recovering serial link");
+                    }
                     recover_link(
                         &mut activity_planner,
                         &mut manager,
@@ -935,6 +981,7 @@ fn device_loop(
                 &*backend,
                 &mut presentations,
                 |input, remaining| {
+                    events::emit_knob_turn(&app, &input);
                     desk.on_input_within(&input, now, remaining, &mut |observation| {
                         record_observations(&app, &activity_log, [observation]);
                     })
@@ -997,12 +1044,14 @@ fn device_loop(
         desk.set_system_sampling(desk_system);
         media.set_observing(
             desk_media
-                || (connected && session.supports_buoy_displays() && usage_display.media_needed()),
+                || (connected
+                    && session.supports_bobber_displays()
+                    && usage_display.media_needed()),
         );
         let mascot_presence = connected && caps.contains(Capabilities::MASCOT_INTERACTION);
         let display_presence =
-            connected && session.supports_buoy_displays() && usage_display.welcome_needed();
-        platform::buoy::set_lock_observing(mascot_presence || display_presence);
+            connected && session.supports_bobber_displays() && usage_display.welcome_needed();
+        platform::bobber::set_lock_observing(mascot_presence || display_presence);
         let desk_out = desk.tick(started.elapsed(), &mut |observation| {
             record_observations(&app, &activity_log, [observation]);
         });
@@ -1084,10 +1133,10 @@ fn device_loop(
                     companion.self_play(),
                     brightness,
                 );
-                if buddy_sent != Some(key) {
-                    buddy_sent = Some(key);
+                if asa_sent != Some(key) {
+                    asa_sent = Some(key);
                     let write_failed = session
-                        .send_buddy_settings(open_link, key.2, key.3, key.4)
+                        .send_asa_settings(open_link, key.2, key.3, key.4)
                         .is_err();
                     if write_failed {
                         recover_link(
@@ -1204,20 +1253,7 @@ fn device_loop(
         .with_identity(session.identity())
         .with_build(session.build_info());
         let product = session.identity().and_then(|identity| identity.resolve());
-        let ai_generation = (manager.state() == ConnectionState::Connected
-            && session.supports_buoy()
-            && product.is_some_and(|(product, _)| {
-                product
-                    .desktop_features
-                    .contains(&crate::catalog::DesktopFeature::AiAccounts)
-            }))
-        .then_some(snapshot.connection_generation);
-        if ai_demand != Some(ai_generation) {
-            if let Some(ai) = app.try_state::<crate::ai::service::AiService>() {
-                ai.set_demand(ai_generation);
-                ai_demand = Some(ai_generation);
-            }
-        }
+        sync_ai_demand(&app, &manager, &session, &mut ai_demand);
         if manager.state() == ConnectionState::Connected {
             if let Some(((product, _), state)) =
                 product.zip(app.try_state::<super::state::AppState>())
@@ -1255,7 +1291,7 @@ fn device_loop(
                     generation: session.connection_generation(),
                     image: selected.map(|image| image.identity()),
                     restorable: !firmware::bundled_images().images().is_empty(),
-                    host_major: kivori_protocol::PROTOCOL_MAJOR,
+                    host_major: solmarin_protocol::PROTOCOL_MAJOR,
                     app_update_due,
                     flashing: flash.is_busy(),
                     gesture: rotary.gesture_open(),
@@ -1354,10 +1390,36 @@ fn device_loop(
     // out its host-silence timeout. Best effort; `AppState::shutdown` is joining this thread.
     usage_display.disconnect();
     media.set_observing(false);
-    platform::buoy::set_lock_observing(false);
+    platform::bobber::set_lock_observing(false);
     if let Some(open_link) = link.as_mut() {
         let _ = session.close(open_link, ByeReason::Shutdown);
     }
+}
+
+fn sync_ai_demand(
+    app: &AppHandle,
+    manager: &ConnectionManager,
+    session: &Session,
+    previous: &mut Option<(u32, u64)>,
+) -> bool {
+    let demand = (manager.state() == ConnectionState::Connected
+        && session.supports_bobber()
+        && session
+            .identity()
+            .and_then(|identity| identity.resolve())
+            .is_some_and(|(product, _)| {
+                product
+                    .desktop_features
+                    .contains(&crate::catalog::DesktopFeature::AiAccounts)
+            }))
+    .then_some((session.connection_generation(), session.device_epoch()));
+    if *previous != demand {
+        if let Some(ai) = app.try_state::<crate::ai::service::AiService>() {
+            ai.set_demand(demand);
+            *previous = demand;
+        }
+    }
+    demand.is_some()
 }
 
 /// Writes the device its goodbye before the host sleeps or hands the port away. A device that
@@ -1661,8 +1723,8 @@ impl RotaryPipeline {
                 ));
                 self.gesture_value.on_endpoint_rebind(change.percent)
             }
-            // Kivori's own write, echoed back; `set()` already confirmed it via its read-back.
-            platform::ChangeOrigin::Kivori => None,
+            // Solmarin's own write, echoed back; `set()` already confirmed it via its read-back.
+            platform::ChangeOrigin::Solmarin => None,
         };
         if let Some(update) = update {
             self.push_update(update, presentations, &mut observe);
@@ -1997,7 +2059,7 @@ impl DiagnosticsPublisher {
             negotiated_minor: device.map(|d| {
                 d.protocol_version
                     .minor
-                    .min(kivori_protocol::PROTOCOL_MINOR)
+                    .min(solmarin_protocol::PROTOCOL_MINOR)
             }),
             connected_since: self.connected_since,
             reconnects: self.connections.saturating_sub(1),

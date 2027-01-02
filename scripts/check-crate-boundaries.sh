@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Direct-dependency firewall (ADR-0001 / plan.md "Direct-dependency firewall"; T051 runtime-SVG guard).
 #
-# Fails if any first-party no_std shared crate (crates/kivori-*) declares a prohibited crate as a
+# Fails if any first-party no_std shared crate (crates/solmarin-*) declares a prohibited crate as a
 # DIRECT dependency. Covers desktop/std crates AND runtime SVG/raster crates (Principle XI: source
 # SVG/PNG is never parsed at runtime). Inspects DIRECT dependencies only (via `cargo metadata
 # --no-deps`); it does NOT reject legitimate transitive crates. The RISC-V `no_std` compile is the
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 BANNED=(tauri tokio serialport tokio-serial axum tower sqlx resvg usvg tiny-skia image png)
-SHARED=(kivori-model kivori-protocol kivori-framebuffer kivori-renderer kivori-assets kivori-usage-renderer)
+SHARED=(solmarin-model solmarin-protocol solmarin-framebuffer solmarin-renderer solmarin-assets solmarin-usage-renderer)
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "error: jq is required for the crate-boundary check" >&2
@@ -35,6 +35,6 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "Direct-dependency firewall OK: no crates/kivori-* directly depends on a prohibited crate."
+echo "Direct-dependency firewall OK: no crates/solmarin-* directly depends on a prohibited crate."
 echo "  (checked crates: ${SHARED[*]})"
 echo "  (banned direct deps: ${BANNED[*]}, plus OS-specific desktop crates by review)"

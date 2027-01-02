@@ -275,7 +275,7 @@ mod tests {
     fn release_elf() -> Option<Vec<u8>> {
         std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../firmware/pip/target/thumbv6m-none-eabi/release/kivori-firmware"
+            "/../../../firmware/capstan/target/thumbv6m-none-eabi/release/solmarin-firmware"
         ))
         .ok()
     }
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn the_release_elf_becomes_a_valid_uf2_that_reproduces_every_segment() {
         let Some(image) = release_elf() else {
-            eprintln!("skipped: firmware/pip release ELF is not built");
+            eprintln!("skipped: firmware/capstan release ELF is not built");
             return;
         };
         let uf2 = elf_to_uf2(&image).expect("release ELF converts");

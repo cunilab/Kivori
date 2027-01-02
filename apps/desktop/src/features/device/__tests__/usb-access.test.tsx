@@ -20,7 +20,7 @@ const denied: SerialAccessDto = { denied: true, canFix: true, manualCommand: nul
 const manual: SerialAccessDto = {
   denied: true,
   canFix: false,
-  manualCommand: "printf '%s\\n' 'x' | sudo tee /etc/udev/rules.d/60-kivori.rules",
+  manualCommand: "printf '%s\\n' 'x' | sudo tee /etc/udev/rules.d/60-solmarin.rules",
 };
 
 beforeEach(() => {
@@ -93,7 +93,7 @@ describe('USB access card', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(<UsbAccess />);
     expect(await screen.findByTestId('usb-access-command')).toHaveTextContent(
-      'sudo tee /etc/udev/rules.d/60-kivori.rules',
+      'sudo tee /etc/udev/rules.d/60-solmarin.rules',
     );
     const summary = screen.getByText(t.manualTitle);
     expect(summary.closest('details')).not.toHaveAttribute('open');

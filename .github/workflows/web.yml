@@ -50,7 +50,7 @@ jobs:
           echo "SITE_URL=$site_url" >> "$GITHUB_ENV"
 
       - name: Build (next build)
-        run: bun --filter kivori-web build
+        run: bun --filter solmarin-web build
 
       - name: Check production SITE_URL in build output
         shell: bash
@@ -61,7 +61,7 @@ jobs:
           fi
 
       - name: Leak check (client-facing output)
-        run: bun --filter kivori-web check:leaks
+        run: bun --filter solmarin-web check:leaks
 
       - name: Build (OpenNext for Cloudflare)
         working-directory: apps/web

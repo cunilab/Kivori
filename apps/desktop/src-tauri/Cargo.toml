@@ -1,13 +1,13 @@
 [package]
-name = "kivori-desktop"
+name = "solmarin-desktop"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Kivori desktop native core (Tauri v2). Host preview renders the shared canonical renderer."
+description = "Solmarin desktop native core (Tauri v2). Host preview renders the shared canonical renderer."
 
 [[bin]]
-name = "kivori-desktop"
+name = "solmarin-desktop"
 path = "src/main.rs"
 
 [[example]]
@@ -23,19 +23,23 @@ device-studio = []
 virtual-device = ["device-studio"]
 # DEV-ONLY: enables raw-payload hex logging paths (ADR-0005 §3). Never enable in a shipped build.
 debug-payloads = []
+# Keep a Windows console in an optimized build for the opt-in link timing trace.
+link-diagnostics = []
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-kivori-model = { path = "../../../crates/kivori-model" }
-kivori-assets = { path = "../../../crates/kivori-assets" }
-kivori-framebuffer = { path = "../../../crates/kivori-framebuffer" }
-kivori-renderer = { path = "../../../crates/kivori-renderer" }
-kivori-protocol = { path = "../../../crates/kivori-protocol", features = ["usage-display"] }
-kivori-usage-renderer = { path = "../../../crates/kivori-usage-renderer" }
+solmarin-model = { path = "../../../crates/solmarin-model" }
+solmarin-assets = { path = "../../../crates/solmarin-assets" }
+solmarin-framebuffer = { path = "../../../crates/solmarin-framebuffer" }
+solmarin-renderer = { path = "../../../crates/solmarin-renderer" }
+solmarin-protocol = { path = "../../../crates/solmarin-protocol", features = ["usage-display"] }
+solmarin-usage-renderer = { path = "../../../crates/solmarin-usage-renderer" }
 heapless = "0.9"  # fixed-capacity buffers for the shared protocol codec (no_std-friendly)
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 # Launch at login (M3 S4), used from Rust only: no JS package and no webview permission.
+# The autostart entry of the app's earlier name (`runtime/legacy_names.rs`); already the plugin's own.
+auto-launch = "0.6"
 tauri-plugin-autostart = "2.7"  # 2.6+ requires tauri ^2.12 (framework upgraded to 2.12 deliberately in chore/tauri-2.12)
 # In-app updates (ADR-0015), used from Rust only: no JS package and no webview permission. The ONE
 # network-capable dependency: only `src/updater/` may use it (scripts/check-offline-deps.sh). No
@@ -46,7 +50,7 @@ semver = "1"
 serialport = "4"  # production USB-serial transport (research R-5). Windows/macOS build; Linux CI needs libudev-dev.
 serde = { version = "1", features = ["derive"] }
 # Config file (de)serialization and the now-playing adapter's JSON lines (ADR-0009). Already in the tree via tauri.
-# `preserve_order`: a tool's settings file keeps its key order when Kivori adds hook lines (ADR-0020).
+# `preserve_order`: a tool's settings file keeps its key order when Solmarin adds hook lines (ADR-0020).
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 # Product registry and catalog files (ADR-0014). Already in the tree via tauri.
 toml = "1.1"
@@ -131,11 +135,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.1"
 # Build-time only: compiles the canonical asset blob into OUT_DIR so the app bundles it (no runtime resvg).
-kivori-asset-compiler = { path = "../../../tools/asset-compiler" }
+solmarin-asset-compiler = { path = "../../../tools/asset-compiler" }
 
 [dev-dependencies]
 png = "0.18" # exercises the shared build-time artwork validator
 # The asset compiler (resvg) is a BUILD/test tool only — never a desktop runtime dependency.
 # The app bundles a pre-compiled blob; tests compile one here.
-kivori-asset-compiler = { path = "../../../tools/asset-compiler" }
+solmarin-asset-compiler = { path = "../../../tools/asset-compiler" }
 tempfile = "3"

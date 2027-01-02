@@ -6,16 +6,16 @@ import {
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
-} from '@kivori/ui/components/accordion';
-import { Badge } from '@kivori/ui/components/badge';
-import { Button } from '@kivori/ui/components/button';
+} from '@solmarin/ui/components/accordion';
+import { Badge } from '@solmarin/ui/components/badge';
+import { Button } from '@solmarin/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@kivori/ui/components/card';
+} from '@solmarin/ui/components/card';
 import {
   Table,
   TableBody,
@@ -23,7 +23,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@kivori/ui/components/table';
+} from '@solmarin/ui/components/table';
 import { JsonLd } from '@/components/json-ld';
 import { ReleaseNotes } from '@/components/release-notes';
 import { Eyebrow, Section } from '@/components/section';
@@ -32,6 +32,7 @@ import { downloadState } from '@/lib/download-page';
 import { formatBytes, formatDate } from '@/lib/format';
 import { softwareApplicationJsonLd } from '@/lib/jsonld';
 import { pageMetadata } from '@/lib/metadata';
+import { afterRename, OLD_BRAND } from '@/lib/legacy-names';
 import { loadReleases } from '@/lib/releases';
 import { notifyHref } from '@/lib/product-labels';
 
@@ -41,14 +42,14 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = pageMetadata({
   title: 'Download',
   description:
-    'Download the Kivori Desktop beta for Windows and Apple Silicon Macs, with version history.',
+    'Download the Solmarin Desktop beta for Windows and Apple Silicon Macs, with version history.',
   path: '/download',
 });
 
 const REQUIREMENTS = [
   'Windows 10 or 11, 64-bit',
   'A free USB-C port',
-  'A supported Kivori device',
+  'A supported Solmarin device',
 ] as const;
 
 const pill = 'site-button h-11 px-6 text-base';
@@ -81,12 +82,12 @@ export default async function DownloadPage(): Promise<ReactElement> {
       />
       <section aria-labelledby="download-title" className="px-5 pt-14 pb-2 sm:px-8 sm:pt-20">
         <div className="mx-auto max-w-[1180px]">
-          <Eyebrow>Kivori Desktop</Eyebrow>
+          <Eyebrow>Solmarin Desktop</Eyebrow>
           <h1 id="download-title" className="display-1 mt-3">
-            Download Kivori.
+            Download Solmarin.
           </h1>
           <p className="lead mt-6 max-w-xl">
-            One desktop app for Kivori devices, including KV-P1. The beta supports Windows 10 and
+            One desktop app for Solmarin devices, including SLM-CP. The beta supports Windows 10 and
             11. Apple Silicon Macs are in beta validation.
             {linuxAvailable ? null : ' Linux is not available yet.'}
           </p>
@@ -98,7 +99,7 @@ export default async function DownloadPage(): Promise<ReactElement> {
               <p>
                 First release coming soon.{' '}
                 <a
-                  href={notifyHref('kv-p1')}
+                  href={notifyHref('slm-cp')}
                   className="font-semibold text-teal underline underline-offset-4"
                 >
                   Get updates
@@ -210,6 +211,13 @@ export default async function DownloadPage(): Promise<ReactElement> {
                 need to choose Open Anyway in System Settings under Privacy &amp; Security. Updates
                 are manual, and per-app volume is unavailable.
               </p>
+              {stable?.macInstaller && afterRename(stable.version) ? (
+                <p className="flex gap-2.5 text-sm text-muted-foreground">
+                  <InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  Coming from {OLD_BRAND}? Installing Solmarin does not remove it. Quit {OLD_BRAND}{' '}
+                  and move it to the Bin.
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-3">
                 {stable?.macInstaller ? (
                   <Button
@@ -244,7 +252,7 @@ export default async function DownloadPage(): Promise<ReactElement> {
                 </p>
                 <p className="text-sm text-muted-foreground">
                   The Debian package installs USB access rules. AppImage users must install the
-                  Kivori udev rule separately. AppImage may need libfuse2 (libfuse2t64 on Ubuntu
+                  Solmarin udev rule separately. AppImage may need libfuse2 (libfuse2t64 on Ubuntu
                   24.04+) or --appimage-extract-and-run.
                 </p>
                 <a href="/support#linux" className="text-primary underline">

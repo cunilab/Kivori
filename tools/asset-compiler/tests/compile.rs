@@ -1,6 +1,6 @@
-use kivori_asset_compiler::{compile_default_blob, BlobBuilder};
-use kivori_assets::AssetBlob;
-use kivori_model::{CompanionState, DeviceProfile, LayerKind, LayerRole, Size};
+use solmarin_asset_compiler::{compile_default_blob, BlobBuilder};
+use solmarin_assets::AssetBlob;
+use solmarin_model::{CompanionState, DeviceProfile, LayerKind, LayerRole, Size};
 
 #[test]
 fn blob_is_byte_reproducible_and_within_budget() {
@@ -50,8 +50,8 @@ fn blob_has_six_five_layer_scenes_and_shared_expression_sheets() {
             ),
             _ => panic!("mascot layers are sprites"),
         };
-        assert_eq!(geometry(0), (44, 88, 152, 118));
-        assert_eq!(geometry(1), (42, 56, 156, 112));
+        assert_eq!(geometry(0), (44, 109, 152, 89));
+        assert_eq!(geometry(1), (44, 46, 152, 145));
         assert_eq!(geometry(2), (88, 96, 32, 40));
         assert_eq!(geometry(3), (120, 96, 32, 40));
         assert_eq!(geometry(4), (108, 139, 24, 13));
@@ -82,7 +82,7 @@ fn blob_has_six_five_layer_scenes_and_shared_expression_sheets() {
 
 #[test]
 fn alpha4_packs_even_pixels_low_odd_pixels_high_including_odd_count() {
-    let mut builder = BlobBuilder::new(DeviceProfile::KIVORI_240);
+    let mut builder = BlobBuilder::new(DeviceProfile::SOLMARIN_240);
     let id = builder.add_masked_bitmap(Size::new(3, 1), 1, &[0; 6], &[0, 17, 85]);
     let blob = builder.finish();
     let asset = AssetBlob::parse(&blob).unwrap();
@@ -94,7 +94,7 @@ fn alpha4_packs_even_pixels_low_odd_pixels_high_including_odd_count() {
 
 #[test]
 fn masked_bitmap_dedup_includes_alpha_and_dimensions() {
-    let mut builder = BlobBuilder::new(DeviceProfile::KIVORI_240);
+    let mut builder = BlobBuilder::new(DeviceProfile::SOLMARIN_240);
     let pixels = [0x12, 0x34, 0x56, 0x78];
     let alpha = [255, 0];
     let same = builder.add_masked_bitmap(Size::new(2, 1), 1, &pixels, &alpha);

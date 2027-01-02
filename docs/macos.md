@@ -1,6 +1,6 @@
 # macOS support
 
-Kivori Desktop targets Apple Silicon macOS alongside Windows. The Mac app uses native CoreAudio,
+Solmarin Desktop targets Apple Silicon macOS alongside Windows. The Mac app uses native CoreAudio,
 Quartz input and macOS host notifications; firmware and the wire protocol are shared. This is
 native support, not Windows emulation. Intel Mac builds have not been verified.
 
@@ -30,11 +30,11 @@ just bundle-macos
 ```
 
 The app and DMG are written to `target/release/bundle/`. Copy the app to Applications before
-allowing Accessibility in System Settings → Privacy & Security → Accessibility (Kivori asks once, in setup or in one card on the first start after an update; later in Settings). Denying that
+allowing Accessibility in System Settings → Privacy & Security → Accessibility (Solmarin asks once, in setup or in one card on the first start after an update; later in Settings). Denying that
 permission keeps keyboard shortcuts unavailable; it must not affect media controls, volume or
-configuration. Run `just macos-dev-identity` once first: it creates a self-signed `Kivori Dev`
+configuration. Run `just macos-dev-identity` once first: it creates a self-signed `Solmarin Dev`
 identity, which `just bundle-macos` then signs with, so the approval survives rebuilds. Without it
-every build is signed ad-hoc and macOS asks again each time (Kivori then offers "Reset and ask
+every build is signed ad-hoc and macOS asks again each time (Solmarin then offers "Reset and ask
 again"). Details in [release.md](./release.md#signing-and-why-it-must-be-stable).
 Automation prompts may appear for the optional Spotify/Music observation fallback.
 
@@ -47,7 +47,7 @@ mute and native shortcuts still need a deliberate hands-on session.
 
 A local build does not require an Apple account. `APPLE_SIGNING_IDENTITY` enables Developer ID
 signing in the existing bundle script; without it the bundle is signed with a stable self-signed
-identity (`Kivori Dev` locally, `Kivori Release` in CI) so Accessibility approvals survive updates. Notarization is not yet implemented; locally built unsigned
+identity (`Solmarin Dev` locally, `Kivori Release` in CI) so Accessibility approvals survive updates. Notarization is not yet implemented; locally built unsigned
 or ad-hoc signed bundles are not evidence that Gatekeeper accepts a public release. Do not remove
 quarantine or disable Gatekeeper as a substitute for release verification.
 
@@ -92,7 +92,7 @@ On Andress-MacBook-Air, arm64 macOS 27.0.1 (26A434), with the working changes ba
   independently per OS, reject ambiguous / incompatible DMGs, and remain unavailable until the
   matching artifact is published. Server rendering does not initially link Mac visitors to EXEs.
 - Strict native Clippy, Rust formatting and diff whitespace checks passed.
-- `just bundle-macos` built `target/release/bundle/macos/Kivori.app` (34.80 MiB) and
+- `just bundle-macos` built `target/release/bundle/macos/Solmarin.app` (34.80 MiB) and
   `target/release/bundle/dmg/Kivori_0.2.1_aarch64.dmg` (13.30 MiB). The executable is arm64;
   bundled firmware, espflash, media helper and notices are present. The release-artifact guard
   passed (development controls absent, firmware marker present), and `hdiutil verify` passed.
@@ -111,7 +111,7 @@ establish multiple-device or hotplug coverage.
 
 
 Follow-up, 2026-10-30: GUI access was retried and remains blocked by the Computer Use trusted-service
-configuration. Read-only USB inspection found no compatible Pip (`303a:1001`) connected, and the
+configuration. Read-only USB inspection found no compatible Capstan (`303a:1001`) connected, and the
 available keychains have no Developer ID Application signing identity. GUI setup/Accessibility, physical
 controls/reconnect/power transitions and signed distribution therefore remain NOT RUN.
 
@@ -119,36 +119,36 @@ Follow-up, 2026-10-30 (packaged-app smoke from the terminal): screen capture and
 work from Claude Code, so the packaged app was driven without Computer Use; Accessibility cannot see
 the Tauri window, so windows are found by CoreGraphics window ID. With a temporarily removed config
 (restored byte-identical afterwards), the app started and showed setup step 1 of 6 ("Welcome to
-Kivori"). Quitting through the Quit Apple event then **failed** to quit cleanly: the app exited but
+Solmarin"). Quitting through the Quit Apple event then **failed** to quit cleanly: the app exited but
 the now-playing helper (`mediaremote-adapter.pl … stream`) stayed running, reparented to launchd.
 Cause: a macOS terminate (Quit Apple event, Cmd+Q, logout) reaches Tauri only as `RunEvent::Exit`,
 which did not run `AppState::shutdown()`, so the observer that reaps the helper was never dropped.
 SIGTERM, Force Quit and crashes skip shutdown entirely and orphaned it too.
 
 Fixed: `RunEvent::Exit` now runs the idempotent shutdown, and the stream helper runs behind a forked
-watcher holding a stdin pipe from Kivori; when Kivori dies by any route the pipe closes and the watcher
+watcher holding a stdin pipe from Solmarin; when Solmarin dies by any route the pipe closes and the watcher
 terminates the helper. Two unit tests cover the watcher (each fails when its mechanism is removed),
 the live MediaRemote observer test still streams and stops promptly, and `just macos-check`, strict
 Clippy and formatting pass. On the rebuilt bundle, quitting by Apple event, SIGTERM and SIGKILL each
-left no Kivori process. The setup screen was not re-captured on the rebuilt bundle because the
+left no Solmarin process. The setup screen was not re-captured on the rebuilt bundle because the
 display locked mid-run; it was captured later on the installed copy (below).
 
-Follow-up, 2026-10-30 (installed copy, `/Applications/Kivori.app`, driven with CoreGraphics clicks):
+Follow-up, 2026-10-30 (installed copy, `/Applications/Solmarin.app`, driven with CoreGraphics clicks):
 
-- Setup: fresh config shows step 1 of 6; Get started and Skip this step advance; with no Pip the
+- Setup: fresh config shows step 1 of 6; Get started and Skip this step advance; with no Capstan the
   plug-in step keeps Continue disabled. First row closed.
 - App icon: the macOS bundle had no icon (no `CFBundleIconFile`, generic icon in the Dock and in
   System Settings) because only Windows picked up a default. `tauri.release.macos.conf.json` now
   lists the icons; the rebuilt bundle carries `icon.icns` and System Settings shows it.
-- Denial: with Kivori's entry reset (`tccutil reset Accessibility id.immer.kivori`, the identifier at the time), Allow access
-  showed macOS's prompt; Deny left Kivori off in System Settings and the step at "not on yet" with
+- Denial: with Solmarin's entry reset (`tccutil reset Accessibility id.immer.kivori`, the identifier at the time), Allow access
+  showed macOS's prompt; Deny left Solmarin off in System Settings and the step at "not on yet" with
   Continue disabled.
-- Grant: switching Kivori on while the step was open turned it green by itself with Continue enabled.
-  In two earlier runs Kivori was switched on without the test's own action; that was not reproduced
-  when Deny was repeated and is not attributed to Kivori.
-- Revocation: removing the entry while Kivori runs is **not** seen until restart. Kivori calls
+- Grant: switching Solmarin on while the step was open turned it green by itself with Continue enabled.
+  In two earlier runs Solmarin was switched on without the test's own action; that was not reproduced
+  when Deny was repeated and is not attributed to Solmarin.
+- Revocation: removing the entry while Solmarin runs is **not** seen until restart. Solmarin calls
   `AXIsProcessTrusted()` fresh every second (permission step and the device-thread probe), but macOS
   keeps answering "trusted" to the running process; a relaunch reports "not on yet". The permission
   step now keeps polling after a grant (it previously stopped), so it follows macOS where macOS
   reports the change. The second row stays open: whether input posting actually stops before restart,
-  and how Kivori should report it, needs a session with Pip and a shortcut binding.
+  and how Solmarin should report it, needs a session with Capstan and a shortcut binding.

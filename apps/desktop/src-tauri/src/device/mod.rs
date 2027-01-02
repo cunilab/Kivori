@@ -1,7 +1,7 @@
 //! The desktop device connection manager (US1/US3).
 //!
 //! Discovery filtering, handshake verification, the connection state machine, heartbeat, and reconnect
-//! are all pure, host-testable logic driven by injected events (`cargo test -p kivori-desktop`). The
+//! are all pure, host-testable logic driven by injected events (`cargo test -p solmarin-desktop`). The
 //! concrete serial adapter (research R-5) and the async run loop that ties these together land with
 //! the runtime wiring; nothing in this module performs I/O.
 

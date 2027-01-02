@@ -1,20 +1,20 @@
-# Kivori platform, products, and release publishing
+# Solmarin platform, products, and release publishing
 
 Status: base implementation merged as PR #174; production HTTP 403 prompted the authenticated D1 snapshot follow-up, 2026-11-04.
 
-The branch implements catalog-linked KV-P1 presentation, compatible product URL/waitlist handling,
+The branch implements catalog-linked SLM-CP presentation, compatible product URL/waitlist handling,
 published changelog rendering, stable desktop download selection, bounded release caching and
 metadata reads, and draft-release metadata generation. The findings below describe the baseline.
 See the [website runbook](../apps/web/README.md#products-and-published-releases) for the implemented
 limits. The live feed's original failure remains unconfirmed until runtime verification after an
 approved deployment. The follow-up adds the narrow durable snapshot described below after confirming production HTTP 403; it uses the existing D1 database and Actions credentials.
 
-Desktop 0.3.1 / Pip firmware 0.1.4 is now [published](https://github.com/cunilab/Kivori/releases/tag/v0.3.1). Work continues on `feat/web-multiproduct-releases`.
+Desktop 0.3.1 / Capstan firmware 0.1.4 is now [published](https://github.com/cunilab/Kivori/releases/tag/v0.3.1). Work continues on `feat/web-multiproduct-releases`.
 
 ## Findings in the current system
 
-- The shared catalog already defines internal product `pip` (wire ID 1), model `KV-P1`, boards `rp2040-zero` (wire ID 2, the bundled firmware since #179) and `c3-supermini` (wire ID 1, legacy, no firmware). Its customer name is currently Kivori Pip. See [registry](../products/registry.toml) and [product](../products/pip/product.toml).
-- The website has a separate product record named simply Kivori, without a model or shared catalog reference: [product content](../apps/web/content/products/kivori.ts), [types](../apps/web/content/products/types.ts). Product cards use the common hero visual rather than product-selected art.
+- The shared catalog already defines internal product `capstan` (wire ID 1), model `SLM-CP`, boards `rp2040-zero` (wire ID 2, the bundled firmware since #179) and `c3-supermini` (wire ID 1, legacy, no firmware). Its customer name is currently Solmarin Capstan. See [registry](../products/registry.toml) and [product](../products/capstan/product.toml).
+- The website has a separate product record named simply Solmarin, without a model or shared catalog reference: [product content](../apps/web/content/products/solmarin.ts), [types](../apps/web/content/products/types.ts). Product cards use the common hero visual rather than product-selected art.
 - [The release loader](../apps/web/lib/releases.ts) reads GitHub at runtime. It excludes drafts, but includes prereleases and has no desktop tag-family filter. A future firmware-only GitHub Release could therefore become the website's apparent latest app version. Only the first 20 releases are requested, so future filtering and history also need pagination.
 - [Website notes](../apps/web/lib/release-notes.ts) explicitly ignore the GitHub body. Only 0.1.0 has curated notes; other versions show a generic fallback. Firmware versions are absent from the web release model, although [release tooling](../scripts/release-info.mjs) already obtains them from the shared catalog.
 - [GitHub response caching](../apps/web/lib/github-cache.ts) uses 600-second per-isolate memory and Workers Cache API entries. Stale fallback exists only in an isolate that previously fetched successfully; there is no durable last-known-good release snapshot.
@@ -24,17 +24,17 @@ Desktop 0.3.1 / Pip firmware 0.1.4 is now [published](https://github.com/cunilab
 
 ## Recommended product and version model
 
-Use Kivori as the shared platform/app brand and KV-P1 as the first device's public model name. Present the page title as **Kivori KV-P1** and the selector as **KV-P1**. Preserve `pip`, numeric IDs, firmware directories, and existing tags; changing marketing presentation does not require a protocol migration. Changing the shared customer name used by the desktop app is a separate coordinated decision.
+Use Solmarin as the shared platform/app brand and SLM-CP as the first device's public model name. Present the page title as **Solmarin SLM-CP** and the selector as **SLM-CP**. Preserve `capstan`, numeric IDs, firmware directories, and existing tags; changing marketing presentation does not require a protocol migration. Changing the shared customer name used by the desktop app is a separate coordinated decision.
 
 | Concept | Current example | Website treatment |
 | --- | --- | --- |
-| Platform/app | Kivori desktop 0.3.1 | One shared download per supported OS/architecture |
-| Product model | KV-P1 | Product page, selected visual, specifications, support status |
-| Firmware target | `pip` / `rp2040-zero` (0.1.4 was built for `c3-supermini`) | Model-specific firmware information, updated through the desktop app |
+| Platform/app | Solmarin desktop 0.3.1 | One shared download per supported OS/architecture |
+| Product model | SLM-CP | Product page, selected visual, specifications, support status |
+| Firmware target | `capstan` / `rp2040-zero` (0.1.4 was built for `c3-supermini`) | Model-specific firmware information, updated through the desktop app |
 | Hardware revision | Catalog board identity | Compatibility information when needed; not an app version |
 | Wire protocol | 0.3 | Internal compatibility contract; not the customer-facing firmware version |
 
-App and firmware versions advance independently. Show **“Kivori app 0.3.1 · KV-P1 bundled firmware 0.1.4”**, rather than one ambiguous product version. Use “bundled firmware” until independent firmware releases actually exist. Do not infer compatibility or minimum app versions by comparing unrelated version numbers.
+App and firmware versions advance independently. Show **“Solmarin app 0.3.1 · SLM-CP bundled firmware 0.1.4”**, rather than one ambiguous product version. Use “bundled firmware” until independent firmware releases actually exist. Do not infer compatibility or minimum app versions by comparing unrelated version numbers.
 
 Reuse the shared catalog for identity, model, and art references; retain editorial descriptions/specifications in website content keyed by catalog identity. Do not copy firmware version strings into marketing content. Validate unknown/duplicate product references during the build. A second product should add a catalog-linked content entry, not another download implementation.
 
@@ -63,7 +63,7 @@ Cloudflare Cache API entries are local to a data center. Calling `cache.delete` 
 ## Implementation sequence and acceptance
 
 1. **Release reliability:** identify the deployed build and Worker-side upstream status; fix the actual feed failure. Verify live 0.3.1 Windows and Apple Silicon downloads, error versus empty UI, and stable/beta selection. Preserve first-party streaming and leak checks.
-2. **Product presentation:** connect website content to catalog identity; show KV-P1 with its product visual and retain the old URL redirect. Verify model-specific content, unknown-product handling, and catalog-triggered web builds.
+2. **Product presentation:** connect website content to catalog identity; show SLM-CP with its product visual and retain the old URL redirect. Verify model-specific content, unknown-product handling, and catalog-triggered web builds.
 3. **Metadata and notes:** generate the release metadata during draft creation; consume it for model firmware summaries and shared release history. Verify exact-commit versions, multiple-product fixtures, safe notes, older releases, and no mixing of app/firmware tag families.
 4. **Freshness, if required:** add the chosen event refresh plus reconciliation only after deciding the latency/outage requirement. Verify duplicate/out-of-order events, missed refresh recovery, publication edits/withdrawal, invalid metadata, and upstream failures. Check the deployed site after publication rather than equating a green release workflow with a successful web update.
 
@@ -71,7 +71,7 @@ No second product, CMS, separate application per device, generic firmware downlo
 
 ## Research basis
 
-These are recommendations for Kivori drawn from the repository and primary documentation, not rules imposed by the examples.
+These are recommendations for Solmarin drawn from the repository and primary documentation, not rules imposed by the examples.
 
 - [Logi Options+](https://www.logitech.com/en-us/software/logi-options-plus) and its [device capability matrix](https://support.logi.com/hc/en-gb/articles/25528092585879-Supported-devices-Logi-Options) demonstrate a shared application with device-specific support. This supports the platform/product split without implying every product has the same features.
 - [GitHub Releases API](https://docs.github.com/en/rest/releases/releases) is repository-scoped; tags without GitHub Releases are not release-list entries. Product-specific selection must be explicit.

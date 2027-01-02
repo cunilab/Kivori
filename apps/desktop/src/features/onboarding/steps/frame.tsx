@@ -14,19 +14,12 @@ export function StepFrame({
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   return (
-    <section aria-labelledby="onboarding-step-title" className="space-y-5">
-      <div className="space-y-1.5">
-        <h1
-          id="onboarding-step-title"
-          ref={heading}
-          tabIndex={-1}
-          className="text-2xl font-semibold tracking-tight outline-none"
-        >
-          {title}
-        </h1>
-        {body ? <p className="max-w-prose text-sm text-muted-foreground">{body}</p> : null}
-      </div>
-      {children}
-    </section>
+    <>
+      <h1 ref={heading} tabIndex={-1}>
+        {title}
+      </h1>
+      {body ? <p>{body}</p> : null}
+      <div className="setup__middle">{children}</div>
+    </>
   );
 }

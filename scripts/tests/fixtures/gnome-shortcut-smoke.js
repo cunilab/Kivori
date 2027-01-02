@@ -15,8 +15,8 @@ if (ARGV[0] === 'prepare') {
   identity.save(identity._record);
   identity.pause();
 } else {
-  const bus = 'id.cunilab.KivoriFocus';
-  const path = '/id/cunilab/KivoriFocus';
+  const bus = 'id.cunilab.SolmarinFocus';
+  const path = '/id/cunilab/SolmarinFocus';
   const call = async (method, signature, args, result) => {
     const reply = await Gio.DBus.session.call(
       bus,
@@ -42,11 +42,11 @@ if (ARGV[0] === 'prepare') {
     );
   const events = [];
   let passed = false;
-  const app = new Gtk.Application({ application_id: 'id.cunilab.KivoriShortcutSmoke' });
+  const app = new Gtk.Application({ application_id: 'id.cunilab.SolmarinShortcutSmoke' });
   app.connect('activate', () => {
     const window = new Gtk.ApplicationWindow({
       application: app,
-      title: 'Kivori shortcut smoke',
+      title: 'Solmarin shortcut smoke',
       default_width: 400,
       default_height: 200,
     });

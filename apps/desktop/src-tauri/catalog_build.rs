@@ -115,7 +115,7 @@ pub fn firmware_paths(
 ) -> Result<Vec<PathBuf>, CatalogError> {
     match (legacy, manifest) {
         (Some(_), Some(_)) => Err(CatalogError(
-            "set only one of KIVORI_FIRMWARE_PATH and KIVORI_FIRMWARE_MANIFEST".into(),
+            "set only one of SOLMARIN_FIRMWARE_PATH and SOLMARIN_FIRMWARE_MANIFEST".into(),
         )),
         (Some(path), None) => Ok(vec![PathBuf::from(path)]),
         (None, Some(path)) => {
@@ -227,7 +227,7 @@ mod tests {
 
     fn product(id: &str) -> String {
         format!(
-            "display_name = \"Test {id}\\nwith \\\"quotes\\\"\"\nshort_name = \"Test\"\nmodel = \"KV-T1\"\nrequired_capabilities = []\n\
+            "display_name = \"Test {id}\\nwith \\\"quotes\\\"\"\nshort_name = \"Test\"\nmodel = \"SLM-T1\"\nrequired_capabilities = []\n\
              [boards.test-board]\ndisplay_name = \"Test board\"\nflash = \"uf2\"\nusb = [\"1234:5678\"]\n\
              [boards.test-board.firmware]\ncrate = \"firmware/{id}\"\nartifact = \"target/image\"\nmin_protocol = \"0.1\"\n"
         )
@@ -239,10 +239,10 @@ mod tests {
         fs::create_dir(&products).unwrap();
         fs::write(
             products.join("registry.toml"),
-            "[products]\npip = 1\nlada = 2\nreserved = 3\n[boards]\ntest-board = 1\n",
+            "[products]\ncapstan = 1\nlada = 2\nreserved = 3\n[boards]\ntest-board = 1\n",
         )
         .unwrap();
-        add_product(root.path(), "pip");
+        add_product(root.path(), "capstan");
         root
     }
 
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(one.products().len(), 1);
         add_product(root.path(), "lada");
         let mut art_assertions = String::new();
-        for (index, id) in ["lada", "pip"].iter().enumerate() {
+        for (index, id) in ["capstan", "lada"].iter().enumerate() {
             let bytes = crate::platform::png::encode_rgba(1, 1, &[index as u8, 1, 2, 255]).unwrap();
             let directory = root.path().join("products").join(id);
             fs::write(directory.join("unit.png"), &bytes).unwrap();
@@ -277,8 +277,8 @@ mod tests {
             .unwrap();
             art_assertions.push_str(&format!("assert_eq!(PRODUCT_ART[{index}].0, {id:?}); assert_eq!(PRODUCT_ART[{index}].1, &{bytes:?});"));
         }
-        let expected_pip =
-            fs::read_to_string(root.path().join("products/pip/product.toml")).unwrap();
+        let expected_capstan =
+            fs::read_to_string(root.path().join("products/capstan/product.toml")).unwrap();
         let (catalog, source) =
             generate(&root.path().join("products"), &root.path().join("out")).unwrap();
         assert_eq!(
@@ -287,7 +287,7 @@ mod tests {
                 .iter()
                 .map(|p| p.id.as_str())
                 .collect::<Vec<_>>(),
-            ["lada", "pip"]
+            ["capstan", "lada"]
         );
         assert!(catalog.product("reserved").is_none());
         assert_eq!(
@@ -298,13 +298,13 @@ mod tests {
         );
 
         // Snapshot bytes must survive source art removal before compilation.
-        for id in ["lada", "pip"] {
+        for id in ["lada", "capstan"] {
             fs::remove_file(root.path().join("products").join(id).join("unit.png")).unwrap();
         }
         // Compile the actual generated constants, including quoted/newline metadata, outside
         // shipping discovery. This checks emission rather than a second implementation of it.
         let harness = root.path().join("embedded.rs");
-        fs::write(&harness, format!("{source}\nfn main() {{ assert!(REGISTRY.contains(\"reserved\")); assert_eq!(PRODUCT_FILES.len(), 2); assert_eq!(PRODUCT_FILES[0].0, \"lada\"); assert_eq!(PRODUCT_FILES[1], (\"pip\", {:?})); assert_eq!(PRODUCT_ART.len(), 2); {art_assertions} }}", expected_pip)).unwrap();
+        fs::write(&harness, format!("{source}\nfn main() {{ assert!(REGISTRY.contains(\"reserved\")); assert_eq!(PRODUCT_FILES.len(), 2); assert_eq!(PRODUCT_FILES[0], (\"capstan\", {:?})); assert_eq!(PRODUCT_FILES[1].0, \"lada\"); assert_eq!(PRODUCT_ART.len(), 2); {art_assertions} }}", expected_capstan)).unwrap();
         let binary = root
             .path()
             .join(format!("embedded{}", std::env::consts::EXE_SUFFIX));
@@ -349,13 +349,15 @@ mod tests {
             match case {
                 "unknown" => add_product(root.path(), "unregistered"),
                 "malformed" => {
-                    fs::write(products.join("pip/product.toml"), "not valid = [").unwrap()
+                    fs::write(products.join("capstan/product.toml"), "not valid = [").unwrap()
                 }
-                "missing" => fs::remove_file(products.join("pip/product.toml")).unwrap(),
+                "missing" => fs::remove_file(products.join("capstan/product.toml")).unwrap(),
                 "stray" => fs::write(products.join("typo.toml"), product("lada")).unwrap(),
                 "registry" => fs::remove_file(products.join("registry.toml")).unwrap(),
-                "empty" => fs::remove_dir_all(products.join("pip")).unwrap(),
-                "invalid-id" => fs::rename(products.join("pip"), products.join("Pip")).unwrap(),
+                "empty" => fs::remove_dir_all(products.join("capstan")).unwrap(),
+                "invalid-id" => {
+                    fs::rename(products.join("capstan"), products.join("Capstan")).unwrap()
+                }
                 _ => unreachable!(),
             }
             assert!(
@@ -384,13 +386,13 @@ mod tests {
     #[test]
     fn presentation_must_fit_the_desktop_ipc_limit() {
         for (old, replacement) in [
-            ("Test pip", "X".repeat(97)),
-            ("Test pip", "😀".repeat(49)),
-            ("KV-T1", format!("KV-{}", "X".repeat(94))),
+            ("Test capstan", "X".repeat(97)),
+            ("Test capstan", "😀".repeat(49)),
+            ("SLM-T1", format!("SLM-{}", "X".repeat(94))),
         ] {
             let root = fixture();
-            let path = root.path().join("products/pip/product.toml");
-            fs::write(path, product("pip").replace(old, &replacement)).unwrap();
+            let path = root.path().join("products/capstan/product.toml");
+            fs::write(path, product("capstan").replace(old, &replacement)).unwrap();
             let error =
                 generate(&root.path().join("products"), &root.path().join("out")).unwrap_err();
             assert!(error.0.contains("IPC limit"), "{error}");
@@ -400,10 +402,10 @@ mod tests {
     #[test]
     fn missing_declared_art_is_refused() {
         let root = fixture();
-        let path = root.path().join("products/pip/product.toml");
+        let path = root.path().join("products/capstan/product.toml");
         fs::write(
             path,
-            product("pip").replace(
+            product("capstan").replace(
                 "required_capabilities = []",
                 "image = \"art.png\"\nrequired_capabilities = []",
             ),
@@ -421,7 +423,7 @@ mod tests {
             let root = fixture();
             let products = root.path().join("products");
             match case {
-                "directory" => symlink(products.join("pip"), products.join("lada")).unwrap(),
+                "directory" => symlink(products.join("capstan"), products.join("lada")).unwrap(),
                 "registry" => {
                     fs::rename(
                         products.join("registry.toml"),
@@ -436,13 +438,13 @@ mod tests {
                 }
                 "product" => {
                     fs::rename(
-                        products.join("pip/product.toml"),
+                        products.join("capstan/product.toml"),
                         root.path().join("product.toml"),
                     )
                     .unwrap();
                     symlink(
                         root.path().join("product.toml"),
-                        products.join("pip/product.toml"),
+                        products.join("capstan/product.toml"),
                     )
                     .unwrap();
                 }
@@ -479,9 +481,9 @@ mod tests {
         .unwrap();
         let (catalog, _) =
             generate(&root.path().join("products"), &root.path().join("out")).unwrap();
-        // pip is second in catalog order, but each image still selects its own crate.
+        // capstan is second in catalog order, but each image still selects its own crate.
         for (product, version, protocol, crate_id) in
-            [(1, "0.1.0", "0.1", "pip"), (2, "0.2.0", "0.2", "lada")]
+            [(1, "0.1.0", "0.1", "capstan"), (2, "0.2.0", "0.2", "lada")]
         {
             let bytes = image(product, 1, version, protocol);
             let parsed = FirmwareImage::parse(&bytes).unwrap();

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Button } from '@kivori/ui/components/button';
+import { Act } from '@/components/solmarin/parts';
 import { strings } from '@/lib/i18n/strings';
 import type { UsageDisplaySettings } from './settings';
 
@@ -10,14 +10,14 @@ export function SettingsError({
 }): ReactElement | null {
   if (!error) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive p-3 text-sm">
-      <p role="alert" className="min-w-0 break-words">
+    <div className="inset">
+      <p role="alert" className="bad">
         {error}
       </p>
       {!settings && (
-        <Button variant="outline" size="sm" disabled={retrying} onClick={retryLoad}>
+        <Act disabled={retrying} onClick={retryLoad}>
           {strings.usageDisplay.retryLoad}
-        </Button>
+        </Act>
       )}
     </div>
   );

@@ -89,7 +89,7 @@ fn open_splash(app: &AppHandle) -> bool {
         current_phase(app).token()
     );
     let built = WebviewWindowBuilder::new(app, SPLASH, WebviewUrl::App(url.into()))
-        .title("Kivori")
+        .title("Solmarin")
         .inner_size(280.0, 240.0)
         .decorations(false)
         .resizable(false)

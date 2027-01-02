@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use kivori_model::desk::{ActionKind, FeedbackKind};
-use kivori_model::input::Direction;
+use solmarin_model::desk::{ActionKind, FeedbackKind};
+use solmarin_model::input::Direction;
 
 use super::catalog::ActionToken;
 use crate::action::volume::apply_step;
@@ -77,6 +77,9 @@ pub enum Action {
     /// back exactly. `app` is an app's volume, `None` the system's. Only the Test button produces
     /// it; no slot binds it.
     VolumeNudge { app: Option<String> },
+    /// The on-screen knob: moves a volume by `detents` steps and leaves it there. Positive is
+    /// clockwise. Only the desktop window produces it; no slot binds it.
+    VolumeTurn { app: Option<String>, detents: i8 },
     /// Run a user macro's steps in order.
     Macro(Arc<Macro>),
     /// Switch the screen between the views chosen under Display. The desk runs this by calling
@@ -97,7 +100,9 @@ impl Action {
             Action::Shortcut(_) => ActionKind::Shortcut,
             Action::Launch(_) => ActionKind::Launch,
             Action::AppMute { .. } => ActionKind::Mute,
-            Action::AppVolumeStep { .. } | Action::VolumeNudge { .. } => ActionKind::Volume,
+            Action::AppVolumeStep { .. }
+            | Action::VolumeNudge { .. }
+            | Action::VolumeTurn { .. } => ActionKind::Volume,
             Action::Macro(m) => m
                 .actions()
                 .next()
@@ -121,10 +126,12 @@ impl Action {
             Action::Shortcut(_) => ActionToken::Shortcut,
             Action::Launch(_) => ActionToken::Launch,
             Action::AppMute { .. } => ActionToken::AppMute,
-            Action::AppVolumeStep { .. } | Action::VolumeNudge { app: Some(_) } => {
-                ActionToken::AppVolume
+            Action::AppVolumeStep { .. }
+            | Action::VolumeNudge { app: Some(_) }
+            | Action::VolumeTurn { app: Some(_), .. } => ActionToken::AppVolume,
+            Action::VolumeNudge { app: None } | Action::VolumeTurn { app: None, .. } => {
+                ActionToken::Volume
             }
-            Action::VolumeNudge { app: None } => ActionToken::Volume,
             Action::Macro(_) => ActionToken::Macro,
             Action::SwitchView => ActionToken::SwitchView,
         }
@@ -144,12 +151,13 @@ impl Action {
             | Action::AppMute { .. }
             | Action::AppVolumeStep { .. }
             | Action::VolumeNudge { .. }
+            | Action::VolumeTurn { .. }
             | Action::SwitchView => true,
             Action::Shortcut(_) | Action::Launch(_) | Action::Macro(_) => false,
         }
     }
 
-    /// Whether running this makes Kivori press keys, which macOS allows only with the
+    /// Whether running this makes Solmarin press keys, which macOS allows only with the
     /// Accessibility permission. Media keys do not: macOS sends them through the player directly
     /// (the key event is only a fallback), and volume, mute and launching never press keys.
     #[must_use]
@@ -166,6 +174,7 @@ impl Action {
             | Action::AppMute { .. }
             | Action::AppVolumeStep { .. }
             | Action::VolumeNudge { .. }
+            | Action::VolumeTurn { .. }
             | Action::SwitchView => false,
         }
     }
@@ -180,7 +189,9 @@ impl Action {
             Action::ToggleMute | Action::AppMute { .. } => "Mute".into(),
             Action::ToggleMicMute => "Mic".into(),
             Action::SwitchView => "View".into(),
-            Action::AppVolumeStep { .. } | Action::VolumeNudge { .. } => "Volume".into(),
+            Action::AppVolumeStep { .. }
+            | Action::VolumeNudge { .. }
+            | Action::VolumeTurn { .. } => "Volume".into(),
             Action::Macro(m) => m.name.clone(),
             Action::Shortcut(shortcut) => shortcut.to_string(),
             // An app name, not a path.
@@ -336,30 +347,30 @@ pub fn execute(action: &Action, platform: &Platform) -> Outcome {
     )
 }
 
-pub enum BuoyOutcome {
-    Ready(kivori_protocol::buoy::displays::ControlStatus),
+pub enum BobberOutcome {
+    Ready(solmarin_protocol::bobber::displays::ControlStatus),
     WaitForLock,
-    WaitForMedia(Option<kivori_model::desk::MediaStatus>, Instant),
+    WaitForMedia(Option<solmarin_model::desk::MediaStatus>, Instant),
 }
 
 /// Runs a display control under the same session guard and input rules as other desk actions.
-pub fn execute_buoy(
-    kind: kivori_protocol::buoy::displays::ControlKind,
+pub fn execute_bobber(
+    kind: solmarin_protocol::bobber::displays::ControlKind,
     platform: &Platform,
     current: Arc<dyn Fn() -> bool + Send + Sync>,
-) -> BuoyOutcome {
-    use kivori_protocol::buoy::displays::{ControlKind, ControlStatus};
+) -> BobberOutcome {
+    use solmarin_protocol::bobber::displays::{ControlKind, ControlStatus};
     if !current() {
-        return BuoyOutcome::Ready(ControlStatus::Unconfirmed);
+        return BobberOutcome::Ready(ControlStatus::Unconfirmed);
     }
     let action = match kind {
         ControlKind::PlayPause => Action::PlayPause,
         ControlKind::Microphone => Action::ToggleMicMute,
         ControlKind::Lock => {
-            return match crate::platform::buoy::request_lock(current.as_ref()) {
-                Some(true) => BuoyOutcome::WaitForLock,
-                Some(false) => BuoyOutcome::Ready(ControlStatus::Unconfirmed),
-                None => BuoyOutcome::Ready(ControlStatus::Unavailable),
+            return match crate::platform::bobber::request_lock(current.as_ref()) {
+                Some(true) => BobberOutcome::WaitForLock,
+                Some(false) => BobberOutcome::Ready(ControlStatus::Unconfirmed),
+                None => BobberOutcome::Ready(ControlStatus::Unavailable),
             }
         }
     };
@@ -377,7 +388,7 @@ pub fn execute_buoy(
     );
     let status = match (kind, outcome.kind) {
         (ControlKind::PlayPause, FeedbackKind::Triggered) => {
-            return BuoyOutcome::WaitForMedia(before, Instant::now());
+            return BobberOutcome::WaitForMedia(before, Instant::now());
         }
         (ControlKind::Microphone, FeedbackKind::StateConfirmed) => {
             match platform
@@ -393,7 +404,7 @@ pub fn execute_buoy(
         }
         _ => ControlStatus::Unconfirmed,
     };
-    BuoyOutcome::Ready(status)
+    BobberOutcome::Ready(status)
 }
 
 /// Carries the session and original target through worker and main-thread queueing.
@@ -500,6 +511,7 @@ fn execute_while(
             }
         }
         Action::VolumeNudge { app } => nudge_volume(platform, app.as_deref()),
+        Action::VolumeTurn { app, detents } => turn_volume(platform, app.as_deref(), *detents),
         Action::Shortcut(shortcut) => {
             match platform.synth.send_shortcut(shortcut, input_guard(true)) {
                 Ok(()) => Outcome::of(FeedbackKind::Triggered),
@@ -557,36 +569,43 @@ fn toggle_mic_mute(mic: &dyn MicBackend, guard: InputGuard) -> Outcome {
     }
 }
 
-/// A rotate test: one detent clockwise, then back to exactly where the volume was, so the net
-/// change is zero. At the top, where a clockwise detent would be absorbed, it goes down first.
-/// `app` is one app's volume, `None` the system volume. The outcome is the restore's read-back.
-fn nudge_volume(platform: &Platform, app: Option<&str>) -> Outcome {
+/// Reads one app's volume, or the system volume for `None`. `None` when it cannot be controlled or
+/// read right now.
+fn read_volume(platform: &Platform, app: Option<&str>) -> Option<u8> {
     let available = match app {
         Some(_) => platform.app_volume.availability(),
         None => platform.volume.availability(),
     };
     if !matches!(available, ActionAvailability::Available { .. }) {
-        return Outcome::error();
+        return None;
     }
-    let current = match app {
+    match app {
         Some(app) => platform.app_volume.read(app).ok(),
         None => platform.volume.read().ok(),
-    };
-    let Some(current) = current else {
+    }
+}
+
+/// Writes one app's volume, or the system volume for `None`, and returns what the OS read back.
+/// `Err(true)`: the write landed but its read-back could not be observed.
+fn write_volume(platform: &Platform, app: Option<&str>, percent: u8) -> Result<u8, bool> {
+    match app {
+        Some(app) => platform
+            .app_volume
+            .set(app, percent)
+            .map_err(|error| error == AppVolumeError::ReadBackUnavailable),
+        None => platform
+            .volume
+            .set(percent)
+            .map_err(|error| matches!(error, BackendError::ReadBackUnavailable)),
+    }
+}
+
+/// A rotate test: one detent clockwise, then back to exactly where the volume was, so the net
+/// change is zero. At the top, where a clockwise detent would be absorbed, it goes down first.
+/// `app` is one app's volume, `None` the system volume. The outcome is the restore's read-back.
+fn nudge_volume(platform: &Platform, app: Option<&str>) -> Outcome {
+    let Some(current) = read_volume(platform, app) else {
         return Outcome::error();
-    };
-    // `Err(true)`: the write landed but its read-back could not be observed.
-    let set = |percent: u8| -> Result<u8, bool> {
-        match app {
-            Some(app) => platform
-                .app_volume
-                .set(app, percent)
-                .map_err(|error| error == AppVolumeError::ReadBackUnavailable),
-            None => platform
-                .volume
-                .set(percent)
-                .map_err(|error| matches!(error, BackendError::ReadBackUnavailable)),
-        }
     };
     let (up, absorbed) = apply_step(current, Direction::Cw);
     let first = if absorbed {
@@ -595,14 +614,37 @@ fn nudge_volume(platform: &Platform, app: Option<&str>) -> Outcome {
         up
     };
     let mut known = true;
-    match set(first) {
+    match write_volume(platform, app, first) {
         Ok(_) => {}
         Err(true) => known = false,
         Err(false) => return Outcome::error(),
     }
-    match set(current) {
+    match write_volume(platform, app, current) {
         Ok(observed) if observed == current && known => Outcome::of(FeedbackKind::StateConfirmed),
         Ok(observed) if observed == current => Outcome::of(FeedbackKind::Unverified),
+        Ok(_) | Err(false) => Outcome::error(),
+        Err(true) => Outcome::of(FeedbackKind::Unverified),
+    }
+}
+
+/// The on-screen knob: `detents` steps from where the volume is now, clamped like the real knob.
+/// At the end of the range there is nothing to write, and the read already observed the result.
+fn turn_volume(platform: &Platform, app: Option<&str>, detents: i8) -> Outcome {
+    let Some(current) = read_volume(platform, app) else {
+        return Outcome::error();
+    };
+    let direction = if detents >= 0 {
+        Direction::Cw
+    } else {
+        Direction::Ccw
+    };
+    let next =
+        (0..detents.unsigned_abs()).fold(current, |percent, _| apply_step(percent, direction).0);
+    if next == current {
+        return Outcome::of(FeedbackKind::StateConfirmed);
+    }
+    match write_volume(platform, app, next) {
+        Ok(observed) if observed == next => Outcome::of(FeedbackKind::StateConfirmed),
         Ok(_) | Err(false) => Outcome::error(),
         Err(true) => Outcome::of(FeedbackKind::Unverified),
     }
@@ -729,7 +771,7 @@ type Request = (
     Option<TestReply>,
 );
 
-/// Runs actions one at a time on a `kivori-actions` thread, so a slow action never stalls the
+/// Runs actions one at a time on a `solmarin-actions` thread, so a slow action never stalls the
 /// device link. Dropping it stops the thread after the action in progress.
 ///
 /// The queue is single, so a slow launch delays everything behind it. A request carrying a
@@ -755,7 +797,7 @@ impl ActionWorker {
         let current = Arc::clone(&epoch);
         let foreground = Arc::clone(&platform.foreground);
         let thread = std::thread::Builder::new()
-            .name("kivori-actions".to_string())
+            .name("solmarin-actions".to_string())
             .spawn(move || {
                 while let Ok((id, stamped, deadline, start, action, reply)) = request_rx.recv() {
                     if stamped != current.load(Ordering::SeqCst) {
@@ -867,7 +909,7 @@ mod tests {
         ActionAvailability, FakeAppVolumeBackend, FakeForeground, FakeInputSynth,
         FakeMediaObserver, FakeMicBackend, FakeMicQuirk, FakeVolumeBackend,
     };
-    use kivori_model::desk::MediaStatus;
+    use solmarin_model::desk::MediaStatus;
     use std::sync::atomic::AtomicBool;
 
     fn platform(
@@ -1127,8 +1169,8 @@ mod tests {
     }
 
     #[test]
-    fn a_buoy_request_that_ends_while_the_microphones_are_read_writes_nothing() {
-        use kivori_protocol::buoy::displays::{ControlKind, ControlStatus};
+    fn a_bobber_request_that_ends_while_the_microphones_are_read_writes_nothing() {
+        use solmarin_protocol::bobber::displays::{ControlKind, ControlStatus};
         let over = Arc::new(AtomicBool::new(false));
         let mic = Arc::new(SlowMic {
             inner: FakeMicBackend::new().with_device("Built-in", FakeMicQuirk::Works),
@@ -1140,8 +1182,8 @@ mod tests {
         };
         let current = Arc::new(move || !over.load(Ordering::SeqCst));
         assert!(matches!(
-            execute_buoy(ControlKind::Microphone, &p, current),
-            BuoyOutcome::Ready(ControlStatus::Unconfirmed)
+            execute_bobber(ControlKind::Microphone, &p, current),
+            BobberOutcome::Ready(ControlStatus::Unconfirmed)
         ));
         assert_eq!(mic.inner.devices().unwrap()[0].mute, MicMute::Live);
     }
@@ -1323,6 +1365,39 @@ mod tests {
         assert!(nudge(None).is_system());
         assert_eq!(nudge(None).token(), ActionToken::Volume);
         assert_eq!(nudge(Some(SPOTIFY)).token(), ActionToken::AppVolume);
+    }
+
+    #[test]
+    fn the_on_screen_knob_moves_a_volume_and_leaves_it_there() {
+        let turn = |app: Option<&str>, detents| Action::VolumeTurn {
+            app: app.map(Into::into),
+            detents,
+        };
+        let p = app_platform(FakeAppVolumeBackend::new().with_session(SPOTIFY, 97));
+        // Up three steps of two, then down one.
+        assert_eq!(kind(&turn(None, 3), &p), FeedbackKind::StateConfirmed);
+        assert_eq!(p.volume.read(), Ok(46));
+        assert_eq!(kind(&turn(None, -1), &p), FeedbackKind::StateConfirmed);
+        assert_eq!(p.volume.read(), Ok(44));
+        // It stops at the end of the range, and staying there is still the asked-for state.
+        assert_eq!(
+            kind(&turn(Some(SPOTIFY), 20), &p),
+            FeedbackKind::StateConfirmed
+        );
+        assert_eq!(p.app_volume.read(SPOTIFY), Ok(100));
+        assert_eq!(
+            kind(&turn(Some(SPOTIFY), 1), &p),
+            FeedbackKind::StateConfirmed
+        );
+        assert_eq!(p.volume.read(), Ok(44), "the system volume is not touched");
+        assert_eq!(kind(&turn(Some("gone.exe"), 1), &p), FeedbackKind::Error);
+        assert!(turn(None, 1).is_system());
+        assert_eq!(turn(None, 1).token(), ActionToken::Volume);
+        assert_eq!(turn(Some(SPOTIFY), 1).token(), ActionToken::AppVolume);
+
+        let p =
+            app_platform(FakeAppVolumeBackend::unreadable_after_write().with_session(SPOTIFY, 50));
+        assert_eq!(kind(&turn(Some(SPOTIFY), 1), &p), FeedbackKind::Unverified);
     }
 
     #[test]

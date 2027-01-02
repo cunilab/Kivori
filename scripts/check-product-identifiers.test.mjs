@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { checkProductIdentifiers, withoutRustTests } from './check-product-identifiers.mjs';
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'kivori identifier guard '));
+  const root = mkdtempSync(join(tmpdir(), 'solmarin identifier guard '));
   const put = (path, text) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
@@ -25,8 +25,8 @@ function fixture() {
   put(
     'products/lada/product.toml',
     `short_name = "Beacon"
-display_name = "Kivori Beacon"
-model = "KV-L2"
+display_name = "Solmarin Beacon"
+model = "SLM-L2"
 [boards.rp-zero]
 display_name = "RP Zero"
 [boards.rp-zero.firmware]
@@ -59,11 +59,11 @@ test('catalog ids, names, models, boards, reservations and separator/camel varia
   usingFixture(({ root, put }) => {
     const forms = [
       'lada',
-      'PIP',
+      'CAPSTAN',
       'Beacon',
-      'KV-L2',
-      'kv_l2',
-      'KVL2',
+      'SLM-L2',
+      'slm_l2',
+      'SLML2',
       'RP Zero',
       'rp_zero',
       'RPZero',
@@ -75,7 +75,7 @@ test('catalog ids, names, models, boards, reservations and separator/camel varia
     for (const text of forms) {
       put('apps/desktop/src/view.ts', `const value = '${text}';\n`);
       const { violations } = checkProductIdentifiers(root);
-      expect(violations.length > 0).toBe(text !== 'PIP'); // Terms come from this catalog, not the shipping one.
+      expect(violations.length > 0).toBe(text !== 'CAPSTAN'); // Terms come from this catalog, not the shipping one.
     }
   }));
 
@@ -83,7 +83,7 @@ test('ordinary pipeline/pipe names and brand-level text stay clear', () =>
   usingFixture(({ root, put }) => {
     put(
       'apps/desktop/src/view.ts',
-      'const names = ["Kivori", "RotaryPipeline", "SimPipe", "BrokenPipe", "BROKEN_PIPE", "ladder"];\n',
+      'const names = ["Solmarin", "RotaryPipeline", "SimPipe", "BrokenPipe", "BROKEN_PIPE", "ladder"];\n',
     );
     expect(checkProductIdentifiers(root).violations).toEqual([]);
   }));
@@ -112,7 +112,7 @@ test('test paths, vendor, docs, firmware and unrelated worktrees are outside the
       'firmware/lada/src/main.rs',
       '.claude/worktrees/other/src/view.ts',
     ])
-      put(path, 'Beacon lada KV-L2');
+      put(path, 'Beacon lada SLM-L2');
     put('apps/desktop/src/view.ts', 'const name = "neutral";');
     expect(checkProductIdentifiers(root).violations).toEqual([]);
   }));
@@ -244,9 +244,9 @@ test('approved filenames still have their source scanned and unused approvals fa
     policy([filename, symbol]);
     put(path, 'let frame = LadaUsage;');
     expect(checkProductIdentifiers(root).violations).toEqual([]);
-    put(path, 'let product = "KV-L2";');
+    put(path, 'let product = "SLM-L2";');
     expect(checkProductIdentifiers(root).violations).toEqual([
-      expect.stringContaining(`${path}:1: kv l2:`),
+      expect.stringContaining(`${path}:1: slm l2:`),
       expect.stringContaining('unused symbol LadaUsage'),
     ]);
     policy([{ ...filename, filename: 'apps/desktop/src/lada-other.rs' }]);
@@ -270,7 +270,7 @@ test('new exception types reject duplicate, unscoped, wildcard and identity entr
       [{ ...rule, paths: ['apps/desktop/src/../../web/src/view.rs'] }],
       [{ ...rule, symbol: 'Lada*' }],
       [{ ...rule, symbol: 'lada' }],
-      [{ ...rule, symbol: 'KV-L2' }],
+      [{ ...rule, symbol: 'SLM-L2' }],
       [{ ...rule, symbol: '2' }],
       [{ ...rule, symbol: 'Product::Lada' }],
       [{ filename: 'apps/web/src/lada.rs', reason }],

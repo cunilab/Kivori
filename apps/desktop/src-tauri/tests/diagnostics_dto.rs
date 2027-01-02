@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use kivori_desktop::config::ConfigStore;
-use kivori_desktop::device::session::SessionDiagnostics;
-use kivori_desktop::identity::{DeviceIdentity, IdentitySource};
-use kivori_desktop::ipc::dto::{capability_names, diagnostics_dto, DiagnosticsSnapshot};
-use kivori_model::Capabilities;
+use solmarin_desktop::config::ConfigStore;
+use solmarin_desktop::device::session::SessionDiagnostics;
+use solmarin_desktop::identity::{DeviceIdentity, IdentitySource};
+use solmarin_desktop::ipc::dto::{capability_names, diagnostics_dto, DiagnosticsSnapshot};
+use solmarin_model::Capabilities;
 
 fn keys(value: &serde_json::Value, prefix: &str, out: &mut BTreeSet<String>) {
     if let serde_json::Value::Object(map) = value {
@@ -149,8 +149,8 @@ fn capability_names_follow_bit_order_and_skip_unset_bits() {
 
 #[test]
 fn internals_dto_keeps_unavailable_as_null_and_hides_a_stale_snapshot() {
-    use kivori_desktop::ipc::dto::device_internals_dto;
-    use kivori_model::internals::{ChipModel, DeviceInternals, ResetReason};
+    use solmarin_desktop::ipc::dto::device_internals_dto;
+    use solmarin_model::internals::{ChipModel, DeviceInternals, ResetReason};
 
     let mut snapshot = connected_snapshot(Instant::now());
     snapshot.internals = Some(DeviceInternals {
@@ -201,7 +201,7 @@ fn identity_shows_names_revision_and_source_and_never_guesses_unknown_numbers() 
         serde_json::to_value(&dto).unwrap()["versions"]["identity"].clone()
     };
     let legacy = identity(&snapshot);
-    assert_eq!(legacy["product"], "Kivori Pip");
+    assert_eq!(legacy["product"], "Solmarin Capstan");
     assert_eq!(legacy["board"], "C3 SuperMini");
     assert_eq!(legacy["hwRev"], serde_json::Value::Null);
     assert_eq!(legacy["source"], "legacy");
@@ -226,7 +226,7 @@ fn identity_shows_names_revision_and_source_and_never_guesses_unknown_numbers() 
 
 #[test]
 fn internals_age_comes_from_the_device_reply_and_generation_matches_the_base() {
-    use kivori_desktop::ipc::dto::device_internals_dto;
+    use solmarin_desktop::ipc::dto::device_internals_dto;
     let now = Instant::now();
     let mut snapshot = connected_snapshot(now);
     snapshot.effective_caps = Capabilities::DEVICE_INTERNALS_V1;

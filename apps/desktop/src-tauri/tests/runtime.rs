@@ -6,18 +6,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kivori_desktop::activity::{ActivityEventKind, ActivityLog, ActivityMetadata};
-use kivori_desktop::device::connection::ConnectedDevice;
-use kivori_desktop::device::fsm::{ConnectionManager, ManagerEvent};
-use kivori_desktop::ipc::dto;
-use kivori_desktop::orchestrator::Orchestrator;
-use kivori_desktop::platform::host_events::HostPresence;
-use kivori_desktop::runtime::state::{AppState, DeviceCommand};
-use kivori_model::{
+use solmarin_desktop::activity::{ActivityEventKind, ActivityLog, ActivityMetadata};
+use solmarin_desktop::device::connection::ConnectedDevice;
+use solmarin_desktop::device::fsm::{ConnectionManager, ManagerEvent};
+use solmarin_desktop::ipc::dto;
+use solmarin_desktop::orchestrator::Orchestrator;
+use solmarin_desktop::platform::host_events::HostPresence;
+use solmarin_desktop::runtime::state::{AppState, DeviceCommand};
+use solmarin_model::{
     CompanionState, ConnectionState, MascotAction, MascotPersonality, ProtocolVersion,
     SendableState,
 };
-use kivori_protocol::{FirmwareVersion, PROTOCOL_MAJOR, PROTOCOL_MINOR};
+use solmarin_protocol::{FirmwareVersion, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 
 fn connected_device() -> ConnectedDevice {
     ConnectedDevice {
@@ -55,7 +55,7 @@ fn connected_status_projects_all_three_axes() {
         &manager,
         &orchestrator,
         Some(CompanionState::Happy),
-        kivori_model::Capabilities::MASCOT_INTERACTION,
+        solmarin_model::Capabilities::MASCOT_INTERACTION,
         None,
         7,
         HostPresence::Active,
@@ -81,7 +81,7 @@ fn host_presence_projects_and_the_override_does_not_change_the_users_choice() {
         &ConnectionManager::new(),
         &orchestrator,
         None,
-        kivori_model::Capabilities::NONE,
+        solmarin_model::Capabilities::NONE,
         None,
         0,
         HostPresence::Locked,
@@ -101,7 +101,7 @@ fn incompatible_status_carries_reason() {
         &manager,
         &Orchestrator::new(),
         None,
-        kivori_model::Capabilities::NONE,
+        solmarin_model::Capabilities::NONE,
         None,
         1,
         HostPresence::Active,

@@ -18,7 +18,7 @@ const ICONS: Record<string, LucideIcon> = {
   list: ListChecksIcon,
   monitor: MonitorIcon,
   smile: SmileIcon,
-  'life-buoy': LifeBuoyIcon,
+  'life-bobber': LifeBuoyIcon,
   'wifi-off': WifiOffIcon,
   knob: CircleDotIcon,
   check: CheckIcon,

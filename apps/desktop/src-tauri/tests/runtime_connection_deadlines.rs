@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use kivori_desktop::runtime::device_task::{
+use solmarin_desktop::runtime::device_task::{
     ConnectionDeadlines, HANDSHAKE_TIMEOUT, HEARTBEAT_INTERVAL,
 };
 

@@ -77,7 +77,7 @@ fn exec_words(exec: &str) -> Vec<String> {
             }
             '%' => {
                 // `%%` is a literal percent; any other field code stands for files or URLs that
-                // Kivori does not pass.
+                // Solmarin does not pass.
                 if chars.next() == Some('%') {
                     word.push('%');
                     in_word = true;
@@ -360,7 +360,7 @@ pub(super) fn pwa_foreground(
     })
 }
 
-/// Apps running now: processes of this user that match a desktop entry, Kivori itself left out.
+/// Apps running now: processes of this user that match a desktop entry, Solmarin itself left out.
 #[must_use]
 pub fn running_apps() -> Vec<RunningApp> {
     let entries = entries();
@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn a_program_that_does_not_exist_is_a_known_failure() {
         assert!(matches!(
-            launch_target("kivori-definitely-not-a-program-7f3a"),
+            launch_target("solmarin-definitely-not-a-program-7f3a"),
             Err(ActionError::Failed(_))
         ));
     }
@@ -838,7 +838,7 @@ mod tests {
         assert!(find_icon("nothing-here", &[tmp.path().to_path_buf()]).is_none());
     }
 
-    /// Real desktop entries and /proc: `cargo test -p kivori-desktop -- --ignored --nocapture linux_apps_now`.
+    /// Real desktop entries and /proc: `cargo test -p solmarin-desktop -- --ignored --nocapture linux_apps_now`.
     #[test]
     #[ignore = "reads the live running apps and installed desktop entries"]
     fn linux_apps_now() {

@@ -6,7 +6,7 @@ import { pageMetadata } from '@/lib/metadata';
 export const metadata: Metadata = pageMetadata({
   title: 'Support',
   description:
-    'Help for Kivori: getting started, the knob and buttons, status lights, profiles and fixes.',
+    'Help for Solmarin: getting started, the knob and buttons, status lights, profiles and fixes.',
   path: '/support',
 });
 
@@ -40,11 +40,11 @@ const CONTROLS: [string, string][] = [
   ['Double-press the knob', 'Switch the screen view.'],
   ['Left, middle, right button', 'Previous, play or pause, next.'],
   ['Hold the middle button', 'Pin a profile.'],
-  ['Hold the knob for about 10 seconds', 'Restart Kivori, even if the app is closed.'],
+  ['Hold the knob for about 10 seconds', 'Restart Solmarin, even if the app is closed.'],
 ];
 
 const LIGHTS: [string, string][] = [
-  ['Green check: Confirmed', 'Kivori read the new state back from your computer.'],
+  ['Green check: Confirmed', 'Solmarin read the new state back from your computer.'],
   ['Blue arrow: Started', 'Your computer accepted it and started it, for example opening an app.'],
   [
     'Amber question mark: Unverified',
@@ -62,11 +62,11 @@ export default function SupportPage(): ReactElement {
       body: (
         <Steps
           items={[
-            'Install the Kivori app on your computer (Windows or Apple Silicon Mac) and open it.',
-            'Plug Kivori into a USB-C data cable. The app finds it by itself, so there is no port to choose.',
+            'Install the Solmarin app on your computer (Windows or Apple Silicon Mac) and open it.',
+            'Plug Solmarin into a USB-C data cable. The app finds it by itself, so there is no port to choose.',
             'Follow the short setup. You can skip any step, and you can run it again any time from the Device page.',
-            'Try it: turn the knob, press the knob and press a side button. Each step ticks when Kivori sees it.',
-            'Pick your starting screen, how lively the buddy is, and whether Kivori starts at login.',
+            'Try it: turn the knob, press the knob and press a side button. Each step ticks when Solmarin sees it.',
+            'Pick your starting screen, how lively Asa is, and whether Solmarin starts at login.',
           ]}
         />
       ),
@@ -96,7 +96,7 @@ export default function SupportPage(): ReactElement {
       title: 'What the status lights mean',
       body: (
         <>
-          <p>When an action reports its status, a badge on the screen shows what Kivori knows.</p>
+          <p>When an action reports its status, a badge on the screen shows what Solmarin knows.</p>
           <dl className="mt-3 divide-y divide-border">
             {LIGHTS.map(([light, meaning]) => (
               <div key={light} className="grid gap-1 py-3 sm:grid-cols-[2fr_3fr] sm:gap-6">
@@ -114,9 +114,9 @@ export default function SupportPage(): ReactElement {
       body: (
         <>
           <p>
-            Kivori changes what the controls do to suit the app in front of you, such as media keys
-            in a player or tab switching in a browser. This is Auto, and the profile name shows at
-            the top left of the screen.
+            Solmarin changes what the controls do to suit the app in front of you, such as media
+            keys in a player or tab switching in a browser. This is Auto, and the profile name shows
+            at the top left of the screen.
           </p>
           <p className="mt-3">
             The built-in profiles are General, Browser, Code, Media, Zoom and Teams. To stay on one,
@@ -133,9 +133,9 @@ export default function SupportPage(): ReactElement {
         <Bullets
           items={[
             <>
-              <strong className="font-medium text-foreground">Kivori does not connect.</strong> Wait
-              a few seconds, then try another USB port, plugged straight into your computer rather
-              than a hub.
+              <strong className="font-medium text-foreground">Solmarin does not connect.</strong>{' '}
+              Wait a few seconds, then try another USB port, plugged straight into your computer
+              rather than a hub.
             </>,
             <>
               <strong className="font-medium text-foreground">Use a data cable.</strong> Some USB-C
@@ -145,7 +145,7 @@ export default function SupportPage(): ReactElement {
               <strong className="font-medium text-foreground">
                 Close other apps that use the device.
               </strong>{' '}
-              Programs that talk to USB devices can keep Kivori busy. Close them and try again.
+              Programs that talk to USB devices can keep Solmarin busy. Close them and try again.
             </>,
             <>
               <strong className="font-medium text-foreground">
@@ -154,7 +154,7 @@ export default function SupportPage(): ReactElement {
               The beta installer is not signed yet. Choose More info, then Run anyway.
             </>,
             <>
-              <strong className="font-medium text-foreground">Restore your Kivori.</strong> If an
+              <strong className="font-medium text-foreground">Restore your Solmarin.</strong> If an
               update fails or the device will not connect, choose Restore with the BOOT button on
               the Device page. Hold BOOT while plugging the device back in. The app shows each step.
             </>,
@@ -170,7 +170,7 @@ export default function SupportPage(): ReactElement {
     {
       id: 'linux',
       title: 'Linux setup',
-      body: <p>Kivori Desktop for Linux is not available yet.</p>,
+      body: <p>Solmarin Desktop for Linux is not available yet.</p>,
     },
     {
       id: 'contact',
@@ -197,7 +197,7 @@ export default function SupportPage(): ReactElement {
             How can we help?
           </h1>
           <p className="lead mt-6 max-w-xl">
-            Quick answers for setting up and living with your Kivori.
+            Quick answers for setting up and living with your Solmarin.
           </p>
         </div>
       </section>

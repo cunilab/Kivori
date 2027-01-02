@@ -143,11 +143,11 @@ impl FlashFailure {
             Self::ReconnectTimedOut => {
                 "Firmware flashed, but the device could not be verified after reconnecting."
             }
-            Self::WrongProduct => "This firmware is for a different Kivori product.",
-            Self::ChooseProduct => "Choose the Kivori product and board.",
+            Self::WrongProduct => "This firmware is for a different Solmarin product.",
+            Self::ChooseProduct => "Choose the Solmarin product and board.",
             Self::RecoveryChanged => "The recovery device changed. Start the restore again.",
-            Self::UsbSocketUnavailable => "The USB socket could not be identified. Hold BOOT while plugging in your Kivori, then choose Restore.",
-            Self::BootDriveUnconfirmed => "Your Kivori may be in BOOT mode. Choose Restore, or hold BOOT while plugging it in again and then choose Restore.",
+            Self::UsbSocketUnavailable => "The USB socket could not be identified. Hold BOOT while plugging in your Solmarin, then choose Restore.",
+            Self::BootDriveUnconfirmed => "Your Solmarin may be in BOOT mode. Choose Restore, or hold BOOT while plugging it in again and then choose Restore.",
             Self::Unknown => "Firmware flashing failed.",
         }
     }
@@ -491,10 +491,10 @@ impl FlashWorkflow {
                 "More than one board is in firmware download mode; leave only the one to restore."
                     .to_string(),
             ),
-            [] => return Err("No Kivori device was found to restore.".to_string()),
+            [] => return Err("No Solmarin device was found to restore.".to_string()),
             _ => {
                 return Err(
-                    "More than one Kivori device is connected; leave only the one to restore."
+                    "More than one Solmarin device is connected; leave only the one to restore."
                         .to_string(),
                 )
             }
@@ -787,7 +787,7 @@ pub(crate) fn flash_image(
             _ if port.is_empty() => return Err(FlashFailure::NoDownloadMode),
             _ => serial_flash_drive(&port, &flag, recovery.as_ref())?,
         };
-        Ok(drive.join("kivori-firmware.uf2"))
+        Ok(drive.join("solmarin-firmware.uf2"))
     })
 }
 
@@ -1056,7 +1056,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let mut writer = FlashWriter::default();
         let drive = drive();
-        let file = drive.path().join("kivori-firmware.uf2");
+        let file = drive.path().join("solmarin-firmware.uf2");
         let target = file.clone();
         assert_eq!(
             writer.write_image(
@@ -1094,7 +1094,7 @@ mod tests {
     #[test]
     fn a_cancel_before_the_copy_never_creates_a_file() {
         let drive = drive();
-        let file = drive.path().join("kivori-firmware.uf2");
+        let file = drive.path().join("solmarin-firmware.uf2");
         let target = file.clone();
         assert_eq!(
             FlashWriter::default().write_image(
@@ -1403,7 +1403,7 @@ mod tests {
         let mut writer = FlashWriter::default();
         let mounted = drive();
         // The directory the image should land in is read-only in effect: the target is a directory.
-        let blocked = mounted.path().join("kivori-firmware.uf2");
+        let blocked = mounted.path().join("solmarin-firmware.uf2");
         std::fs::create_dir(&blocked).unwrap();
         let target = blocked.clone();
         assert_eq!(
@@ -1431,7 +1431,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_only_recovery_needs_exactly_one_drive_and_a_port_needs_exactly_one_kivori() {
+    fn a_drive_only_recovery_needs_exactly_one_drive_and_a_port_needs_exactly_one_solmarin() {
         let port = |name: &str, vid, pid| PortCandidate::new(name, Some(vid), Some(pid));
         let (c3, rp) = (port("COM7", 0x303A, 0x1001), port("COM8", 0x2E8A, 0x000A));
         let fresh = || FlashWorkflow::new(true, 512);
@@ -1578,7 +1578,7 @@ mod tests {
     #[test]
     fn a_target_that_fails_the_final_check_is_never_opened() {
         let drive = drive();
-        let path = drive.path().join("kivori-firmware.uf2");
+        let path = drive.path().join("solmarin-firmware.uf2");
         let result = FlashWriter::default().write_image(
             vec![1; 512],
             &Arc::new(AtomicBool::new(false)),
@@ -1684,7 +1684,7 @@ mod tests {
     fn a_verified_update_waits_on_its_own_port_and_a_board_swapped_on_the_way_back_fails() {
         let mut flash = FlashWorkflow::new(true, 512);
         flash
-            .request(true, Some("COM7"), Some("pip-rp2040"))
+            .request(true, Some("COM7"), Some("capstan-rp2040"))
             .unwrap();
         assert_eq!(
             flash.finish(Ok(())),
@@ -1692,7 +1692,7 @@ mod tests {
         );
         assert_eq!(flash.reconnect_port(), Some("COM7"));
         // Same unit on another port, or another unit on this one: neither is the flashed board.
-        assert!(!flash.handshake("COM8", "pip-rp2040", true));
+        assert!(!flash.handshake("COM8", "capstan-rp2040", true));
         assert!(!flash.handshake("COM7", "other-unit", true));
         assert_eq!(flash.status().phase, FirmwarePhase::Reconnecting);
         flash.reconnect_timed_out();
@@ -1700,6 +1700,6 @@ mod tests {
             flash.status().failure,
             Some(FlashFailure::ReconnectTimedOut)
         );
-        assert!(!flash.handshake("COM7", "pip-rp2040", true));
+        assert!(!flash.handshake("COM7", "capstan-rp2040", true));
     }
 }

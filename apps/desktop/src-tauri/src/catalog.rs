@@ -119,7 +119,7 @@ pub struct Product {
     pub id: String,
     /// Wire number from the registry.
     pub number: u16,
-    /// Customer name shown to the user ("Kivori Example").
+    /// Customer name shown to the user ("Solmarin Example").
     pub display_name: String,
     /// Short customer name, without the brand ("Example").
     pub short_name: String,
@@ -248,10 +248,10 @@ fn check_table(kind: &str, table: &BTreeMap<String, u16>) -> Result<(), CatalogE
     Ok(())
 }
 
-/// Model codes are two uppercase letters, a dash, then uppercase letters or digits (`AB-C1`).
+/// Model codes are two or three uppercase letters, a dash, then uppercase letters or digits (`ABC-D1`).
 fn valid_model(model: &str) -> bool {
     model.split_once('-').is_some_and(|(prefix, rest)| {
-        prefix.len() == 2
+        (2..=3).contains(&prefix.len())
             && prefix.chars().all(|c| c.is_ascii_uppercase())
             && !rest.is_empty()
             && rest
@@ -310,7 +310,7 @@ impl Catalog {
             }
             if !valid_model(&raw.model) {
                 return err(format!(
-                    "product `{id}` model `{}` is not like `AB-C1` (two capitals, a dash, capitals or digits)",
+                    "product `{id}` model `{}` is not like `ABC-D1` (two or three capitals, a dash, capitals or digits)",
                     raw.model
                 ));
             }
@@ -445,18 +445,18 @@ pub fn crate_version(cargo_toml: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const REG: &str = "[products]\npip = 1\n[boards]\nc3-supermini = 1\n";
+    const REG: &str = "[products]\ncapstan = 1\n[boards]\nc3-supermini = 1\n";
 
     fn product(board: &str) -> String {
         format!(
-            "display_name = \"X\"\nshort_name = \"X\"\nmodel = \"KV-X1\"\nrequired_capabilities = []\n[boards.{board}]\ndisplay_name = \"B\"\n\
+            "display_name = \"X\"\nshort_name = \"X\"\nmodel = \"SLM-X1\"\nrequired_capabilities = []\n[boards.{board}]\ndisplay_name = \"B\"\n\
              flash = \"uf2\"\nusb = [\"303A:1001\"]\n[boards.{board}.firmware]\ncrate = \"fw\"\n\
              artifact = \"a\"\nmin_protocol = \"0.1\"\n"
         )
     }
 
     fn parse(reg: &str, product_src: &str) -> Result<Catalog, CatalogError> {
-        Catalog::parse(reg, &[("pip", product_src)])
+        Catalog::parse(reg, &[("capstan", product_src)])
     }
 
     #[test]
@@ -489,34 +489,34 @@ mod tests {
     }
 
     #[test]
-    fn embedded_catalog_is_valid_and_has_pip_on_rp2040_zero_and_legacy_c3_supermini() {
+    fn embedded_catalog_is_valid_and_has_capstan_on_rp2040_zero_and_legacy_c3_supermini() {
         let catalog = Catalog::embedded();
-        let (product, board) = catalog.by_wire(1, 2).expect("pip on rp2040-zero");
-        assert_eq!(product.id, "pip");
-        assert_eq!(product.display_name, "Kivori Pip");
-        assert_eq!(product.short_name, "Pip");
-        assert_eq!(product.model, "KV-P1");
+        let (product, board) = catalog.by_wire(1, 2).expect("capstan on rp2040-zero");
+        assert_eq!(product.id, "capstan");
+        assert_eq!(product.display_name, "Solmarin Capstan");
+        assert_eq!(product.short_name, "Capstan");
+        assert_eq!(product.model, "SLM-CP");
         assert_eq!(board.id, "rp2040-zero");
         assert_eq!(board.display_name, "RP2040-Zero");
         assert_eq!(board.flash, Some(FlashMethod::Uf2));
         // The bundled firmware speaks this app's protocol major, at a minor it has.
         let (major, minor) = board.firmware.as_ref().expect("firmware").min_protocol;
-        assert_eq!(major, kivori_protocol::PROTOCOL_MAJOR);
-        assert!(minor <= kivori_protocol::PROTOCOL_MINOR);
+        assert_eq!(major, solmarin_protocol::PROTOCOL_MAJOR);
+        assert!(minor <= solmarin_protocol::PROTOCOL_MINOR);
         // The C3 is recognized (shipped units, the v1 virtual device) but never flashed.
-        let (_, legacy) = catalog.by_wire(1, 1).expect("pip on c3-supermini");
+        let (_, legacy) = catalog.by_wire(1, 1).expect("capstan on c3-supermini");
         assert_eq!(legacy.id, "c3-supermini");
         assert!(legacy.flash.is_none() && legacy.firmware.is_none());
         // Both boards' USB ids stay allowlisted: C3 units and the v1 virtual device still connect.
         let mut usb = catalog.usb_ids();
         usb.sort_unstable();
         assert_eq!(usb, vec![(0x2E8A, 0x000A), (0x303A, 0x1001)]);
-        let (buoy, buoy_board) = catalog.by_wire(2, 2).expect("Buoy on rp2040-zero");
-        assert_eq!(buoy.id, "buoy");
-        assert_eq!(buoy_board.usb, board.usb);
+        let (bobber, bobber_board) = catalog.by_wire(2, 2).expect("Bobber on rp2040-zero");
+        assert_eq!(bobber.id, "bobber");
+        assert_eq!(bobber_board.usb, board.usb);
         assert_eq!(catalog.by_wire(1, 3), None);
         assert_eq!(catalog.by_wire(0, 0), None);
-        assert!(catalog.product("pip").is_some());
+        assert!(catalog.product("capstan").is_some());
         assert!(catalog.product("nope").is_none());
     }
 
@@ -569,7 +569,7 @@ mod tests {
         let base = product("c3-supermini");
         let board = parse(REG, &base).unwrap().products()[0].boards[0].clone();
         assert_eq!(board.flash, Some(FlashMethod::Uf2));
-        let neither = "display_name = \"X\"\nshort_name = \"X\"\nmodel = \"KV-X1\"\nrequired_capabilities = []\n[boards.c3-supermini]\ndisplay_name = \"B\"\nusb = []\n";
+        let neither = "display_name = \"X\"\nshort_name = \"X\"\nmodel = \"SLM-X1\"\nrequired_capabilities = []\n[boards.c3-supermini]\ndisplay_name = \"B\"\nusb = []\n";
         let board = parse(REG, neither).unwrap().products()[0].boards[0].clone();
         assert!(board.flash.is_none() && board.firmware.is_none());
         let no_flash = base.replace("flash = \"uf2\"\n", "");
@@ -589,7 +589,7 @@ mod tests {
     fn rejects_reused_or_zero_numbers_and_bad_ids() {
         let dup = "[products]\na = 1\nb = 1\n[boards]\nc3-supermini = 1\n";
         assert!(Catalog::parse(dup, &[]).is_err());
-        let zero = "[products]\npip = 0\n[boards]\nc3-supermini = 1\n";
+        let zero = "[products]\ncapstan = 0\n[boards]\nc3-supermini = 1\n";
         assert!(Catalog::parse(zero, &[]).is_err());
         let bad = "[products]\nDesk = 1\n[boards]\nc3-supermini = 1\n";
         assert!(Catalog::parse(bad, &[]).is_err());
@@ -609,14 +609,16 @@ mod tests {
         let ok = product("c3-supermini");
         let empty_short = ok.replace("short_name = \"X\"", "short_name = \" \"");
         assert!(parse(REG, &empty_short).is_err());
-        let no_model = ok.replace("model = \"KV-X1\"\n", "");
+        let no_model = ok.replace("model = \"SLM-X1\"\n", "");
         assert!(parse(REG, &no_model).is_err());
-        for bad in ["kv-p1", "KVP1", "K-P1", "KVX-P1", "KV-", "KV-p1", "KV-P 1"] {
-            let src = ok.replace("KV-X1", bad);
+        for bad in [
+            "slm-cp", "SLMCP", "S-CP", "SLMX-CP", "SLM-", "SLM-cp", "SLM-C P",
+        ] {
+            let src = ok.replace("SLM-X1", bad);
             assert!(parse(REG, &src).is_err(), "{bad} should be rejected");
         }
-        for good in ["KV-P1", "KV-1", "AB-XYZ9"] {
-            let src = ok.replace("KV-X1", good);
+        for good in ["SLM-CP", "SLM-1", "AB-XYZ9"] {
+            let src = ok.replace("SLM-X1", good);
             assert!(parse(REG, &src).is_ok(), "{good} should be accepted");
         }
     }
@@ -624,7 +626,7 @@ mod tests {
     #[test]
     fn artwork_is_an_optional_plain_png_filename() {
         let source = product("c3-supermini");
-        for name in ["", "unit.png", "pip-front-2.png"] {
+        for name in ["", "unit.png", "capstan-front-2.png"] {
             let source = format!("image = {name:?}\n{source}");
             assert!(parse(REG, &source).is_ok(), "{name}");
         }
@@ -661,7 +663,10 @@ mod tests {
         let unknown = format!("control_layout = 'unknown-layout'\n{source}");
         assert!(parse(REG, &unknown).is_err());
         assert_eq!(
-            Catalog::embedded().product("pip").unwrap().control_layout,
+            Catalog::embedded()
+                .product("capstan")
+                .unwrap()
+                .control_layout,
             Some(ControlLayout::RotaryThreeButton)
         );
     }

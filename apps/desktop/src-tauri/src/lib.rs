@@ -1,6 +1,6 @@
-//! Kivori desktop native core (library side).
+//! Solmarin desktop native core (library side).
 //!
-//! Host-side preview rendering for Device Studio uses the SAME shared `kivori-renderer` as the
+//! Host-side preview rendering for Device Studio uses the SAME shared `solmarin-renderer` as the
 //! firmware (constitution Principle II). The Tauri command surface, connection manager, and window
 //! lifecycle are added in their feature phases; the binary (`main.rs`) wires them together.
 
@@ -59,6 +59,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             runtime::lifecycle::show_main(app);
         }))
+        .plugin(carry_over())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![window_lifecycle::AUTOSTART_ARG]),
@@ -75,13 +76,7 @@ pub fn run() {
             // Without it the app still runs on defaults; saving settings then reports an error.
             let config_store = app.path().app_local_data_dir().map_or_else(
                 |_| config::ConfigStore::detached(),
-                |dir| {
-                    // The identifier changed (id.immer.kivori -> id.cunilab.kivori); bring settings.
-                    if config::adopt_earlier_config(&dir) {
-                        tracing::info!("settings adopted from the earlier app data folder");
-                    }
-                    config::ConfigStore::open(&dir)
-                },
+                |dir| config::ConfigStore::open(&dir),
             );
             match config_store.notice() {
                 Some(
@@ -165,13 +160,17 @@ pub fn run() {
             ));
             // The first check is 30 s away: startup never waits on the network.
             updater::start(app.handle(), updates, knob_gesture, auto_update_check);
+            runtime::legacy_names::carry_over_autostart(app.handle());
             runtime::lifecycle::build_tray(app.handle())?;
             // The window is configured hidden. A login launch keeps it that way (tray only). Any
             // other launch shows it once the frontend calls `app_ready`, behind a splash if that
             // is slow (see `runtime::splash`).
             let readiness = std::sync::Arc::new(runtime::splash::Readiness::default());
             app.manage(std::sync::Arc::clone(&readiness));
-            if window_lifecycle::launched_at_login(std::env::args()) {
+            if app
+                .state::<runtime::legacy_names::CarryOver>()
+                .starts_hidden(std::env::args())
+            {
                 *app.state::<runtime::state::AppState>()
                     .lifecycle
                     .lock()
@@ -201,15 +200,21 @@ pub fn run() {
         ipc::ai::retry_ai_hook_trust,
         ipc::commands::get_app_info,
         ipc::commands::app_ready,
+        runtime::legacy_names::get_carry_over,
+        runtime::legacy_names::dismiss_carry_over,
+        runtime::legacy_names::forget_earlier_settings,
+        runtime::legacy_names::keep_current_settings,
+        runtime::legacy_names::choose_settings,
         ipc::commands::get_connection_status,
         ipc::commands::get_device_catalog,
         ipc::commands::list_states,
         ipc::commands::set_desired_state,
         ipc::commands::get_config,
-        ipc::commands::get_buoy_settings,
-        ipc::commands::set_buoy_settings,
+        ipc::commands::get_bobber_settings,
+        ipc::commands::set_bobber_settings,
         ipc::commands::get_computer_lock_support,
         ipc::usage_screen::get_usage_screen,
+        ipc::usage_screen::get_preview_screen,
         ipc::commands::get_onboarding,
         ipc::commands::complete_onboarding,
         ipc::commands::restart_onboarding,
@@ -224,7 +229,7 @@ pub fn run() {
         ipc::commands::set_launch_at_login,
         ipc::commands::set_display_settings,
         ipc::commands::set_brightness,
-        ipc::commands::set_buddy_settings,
+        ipc::commands::set_asa_settings,
         ipc::commands::set_binding,
         ipc::commands::set_rotate,
         ipc::commands::set_held_rotate,
@@ -256,6 +261,7 @@ pub fn run() {
         ipc::commands::list_action_catalog,
         ipc::commands::test_action,
         ipc::commands::test_rotate,
+        ipc::commands::turn_volume,
         ipc::commands::get_update_status,
         ipc::commands::check_for_updates,
         ipc::commands::install_update,
@@ -291,15 +297,21 @@ pub fn run() {
         ipc::ai::retry_ai_hook_trust,
         ipc::commands::get_app_info,
         ipc::commands::app_ready,
+        runtime::legacy_names::get_carry_over,
+        runtime::legacy_names::dismiss_carry_over,
+        runtime::legacy_names::forget_earlier_settings,
+        runtime::legacy_names::keep_current_settings,
+        runtime::legacy_names::choose_settings,
         ipc::commands::get_connection_status,
         ipc::commands::get_device_catalog,
         ipc::commands::list_states,
         ipc::commands::set_desired_state,
         ipc::commands::get_config,
-        ipc::commands::get_buoy_settings,
-        ipc::commands::set_buoy_settings,
+        ipc::commands::get_bobber_settings,
+        ipc::commands::set_bobber_settings,
         ipc::commands::get_computer_lock_support,
         ipc::usage_screen::get_usage_screen,
+        ipc::usage_screen::get_preview_screen,
         ipc::commands::get_onboarding,
         ipc::commands::complete_onboarding,
         ipc::commands::restart_onboarding,
@@ -314,7 +326,7 @@ pub fn run() {
         ipc::commands::set_launch_at_login,
         ipc::commands::set_display_settings,
         ipc::commands::set_brightness,
-        ipc::commands::set_buddy_settings,
+        ipc::commands::set_asa_settings,
         ipc::commands::set_binding,
         ipc::commands::set_rotate,
         ipc::commands::set_held_rotate,
@@ -344,6 +356,7 @@ pub fn run() {
         ipc::commands::list_action_catalog,
         ipc::commands::test_action,
         ipc::commands::test_rotate,
+        ipc::commands::turn_volume,
         ipc::commands::get_update_status,
         ipc::commands::check_for_updates,
         ipc::commands::install_update,
@@ -359,7 +372,7 @@ pub fn run() {
 
     updater::register(builder, updates)
         .build(context)
-        .expect("error while building the Kivori application")
+        .expect("error while building the Solmarin application")
         .run(|app_handle, event| match event {
             // A macOS terminate (Cmd+Q, Quit Apple event, logout) arrives only as `Exit`, never
             // `ExitRequested`; without this the media helper outlives the app. Idempotent.
@@ -378,4 +391,51 @@ pub fn run() {
             } => runtime::lifecycle::show_main(app_handle),
             _ => {}
         });
+}
+
+/// Brings the settings of the app's earlier names over. A plugin, because plugins are set up before
+/// the windows exist: the webview must not have created its own storage yet.
+fn carry_over<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    use tauri::Manager;
+    tauri::plugin::Builder::new("carry-over")
+        .setup(|app, _| {
+            let data = app.path().app_local_data_dir().ok();
+            let adoption = data.as_deref().map_or(config::Adoption::Nothing, |dir| {
+                config::adopt_earlier_config(dir)
+            });
+            match adoption {
+                config::Adoption::Done => {
+                    tracing::info!("settings adopted from an earlier app data folder");
+                }
+                config::Adoption::Switched => {
+                    tracing::info!("earlier settings put in place, as chosen");
+                }
+                config::Adoption::Incomplete(_) | config::Adoption::Switching => {
+                    tracing::warn!("earlier settings could not all be adopted yet");
+                }
+                config::Adoption::Ask => {
+                    tracing::info!("earlier and current settings differ; the person is asked");
+                }
+                config::Adoption::Nothing => {}
+            }
+            let applications: Vec<_> = if cfg!(target_os = "macos") {
+                let own = app
+                    .path()
+                    .home_dir()
+                    .ok()
+                    .map(|home| home.join("Applications"));
+                std::iter::once("/Applications".into()).chain(own).collect()
+            } else {
+                Vec::new()
+            };
+            #[cfg(target_os = "linux")]
+            platform::linux::gnome::remove_earlier_extension();
+            app.manage(runtime::legacy_names::CarryOver::at_start(
+                adoption,
+                data,
+                &applications,
+            ));
+            Ok(())
+        })
+        .build()
 }

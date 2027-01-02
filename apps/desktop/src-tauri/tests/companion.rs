@@ -1,5 +1,5 @@
-use kivori_desktop::companion::CompanionDirector;
-use kivori_model::{CompanionState, MascotAction, MascotPersonality};
+use solmarin_desktop::companion::CompanionDirector;
+use solmarin_model::{CompanionState, MascotAction, MascotPersonality};
 
 #[test]
 fn identical_seed_produces_identical_self_play_schedule_and_action() {

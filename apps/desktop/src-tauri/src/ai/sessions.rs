@@ -1,7 +1,7 @@
 //! What each agent session is doing, per account and session, from the events its hooks report.
 //!
 //! Hooks run as separate processes, so reports can arrive in any order. Each carries the time
-//! Kivori's own program started in it, and a session is what its reports add up to in that order:
+//! Solmarin's own program started in it, and a session is what its reports add up to in that order:
 //! it keeps its newest reports and is worked out from them again when one more arrives. Older ones
 //! are folded into a checkpoint, and nothing from before that is taken any more.
 //!
@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use super::buoy::AgentKey;
+use super::bobber::AgentKey;
 use super::model::{Provider, SessionState};
 use super::wire::{AgentOrigin, ProcessIdentity, QuestionCall};
 
@@ -143,7 +143,7 @@ struct Report {
     event: AgentEvent,
     agent: String,
     call: Option<QuestionCall>,
-    /// When Kivori heard it, which the limits count from.
+    /// When Solmarin heard it, which the limits count from.
     heard: u64,
     /// Whether it can show a session that shows nothing yet.
     shows: bool,
@@ -163,17 +163,17 @@ pub struct Session {
     pub state: SessionState,
     /// When this state began.
     pub since: u64,
-    /// When the current piece of work began, if Kivori saw it begin.
+    /// When the current piece of work began, if Solmarin saw it begin.
     pub started_at: Option<u64>,
     /// Start time of the newest report taken.
     event_at: u64,
-    /// When Kivori heard the newest news.
+    /// When Solmarin heard the newest news.
     heard_at: u64,
     expires_at: u64,
     /// What the main agent itself does, whoever else waits: `state` shows it when nothing does.
     main: SessionState,
     main_since: u64,
-    /// When Kivori heard that it does that.
+    /// When Solmarin heard that it does that.
     main_heard: u64,
     /// The requests that wait for the person. Not empty exactly when `state` is `NeedsYou`.
     waiting: Vec<Wait>,

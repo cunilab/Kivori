@@ -8,12 +8,14 @@ describe('resolveSiteUrl', () => {
   });
 
   it('accepts an absolute https origin and drops any path', () => {
-    expect(resolveSiteUrl('https://kivori.example/some/path').href).toBe('https://kivori.example/');
+    expect(resolveSiteUrl('https://solmarin.example/some/path').href).toBe(
+      'https://solmarin.example/',
+    );
   });
 
   it('rejects malformed or non-http values', () => {
     expect(resolveSiteUrl('not a url').href).toBe(`${DEFAULT_SITE_URL}/`);
-    expect(resolveSiteUrl('ftp://kivori.example').href).toBe(`${DEFAULT_SITE_URL}/`);
+    expect(resolveSiteUrl('ftp://solmarin.example').href).toBe(`${DEFAULT_SITE_URL}/`);
   });
 });
 
@@ -22,8 +24,8 @@ describe('requireProductionSiteUrl', () => {
     expect(requireProductionSiteUrl('https://kivori-web.andres12holivin.workers.dev/')).toBe(
       'https://kivori-web.andres12holivin.workers.dev',
     );
-    expect(requireProductionSiteUrl('https://kivori.example/some/path')).toBe(
-      'https://kivori.example',
+    expect(requireProductionSiteUrl('https://solmarin.example/some/path')).toBe(
+      'https://solmarin.example',
     );
   });
 
@@ -31,7 +33,7 @@ describe('requireProductionSiteUrl', () => {
     expect(() => requireProductionSiteUrl(undefined)).toThrow('SITE_URL must be set');
     expect(() => requireProductionSiteUrl('   ')).toThrow('SITE_URL must be set');
     expect(() => requireProductionSiteUrl('not a url')).toThrow('not a valid URL');
-    expect(() => requireProductionSiteUrl('ftp://kivori.example')).toThrow('http:// or https://');
+    expect(() => requireProductionSiteUrl('ftp://solmarin.example')).toThrow('http:// or https://');
   });
 
   it('rejects localhost and loopback addresses', () => {

@@ -43,7 +43,7 @@ impl PeakMeter {
         let state = Arc::new(State::default());
         let background = Arc::clone(&state);
         let worker = thread::Builder::new()
-            .name("kivori-output-peak".into())
+            .name("solmarin-output-peak".into())
             .spawn(move || run(&background))
             .ok()?;
         Some(Self {

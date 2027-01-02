@@ -109,7 +109,7 @@ pub fn start(
     }
     let handle = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("kivori-updater".to_string())
+        .name("solmarin-updater".to_string())
         .spawn(move || run(&handle, &rx, auto_check));
     if spawned.is_err() {
         tracing::warn!("app updates are off: the updater thread did not start");
@@ -408,7 +408,7 @@ fn check(app: &AppHandle) -> (CheckOutcome, Option<Update>) {
 }
 
 /// Downloads and verifies the update, waits until no flash or gesture runs, then starts the
-/// installer (passive NSIS), which closes Kivori and starts the new version.
+/// installer (passive NSIS), which closes Solmarin and starts the new version.
 fn run_install(app: &AppHandle, update: Option<&Update>) {
     let Some(update) = update else {
         fail(app);

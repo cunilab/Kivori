@@ -10,7 +10,7 @@ import { pageMetadata } from '@/lib/metadata';
 export const metadata: Metadata = pageMetadata({
   title: 'Products',
   description:
-    'Explore Kivori devices, including the KV-P1, and the shared desktop app that powers them.',
+    'Explore Solmarin devices, including the SLM-CP, and the shared desktop app that powers them.',
   path: '/products',
 });
 

@@ -9,8 +9,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use kivori_protocol::buoy::displays::ControlStatus;
-use kivori_protocol::buoy::ResultKind;
+use solmarin_protocol::bobber::displays::ControlStatus;
+use solmarin_protocol::bobber::ResultKind;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent, Wry};
@@ -22,7 +22,7 @@ use crate::runtime::state::AppState;
 use crate::window_lifecycle::{LifecycleAction, LifecycleEvent};
 
 const MAIN: &str = "main";
-const TRAY_ID: &str = "kivori";
+const TRAY_ID: &str = "solmarin";
 
 /// What the tray shows for one connection snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,13 +33,13 @@ pub struct TrayModel {
     pub tooltip: String,
     /// The "Update to vX.Y.Z…" menu item, while an app update is offered (ADR-0015).
     pub app_update: Option<String>,
-    /// The "Update Kivori firmware…" menu item, while a firmware update is offered and no app
+    /// The "Update Solmarin firmware…" menu item, while a firmware update is offered and no app
     /// update is (the app update comes first).
     pub firmware_update: Option<&'static str>,
 }
 
 /// The firmware offer's tray item text.
-pub const FIRMWARE_UPDATE_ITEM: &str = "Update Kivori firmware\u{2026}";
+pub const FIRMWARE_UPDATE_ITEM: &str = "Update Solmarin firmware\u{2026}";
 
 /// Projects the tray's text from the connection snapshot, the firmware update advice, the app
 /// version the updater offers, if any, and whether a firmware update is offered. Pure.
@@ -57,7 +57,7 @@ pub fn tray_model(
     } else {
         "Not connected"
     };
-    let mut tooltip = format!("Kivori \u{b7} Desktop {}", env!("CARGO_PKG_VERSION"));
+    let mut tooltip = format!("Solmarin \u{b7} Desktop {}", env!("CARGO_PKG_VERSION"));
     if let Some(device) = &status.device {
         tooltip.push_str(&format!(" \u{b7} Firmware {}", device.firmware_version));
         if advice == UpdateAdvice::UpdateAvailable {
@@ -65,7 +65,7 @@ pub fn tray_model(
         }
     }
     if let Some(version) = app_update {
-        tooltip.push_str(&format!(" \u{b7} Kivori {version} is ready"));
+        tooltip.push_str(&format!(" \u{b7} Solmarin {version} is ready"));
     }
     TrayModel {
         status: line,
@@ -98,7 +98,7 @@ fn show_item(menu: &Menu<Wry>, item: &MenuItem<Wry>, shown: &std::sync::Mutex<bo
     }
 }
 
-/// Whether Kivori is registered to start at login. The OS entry is the source of truth.
+/// Whether Solmarin is registered to start at login. The OS entry is the source of truth.
 pub fn startup_settings(app: &AppHandle) -> Result<StartupSettingsDto, String> {
     let enabled = app
         .autolaunch()
@@ -110,11 +110,15 @@ pub fn startup_settings(app: &AppHandle) -> Result<StartupSettingsDto, String> {
 /// Registers or removes the login entry, then mirrors the OS state into the tray check item.
 pub fn set_launch_at_login(app: &AppHandle, enabled: bool) -> Result<StartupSettingsDto, String> {
     let launch = app.autolaunch();
-    let result = if enabled {
-        launch.enable()
-    } else {
-        launch.disable()
-    };
+    let result = app
+        .state::<super::legacy_names::CarryOver>()
+        .switch_startup(enabled, |on| {
+            if on {
+                launch.enable()
+            } else {
+                launch.disable()
+            }
+        });
     let settings = startup_settings(app);
     if let (Some(handles), Ok(current)) = (app.try_state::<TrayHandles>(), &settings) {
         let _ = handles.launch.set_checked(current.launch_at_login);
@@ -184,7 +188,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 /// Installs the tray icon: a status line, Open, the Launch at login switch and Quit (and, while an
 /// app update is offered, "Update to vX.Y.Z…" below the status line, or else, while a firmware
-/// update is offered, "Update Kivori firmware…").
+/// update is offered, "Update Solmarin firmware…").
 ///
 /// # Errors
 /// Propagates Tauri errors while building the menu or tray icon.
@@ -204,7 +208,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let open = MenuItem::with_id(app, "open", "Open Kivori", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Solmarin", true, None::<&str>)?;
     let enabled = app.autolaunch().is_enabled().unwrap_or(false);
     let launch = CheckMenuItem::with_id(
         app,
@@ -289,22 +293,22 @@ fn main_reactivated(window: &tauri::WebviewWindow) {
 const FOCUS_WAIT: Duration = Duration::from_millis(1500);
 const FOCUS_SAMPLE: Duration = Duration::from_millis(50);
 
-pub struct BuoyFocus {
-    result: Receiver<BuoyFocusResult>,
+pub struct BobberFocus {
+    result: Receiver<BobberFocusResult>,
     deadline: Instant,
 }
 
-pub struct BuoyFocusResult {
+pub struct BobberFocusResult {
     pub kind: ResultKind,
     pub detail: Option<ControlStatus>,
 }
 
-impl BuoyFocus {
-    pub fn poll(&self) -> Option<BuoyFocusResult> {
+impl BobberFocus {
+    pub fn poll(&self) -> Option<BobberFocusResult> {
         match self.result.try_recv() {
             Ok(kind) => Some(kind),
             Err(TryRecvError::Empty) if Instant::now() < self.deadline => None,
-            Err(_) => Some(BuoyFocusResult {
+            Err(_) => Some(BobberFocusResult {
                 kind: ResultKind::Unavailable,
                 detail: None,
             }),
@@ -313,24 +317,24 @@ impl BuoyFocus {
 }
 
 /// Runs window operations and confirmation away from the serial and UI event loops.
-pub fn show_main_for_buoy(
+pub fn show_main_for_bobber(
     app: &AppHandle,
     origin: Option<crate::ai::wire::AgentOrigin>,
     active: Arc<AtomicBool>,
-) -> BuoyFocus {
+) -> BobberFocus {
     let (sender, result) = mpsc::channel();
     let app = app.clone();
     let deadline = Instant::now() + FOCUS_WAIT + Duration::from_millis(750);
     tauri::async_runtime::spawn_blocking(move || {
-        use crate::platform::buoy::AgentFocus;
+        use crate::platform::bobber::AgentFocus;
         let current = || Instant::now() < deadline && active.load(Ordering::Relaxed);
         if let Some(origin) = origin.filter(|_| current()) {
-            let outcome = match crate::platform::buoy::focus_agent(&origin, current) {
-                AgentFocus::Opened(host) => Some(BuoyFocusResult {
+            let outcome = match crate::platform::bobber::focus_agent(&origin, current) {
+                AgentFocus::Opened(host) => Some(BobberFocusResult {
                     kind: ResultKind::AgentOpened,
                     detail: Some(ControlStatus::AgentOpened(host)),
                 }),
-                AgentFocus::Attention => Some(BuoyFocusResult {
+                AgentFocus::Attention => Some(BobberFocusResult {
                     kind: ResultKind::Unavailable,
                     detail: Some(ControlStatus::AgentAttention),
                 }),
@@ -342,7 +346,7 @@ pub fn show_main_for_buoy(
             }
         }
         if !current() {
-            let _ = sender.send(BuoyFocusResult {
+            let _ = sender.send(BobberFocusResult {
                 kind: ResultKind::Unavailable,
                 detail: None,
             });
@@ -373,7 +377,7 @@ pub fn show_main_for_buoy(
                     || window.is_focused().unwrap_or(false)
                 };
                 let visible = || window.is_visible().unwrap_or(false);
-                observe_buoy_focus(
+                observe_bobber_focus(
                     || focused() && visible(),
                     visible,
                     || {
@@ -390,16 +394,16 @@ pub fn show_main_for_buoy(
                     },
                 )
             });
-        let _ = sender.send(BuoyFocusResult { kind, detail: None });
+        let _ = sender.send(BobberFocusResult { kind, detail: None });
     });
     // Allow the final sample and attention request to be delivered to the device loop.
-    BuoyFocus {
+    BobberFocus {
         result,
         deadline: deadline + 2 * FOCUS_SAMPLE,
     }
 }
 
-fn observe_buoy_focus(
+fn observe_bobber_focus(
     mut focused: impl FnMut() -> bool,
     visible: impl FnOnce() -> bool,
     attention: impl FnOnce(),
@@ -407,7 +411,7 @@ fn observe_buoy_focus(
 ) -> ResultKind {
     loop {
         if focused() {
-            return ResultKind::KivoriOpened;
+            return ResultKind::SolmarinOpened;
         }
         if !wait() {
             break;
@@ -415,7 +419,7 @@ fn observe_buoy_focus(
     }
     if visible() {
         attention();
-        ResultKind::KivoriWaiting
+        ResultKind::SolmarinWaiting
     } else {
         ResultKind::Unavailable
     }
@@ -448,42 +452,42 @@ fn perform(window: &Window, event: LifecycleEvent) {
 }
 
 #[cfg(test)]
-mod buoy_focus_tests {
+mod bobber_focus_tests {
     use super::*;
-    use kivori_protocol::buoy::ResultKind;
+    use solmarin_protocol::bobber::ResultKind;
     use std::cell::Cell;
 
     #[test]
-    fn buoy_observes_late_focus_and_requests_attention_only_on_timeout() {
+    fn bobber_observes_late_focus_and_requests_attention_only_on_timeout() {
         let polls = Cell::new(0);
         let wait = || {
             polls.set(polls.get() + 1);
             polls.get() < 4
         };
         assert_eq!(
-            observe_buoy_focus(
+            observe_bobber_focus(
                 || polls.get() >= 2,
                 || true,
                 || panic!("already focused"),
                 wait
             ),
-            ResultKind::KivoriOpened
+            ResultKind::SolmarinOpened
         );
         polls.set(0);
         let attention = Cell::new(0);
         assert_eq!(
-            observe_buoy_focus(
+            observe_bobber_focus(
                 || false,
                 || true,
                 || attention.set(attention.get() + 1),
                 wait
             ),
-            ResultKind::KivoriWaiting
+            ResultKind::SolmarinWaiting
         );
         assert_eq!(polls.get(), 4);
         assert_eq!(attention.get(), 1);
         assert_eq!(
-            observe_buoy_focus(|| false, || false, || panic!("window is hidden"), || false),
+            observe_bobber_focus(|| false, || false, || panic!("window is hidden"), || false),
             ResultKind::Unavailable
         );
     }

@@ -3,9 +3,9 @@
 //! SC-005, SC-009) without the compiled-asset pipeline (compiled assets are covered by
 //! `tests/asset_golden.rs`).
 
-use kivori_framebuffer::TileBand;
-use kivori_model::{FrameRate, Rect, Rgb565};
-use kivori_renderer::{render_tile, Scene};
+use solmarin_framebuffer::TileBand;
+use solmarin_model::{FrameRate, Rect, Rgb565};
+use solmarin_renderer::{render_tile, Scene};
 
 mod desk_frames;
 pub use desk_frames::{desk_frames, render_desk, render_desk_with, DeskFrame};

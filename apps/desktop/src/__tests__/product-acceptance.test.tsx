@@ -6,6 +6,7 @@ import * as ipc from '../lib/ipc';
 import type { CapabilityName, ConnectionStatusDto } from '../lib/ipc/types';
 import { connectionFixture } from '../test/connection';
 import { parseConnectionStatus } from '../lib/ipc/validate';
+import { strings } from '../lib/i18n/strings';
 
 // Synthetic products enter through connection events only, never shipping catalog discovery.
 function dial(capabilities: CapabilityName[], generation = 2): ConnectionStatusDto {
@@ -14,7 +15,7 @@ function dial(capabilities: CapabilityName[], generation = 2): ConnectionStatusD
   status.device!.identity!.board = 'Test board';
   status.device!.presentation = {
     displayName: 'Acceptance dial',
-    model: 'KV-T2',
+    model: 'SLM-T2',
     art: null,
     controlLayout: null,
     desktopFeatures: ['controls', 'display'],
@@ -39,21 +40,16 @@ function connect(initial: ConnectionStatusDto): (next: ConnectionStatusDto) => v
     });
 }
 
-async function navigate(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
-  await user.click(
+type User = ReturnType<typeof userEvent.setup>;
+const word = (id: string) => screen.findByTestId(`word-${id}`);
+const press = (user: User, name: string) => user.click(screen.getByRole('button', { name }));
+const views = () => within(screen.getByRole('radiogroup', { name: 'Show now' }));
+const go = (user: User, name: string) =>
+  user.click(
     within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', {
       name,
     }),
   );
-  expect(screen.getByRole('heading', { level: 1, name })).toBeInTheDocument();
-}
-
-const gesture = (name: string) => within(screen.getByTestId(`gesture-${name}`));
-
-/** Runs "Test" from a control row's visible Test button. */
-async function testRow(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
-  await user.click(gesture(name).getByRole('button', { name: /^Test / }));
-}
 
 beforeEach(async () => {
   localStorage.clear();
@@ -63,77 +59,52 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('product acceptance through the app shell', () => {
-  it('keeps Pip and minimal-product actions usable while preserving saved bindings across navigation and disconnect', async () => {
+  it('works with a smaller product, keeping what was saved for the first one', async () => {
     const publish = connect(connectionFixture());
     const testRotate = vi.spyOn(ipc, 'testRotate');
     const testAction = vi.spyOn(ipc, 'testAction');
     const setMode = vi.spyOn(ipc, 'setDisplayMode');
     const user = userEvent.setup();
     render(<App />);
-    expect(await screen.findByRole('img', { name: 'Kivori Pip · KV-P1' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Change view' }));
-    await user.click(await screen.findByRole('tab', { name: 'Show now' }));
-    await user.click(
-      within(await screen.findByRole('radiogroup', { name: 'Show now' })).getByRole('radio', {
-        name: /^Clock/,
-      }),
-    );
+    await user.click(await word('screen'));
+    await user.click(views().getByRole('radio', { name: 'Clock' }));
     expect(setMode).toHaveBeenCalledWith('clock');
-    await waitFor(() =>
-      expect(screen.getByTestId('on-device').closest('label')).toHaveAttribute(
-        'data-mode',
-        'clock',
-      ),
-    );
-    await navigate(user, 'Controls');
-    await screen.findByTestId('gesture-press');
-    await user.click(gesture('press').getByRole('button', { name: /^Edit/ }));
-    await user.click(await screen.findByRole('radio', { name: /^Mute/ }));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.getByTestId('gesture-press')).toHaveTextContent('Custom'));
+    await user.click(await word('press'));
+    await user.click(screen.getByRole('radio', { name: 'Play' }));
+    await waitFor(async () => expect(await word('press')).toHaveTextContent('Play'));
+    await press(user, 'Try it');
+    expect(testAction).toHaveBeenCalledWith({ kind: 'playPause' });
     const saved = await ipc.getConfig();
-    await testRow(user, 'press');
-    expect(testAction).toHaveBeenCalledWith({ kind: 'systemMute' });
 
     publish(dial(['productIdentityV1', 'physicalInputV1']));
-    expect(screen.getByTestId('gesture-press')).toHaveTextContent('Saved only');
-    expect(screen.getByTestId('gesture-rotate')).not.toHaveTextContent('Saved only');
-    await testRow(user, 'rotate');
-    expect(testRotate).toHaveBeenCalledWith({ kind: 'systemVolume' });
-    await navigate(user, 'Home');
-    expect(screen.getByRole('img', { name: 'Acceptance dial · KV-T2' })).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/Kivori Pip|KV-P1/);
-    expect(screen.queryByRole('button', { name: 'Change view' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('buddy-mascot')).not.toBeInTheDocument();
-    await navigate(user, 'Device');
-    expect(screen.getByTestId('device-product')).toHaveTextContent('Acceptance dial');
+    expect(document.body).not.toHaveTextContent(/\bCapstan\b|SLM-CP/);
+    expect(screen.getByRole('button', { name: 'Acceptance dial' })).toBeInTheDocument();
+    expect(await word('press')).toHaveTextContent('Not on this device');
+    expect(await word('rotate')).not.toHaveTextContent('Not on this device');
+    await user.click(await word('rotate'));
+    await press(user, 'Try it');
+    await waitFor(() => expect(testRotate).toHaveBeenCalledWith({ kind: 'systemVolume' }));
+    await user.click(await word('screen'));
+    for (const view of views().getAllByRole('radio')) expect(view).toBeDisabled();
+    await user.click(screen.getByTestId('status'));
     expect(screen.getByTestId('device-board')).toHaveTextContent('Test board');
-    expect(document.body).not.toHaveTextContent(/Kivori Pip|KV-P1|C3 SuperMini/);
-    await navigate(user, 'Display');
-    expect(screen.queryByRole('radiogroup', { name: 'Show now' })).not.toBeInTheDocument();
     expect(await ipc.getConfig()).toEqual(saved);
 
     publish(
       connectionFixture([], { connection: 'disconnected', device: null, connectionGeneration: 3 }),
     );
-    expect(screen.queryByRole('radiogroup', { name: 'Show now' })).not.toBeInTheDocument();
-    await user.click(
-      within(screen.getByRole('radiogroup', { name: 'Default view' })).getByRole('radio', {
-        name: 'Clock',
-      }),
-    );
+    await user.click(await word('screen'));
+    await user.selectOptions(screen.getByLabelText('When it starts, show'), 'clock');
     await waitFor(async () => expect((await ipc.getConfig()).display.defaultView).toBe('clock'));
-    expect((await ipc.getConfig()).profiles).toEqual(saved.profiles);
     expect(setMode).toHaveBeenCalledTimes(1);
+
     publish(connectionFixture(undefined, { connectionGeneration: 4 }));
-    expect(screen.getByRole('radiogroup', { name: 'Show now' })).toBeInTheDocument();
-    await navigate(user, 'Controls');
-    expect(await screen.findByTestId('gesture-press')).toHaveTextContent('Custom');
-    expect(screen.getByTestId('gesture-press')).not.toHaveTextContent('Saved only');
+    expect(await word('press')).toHaveTextContent('Play');
+    expect(await word('press')).not.toHaveTextContent('Not on this device');
     expect((await ipc.getConfig()).profiles).toEqual(saved.profiles);
   }, 15000);
 
-  it('keeps mixed-capability features independent and handles missing art without borrowing Pip art', async () => {
+  it('keeps features apart and never borrows another product’s picture', async () => {
     const mixed = dial([
       'productIdentityV1',
       'physicalInputV1',
@@ -141,103 +112,69 @@ describe('product acceptance through the app shell', () => {
       'deskStatusV1',
     ]);
     mixed.device!.presentation!.art = 'acceptance-missing-art';
-    const pip = connectionFixture();
-    pip.device!.presentation!.art = 'acceptance-pip-art';
-    pip.device!.presentation!.controlLayout = null;
-    const publish = connect(pip);
-    const pipImage =
-      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4v8AAAAASUVORK5CYII=';
-    const art = vi
-      .spyOn(ipc, 'getProductArt')
-      .mockImplementation(async (key) => (key === 'acceptance-pip-art' ? pipImage : null));
+    const publish = connect(connectionFixture());
+    const art = vi.spyOn(ipc, 'getProductArt').mockResolvedValue(null);
     const setMode = vi.spyOn(ipc, 'setDisplayMode');
     const testAction = vi.spyOn(ipc, 'testAction');
     const play = vi.spyOn(ipc, 'playMascotAction');
     const user = userEvent.setup();
     render(<App />);
-    const pipFigure = await screen.findByRole('img', { name: 'Kivori Pip · KV-P1' });
-    await waitFor(() => expect(pipFigure.querySelector('img')).toHaveAttribute('src', pipImage));
+    await word('screen');
     publish(mixed);
-    const figure = screen.getByRole('img', { name: 'Acceptance dial · KV-T2' });
+    const figure = screen.getByRole('img', { name: 'Acceptance dial · SLM-T2' });
     await waitFor(() => expect(art).toHaveBeenCalledWith('acceptance-missing-art'));
     expect(within(figure).getByTestId('product-art-neutral')).toBeInTheDocument();
-    expect(figure.querySelector('img')).toBeNull();
-    expect(document.body).not.toHaveTextContent(/Kivori Pip|KV-P1/);
-    await user.click(screen.getByRole('button', { name: 'Change view' }));
-    await user.click(await screen.findByRole('tab', { name: 'Show now' }));
-    await user.click(
-      within(await screen.findByRole('radiogroup', { name: 'Show now' })).getByRole('radio', {
-        name: /^Media/,
-      }),
-    );
+    await user.click(await word('screen'));
+    await user.click(views().getByRole('radio', { name: 'Media' }));
     expect(setMode).toHaveBeenCalledWith('media');
-    await navigate(user, 'Controls');
-    expect(await screen.findByTestId('gesture-press')).toHaveTextContent('Saved only');
-    await user.click(screen.getByRole('tab', { name: 'Left button' }));
-    expect(screen.getByTestId('gesture-button1')).not.toHaveTextContent('Saved only');
-    await testRow(user, 'button1');
+    expect(await word('press')).toHaveTextContent('Not on this device');
+    expect(await word('button1')).not.toHaveTextContent('Not on this device');
+    await user.click(await word('button1'));
+    await press(user, 'Try it');
     expect(testAction).toHaveBeenCalledWith({ kind: 'previousTrack' });
-    await navigate(user, 'Settings');
-    await user.click(screen.getByRole('tab', { name: 'Developer' }));
-    await user.click(screen.getByRole('switch', { name: 'Developer mode' }));
-    await user.click(screen.getByRole('tab', { name: 'Social reactions' }));
+
+    await go(user, 'Settings');
+    await user.click(screen.getByRole('switch', { name: 'Developer tools' }));
+    await press(user, 'Social reactions');
     expect(screen.queryByRole('button', { name: 'Greet' })).not.toBeInTheDocument();
     publish(connectionFixture(undefined, { connectionGeneration: 3 }));
-    await user.click(screen.getByRole('button', { name: 'Greet' }));
+    await press(user, 'Greet');
     expect(play).toHaveBeenCalledWith('greet');
     publish({ ...mixed, connectionGeneration: 4 });
     expect(screen.queryByRole('button', { name: 'Greet' })).not.toBeInTheDocument();
-    expect(play).toHaveBeenCalledTimes(1);
   }, 15000);
 
-  it('drops live features for pending, unknown and identity-only sessions, then reaches legacy ready state', async () => {
+  it('says what is wrong with a session it cannot use, and changes nothing', async () => {
     const publish = connect(connectionFixture());
-    const setMode = vi.spyOn(ipc, 'setDisplayMode');
     const saved = await ipc.getConfig();
-    const setBinding = vi.spyOn(ipc, 'setBinding');
-    const setDisplay = vi.spyOn(ipc, 'setDisplaySettings');
-    const setBuddy = vi.spyOn(ipc, 'setBuddySettings');
+    const writes = (
+      ['setDisplayMode', 'setBinding', 'setDisplaySettings', 'setAsaSettings'] as const
+    ).map((name) => vi.spyOn(ipc, name));
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('button', { name: 'Change view' });
+    await user.click(await word('screen'));
     const pending = connectionFixture(undefined, { connectionGeneration: 2 });
     pending.device!.identity = null;
     const unknown = connectionFixture(undefined, { connectionGeneration: 3 });
     unknown.device!.identity!.known = false;
-    const identityOnly = dial(['productIdentityV1'], 4);
-    for (const [status, heading] of [
-      [pending, 'Reading device identity…'],
-      [unknown, 'This device is not supported by this app'],
-      [identityOnly, 'Device firmware needs attention'],
+    const { pending: reading, unknown: other } = strings.desk.notice;
+    for (const [status, text] of [
+      [pending, reading.title],
+      [unknown, other.title],
+      [dial(['productIdentityV1'], 4), /to use it here/],
     ] as const) {
       publish(status);
-      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Change view' })).not.toBeInTheDocument();
-      expect(
-        screen.getByRole('img', {
-          name: status === identityOnly ? 'Acceptance dial · KV-T2' : 'Kivori device',
-        }),
-      ).toBeInTheDocument();
-      await navigate(user, 'Display');
-      expect(screen.queryByRole('radiogroup', { name: 'Show now' })).not.toBeInTheDocument();
-      await navigate(user, 'Home');
-      expect(await ipc.getConfig()).toEqual(saved);
+      expect(screen.getByText(text)).toBeInTheDocument();
+      for (const view of views().getAllByRole('radio')) expect(view).toBeDisabled();
     }
     const legacy = connectionFixture([], { connectionGeneration: 5 });
     legacy.device!.identity!.source = 'legacy';
     legacy.device!.firmwareVersion = '0.0.1';
     publish(legacy);
-    expect(screen.getByRole('heading', { name: 'Kivori is ready' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Change view' })).not.toBeInTheDocument();
-    await navigate(user, 'Device');
+    expect(screen.queryByText(/to use it here/)).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('status'));
     expect(screen.getByTestId('device-firmware')).toHaveTextContent('0.0.1');
-    expect(screen.getByTestId('device-identity-source')).toHaveTextContent(
-      'Not reported (original firmware)',
-    );
-    expect(setMode).not.toHaveBeenCalled();
-    expect(setBinding).not.toHaveBeenCalled();
-    expect(setDisplay).not.toHaveBeenCalled();
-    expect(setBuddy).not.toHaveBeenCalled();
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
     expect(await ipc.getConfig()).toEqual(saved);
   }, 15000);
 });

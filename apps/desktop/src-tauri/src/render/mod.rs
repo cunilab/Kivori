@@ -1,14 +1,14 @@
 //! Host-side Device Studio preview rendering (T052 core).
 //!
 //! Renders a companion state from the compiled asset blob into a 240x240 frame using the shared
-//! `kivori-renderer`, then expands the canonical RGB565 to RGBA8888 for the browser Canvas — done in
+//! `solmarin-renderer`, then expands the canonical RGB565 to RGBA8888 for the browser Canvas — done in
 //! Rust so the Canvas is a pure blit surface (constraint 2). The blob is supplied by the caller (the
 //! app bundles a pre-compiled blob); this keeps the SVG compiler out of the desktop's runtime deps.
 
-use kivori_assets::AssetBlob;
-use kivori_framebuffer::TileBand;
-use kivori_model::{CompanionState, Rect, Rgb565};
-use kivori_renderer::render_scene;
+use solmarin_assets::AssetBlob;
+use solmarin_framebuffer::TileBand;
+use solmarin_model::{CompanionState, Rect, Rgb565};
+use solmarin_renderer::render_scene;
 
 pub mod animation;
 
@@ -22,7 +22,7 @@ pub fn render_animation_rgba(
     let scene = blob.scene(state).ok_or("missing mascot scene")?;
     let mut rgb = vec![Rgb565::from_raw(0); DIM as usize * DIM as usize];
     let mut band = TileBand::new(Rect::new(0, 0, DIM, DIM), &mut rgb).expect("full-frame band");
-    kivori_renderer::render_pose(blob, scene, &pose, &mut band)
+    solmarin_renderer::render_pose(blob, scene, &pose, &mut band)
         .map_err(|e| format!("mascot render: {e:?}"))?;
     Ok(rgb
         .into_iter()
@@ -66,7 +66,7 @@ pub fn render_preview_rgba(blob: &AssetBlob, state: CompanionState, elapsed_ms: 
 #[must_use]
 pub fn bundled_blob() -> &'static AssetBlob<'static> {
     use std::sync::OnceLock;
-    static BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/kivori.assets"));
+    static BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/solmarin.assets"));
     static PARSED: OnceLock<Box<AssetBlob<'static>>> = OnceLock::new();
     PARSED
         .get_or_init(|| {
@@ -75,7 +75,7 @@ pub fn bundled_blob() -> &'static AssetBlob<'static> {
             // return a box so moving the result back does not put the manifest on the UI stack.
             // The worker's stack is released after initialization; sprite pixels still borrow BYTES.
             std::thread::Builder::new()
-                .name("kivori-asset-loader".into())
+                .name("solmarin-asset-loader".into())
                 .stack_size(2 * 1024 * 1024)
                 .spawn(|| Box::new(AssetBlob::parse(BYTES).expect("bundled asset blob is valid")))
                 .expect("asset loader thread starts")

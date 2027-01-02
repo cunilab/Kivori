@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
 
-const KEY = 'kivori.theme';
+const KEY = 'solmarin.theme';
 const listeners = new Set<() => void>();
 const media = (): MediaQueryList | null =>
   typeof window !== 'undefined' && window.matchMedia

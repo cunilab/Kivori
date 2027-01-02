@@ -3,18 +3,18 @@
 
 use std::convert::Infallible;
 
-use kivori_desktop::activity::{ActivityEventKind, ActivityMetadata, SessionActivity};
-use kivori_desktop::device::fsm::ConnectionManager;
-use kivori_desktop::device::nonce::FailingNonceSource;
-use kivori_desktop::device::session::{Session, SessionConfig, SessionError};
-use kivori_desktop::device::transport::SerialLink;
-use kivori_desktop::platform::{ActionAvailability, FakeVolumeBackend};
-use kivori_desktop::runtime::device_task::RotaryPipeline;
-use kivori_model::input::Direction;
-use kivori_model::presentation::PrimaryState;
-use kivori_model::ConnectionState;
-use kivori_protocol::message::{ControlId, InputEvent, InputKind};
-use kivori_protocol::ErrorCategory;
+use solmarin_desktop::activity::{ActivityEventKind, ActivityMetadata, SessionActivity};
+use solmarin_desktop::device::fsm::ConnectionManager;
+use solmarin_desktop::device::nonce::FailingNonceSource;
+use solmarin_desktop::device::session::{Session, SessionConfig, SessionError};
+use solmarin_desktop::device::transport::SerialLink;
+use solmarin_desktop::platform::{ActionAvailability, FakeVolumeBackend};
+use solmarin_desktop::runtime::device_task::RotaryPipeline;
+use solmarin_model::input::Direction;
+use solmarin_model::presentation::PrimaryState;
+use solmarin_model::ConnectionState;
+use solmarin_protocol::message::{ControlId, InputEvent, InputKind};
+use solmarin_protocol::ErrorCategory;
 
 struct NullLink;
 
@@ -134,8 +134,8 @@ fn losing_the_audio_endpoint_is_recorded_once() {
 
 #[test]
 fn recovery_a_new_nonce_rebinds_ingress_even_if_connected_was_not_observed_to_change() {
-    use kivori_desktop::platform::FakeVolumeBackend;
-    use kivori_model::ConnectionState;
+    use solmarin_desktop::platform::FakeVolumeBackend;
+    use solmarin_model::ConnectionState;
     let backend = FakeVolumeBackend::new(30);
     let mut rotary = RotaryPipeline::new(&backend);
     rotary.on_connection_state(
@@ -149,11 +149,11 @@ fn recovery_a_new_nonce_rebinds_ingress_even_if_connected_was_not_observed_to_ch
         Some(20),
     );
     let mut accepted = Vec::new();
-    let inputs = [10, 20].map(|session| kivori_protocol::InputEvent {
+    let inputs = [10, 20].map(|session| solmarin_protocol::InputEvent {
         session,
         gesture_id: session as u16,
-        control: kivori_protocol::ControlId::Rotary,
-        kind: kivori_protocol::InputKind::GestureStarted,
+        control: solmarin_protocol::ControlId::Rotary,
+        kind: solmarin_protocol::InputKind::GestureStarted,
         device_ms: 0,
     });
     rotary.accept_inputs(
@@ -168,7 +168,7 @@ fn recovery_a_new_nonce_rebinds_ingress_even_if_connected_was_not_observed_to_ch
     );
     assert_eq!(
         accepted,
-        [kivori_desktop::input::LogicalInput::GestureStarted { gesture_id: 20 }],
+        [solmarin_desktop::input::LogicalInput::GestureStarted { gesture_id: 20 }],
         "only the new session's input is eligible"
     );
 }

@@ -1,6 +1,6 @@
 //! Per-app volume and mute through WASAPI audio sessions.
 //!
-//! Everything here runs on the owning `kivori-audio` thread (it needs that thread's COM
+//! Everything here runs on the owning `solmarin-audio` thread (it needs that thread's COM
 //! apartment); `WindowsVolumeBackend` sends a `Command` and waits for the reply. An app is found
 //! by the lowercase file name of the executable behind each session's process, the same id the
 //! foreground observer reports (`spotify.exe`). One app can have several sessions (browser tabs,
@@ -15,7 +15,7 @@ use windows::Win32::System::Com::CLSCTX_ALL;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 use super::foreground::{image_path, Owned};
-use super::{percent_to_scalar, scalar_to_percent, FLOW, KIVORI_EVENT_CONTEXT, ROLE};
+use super::{percent_to_scalar, scalar_to_percent, FLOW, ROLE, SOLMARIN_EVENT_CONTEXT};
 use crate::platform::AppVolumeError;
 
 /// The lowercase file name of an image path: `C:\Apps\Spotify.exe` -> `spotify.exe`.
@@ -121,8 +121,9 @@ pub(super) fn set(
     let sessions = sessions_of(enumerator, app)?;
     let level = percent_to_scalar(percent);
     for session in &sessions {
-        // SAFETY: a live `ISimpleAudioVolume`; `KIVORI_EVENT_CONTEXT` is a valid `'static` GUID.
-        unsafe { session.SetMasterVolume(level, &KIVORI_EVENT_CONTEXT) }.map_err(|err| os(&err))?;
+        // SAFETY: a live `ISimpleAudioVolume`; `SOLMARIN_EVENT_CONTEXT` is a valid `'static` GUID.
+        unsafe { session.SetMasterVolume(level, &SOLMARIN_EVENT_CONTEXT) }
+            .map_err(|err| os(&err))?;
     }
     // SAFETY: live `ISimpleAudioVolume` interfaces on the owning thread.
     agreed(
@@ -150,8 +151,8 @@ pub(super) fn set_mute(
 ) -> Result<bool, AppVolumeError> {
     let sessions = sessions_of(enumerator, app)?;
     for session in &sessions {
-        // SAFETY: a live `ISimpleAudioVolume`; `KIVORI_EVENT_CONTEXT` is a valid `'static` GUID.
-        unsafe { session.SetMute(muted, &KIVORI_EVENT_CONTEXT) }.map_err(|err| os(&err))?;
+        // SAFETY: a live `ISimpleAudioVolume`; `SOLMARIN_EVENT_CONTEXT` is a valid `'static` GUID.
+        unsafe { session.SetMute(muted, &SOLMARIN_EVENT_CONTEXT) }.map_err(|err| os(&err))?;
     }
     // SAFETY: live `ISimpleAudioVolume` interfaces on the owning thread.
     agreed(

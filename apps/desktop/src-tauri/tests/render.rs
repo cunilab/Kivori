@@ -1,10 +1,10 @@
 //! Host preview render tests (T052). The compiled blob comes from the asset compiler (dev-dep); the
 //! shipping app bundles a pre-compiled blob and calls the same `render_preview_rgba`.
 
-use kivori_asset_compiler::compile_default_blob;
-use kivori_assets::AssetBlob;
-use kivori_desktop::render::{render_preview_rgba, DIM};
-use kivori_model::CompanionState;
+use solmarin_asset_compiler::compile_default_blob;
+use solmarin_assets::AssetBlob;
+use solmarin_desktop::render::{render_preview_rgba, DIM};
+use solmarin_model::CompanionState;
 
 const RGBA_LEN: usize = DIM as usize * DIM as usize * 4;
 

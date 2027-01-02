@@ -2,14 +2,14 @@
 //! protocol through `pipewire-pulse`, so this is the Linux audio API for both.
 //!
 //! THREADING: libpulse runs its own mainloop thread. Every libpulse object here (the `Mainloop`
-//! handle, the `Context`, every `Operation`) is created on, and only ever touched from, ONE Kivori
-//! thread (`kivori-audio` or `kivori-mic`), and always with the mainloop lock held, so Rust never
+//! handle, the `Context`, every `Operation`) is created on, and only ever touched from, ONE Solmarin
+//! thread (`solmarin-audio` or `solmarin-mic`), and always with the mainloop lock held, so Rust never
 //! holds two overlapping references to any of them. Callbacks run on libpulse's thread and touch NONE
 //! of those objects: they only store an answer in a slot they own and bump a [`Gate`] (a plain
 //! `Mutex` + `Condvar`). The owner issues a request, then waits on the gate WITH A DEADLINE (it
 //! releases the mainloop lock while waiting) until the callback, an operation state change or a
 //! context state change wakes it. The subscribe callback is INGRESS ONLY: it posts a coarse
-//! [`Event`] on a channel and returns; all reads and rebinding happen on the owning Kivori thread.
+//! [`Event`] on a channel and returns; all reads and rebinding happen on the owning Solmarin thread.
 //!
 //! DEADLINES: connecting is bounded by [`CONNECT_DEADLINE`] and every operation by [`OP_DEADLINE`].
 //! A silent server, a cancelled operation or a lost context never leaves the owner asleep: the
@@ -571,7 +571,7 @@ impl Link {
         }
         self.last_attempt = Some(Instant::now());
         let on_event = Arc::clone(&self.on_event);
-        self.conn = Conn::connect("Kivori", self.events, move |event| on_event(event)).ok();
+        self.conn = Conn::connect("Solmarin", self.events, move |event| on_event(event)).ok();
         self.conn.is_some()
     }
 
@@ -737,7 +737,7 @@ mod tests {
     fn a_silent_server_fails_the_connect_within_its_deadline() {
         let server = FakeServer::start(Then::Silent);
         let started = Instant::now();
-        let result = Conn::connect_to(Some(&server.path), "Kivori test", &[], |_| {});
+        let result = Conn::connect_to(Some(&server.path), "Solmarin test", &[], |_| {});
         assert!(result.is_err(), "no READY from a server that never speaks");
         assert!(
             started.elapsed() < CONNECT_DEADLINE + Duration::from_secs(1),
@@ -749,7 +749,7 @@ mod tests {
     #[test]
     fn a_stalled_operation_returns_an_error_within_the_deadline_and_the_connection_is_lost() {
         let server = FakeServer::start(Then::Stall);
-        let mut conn = Conn::connect_to(Some(&server.path), "Kivori test", &[], |_| {})
+        let mut conn = Conn::connect_to(Some(&server.path), "Solmarin test", &[], |_| {})
             .expect("the fake server completes the handshake");
         assert!(conn.is_ready());
 
@@ -780,7 +780,7 @@ mod tests {
     #[test]
     fn a_write_whose_last_check_says_no_sends_nothing() {
         let server = FakeServer::start(Then::Stall);
-        let mut conn = Conn::connect_to(Some(&server.path), "Kivori test", &[], |_| {})
+        let mut conn = Conn::connect_to(Some(&server.path), "Solmarin test", &[], |_| {})
             .expect("the fake server completes the handshake");
         assert_eq!(
             conn.set_source_mute(1, true, || Err("over")),
@@ -793,7 +793,7 @@ mod tests {
     #[test]
     fn a_lost_connection_wakes_the_waiter_before_the_deadline() {
         let server = FakeServer::start(Then::HangUp);
-        let mut conn = Conn::connect_to(Some(&server.path), "Kivori test", &[], |_| {})
+        let mut conn = Conn::connect_to(Some(&server.path), "Solmarin test", &[], |_| {})
             .expect("the fake server completes the handshake");
         let started = Instant::now();
         // The server hung up: the context fails and the operation is cancelled, which must wake

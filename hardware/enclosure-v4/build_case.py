@@ -1,4 +1,4 @@
-"""Kivori enclosure v4, "Mini Dashboard" (0.3 mm enamelled wire, no solder): parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
+"""Solmarin enclosure v4, "Mini Dashboard" (0.3 mm enamelled wire, no solder): parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
 
 Run it inside FreeCAD (GUI Python console, the FreeCAD MCP, or freecadcmd):
 
@@ -292,7 +292,7 @@ TEXT_D = 0.4
 TEXT_STROKE = 0.15          # stroke round every letter, so small raised letters still print
 LABEL_PAD, LABEL_R = 1.0, 0.8  # label box: recessed round the letters, which stay standing
 
-DOC_NAME = "KivoriCaseV4"
+DOC_NAME = "SolmarinCaseV4"
 EXPORT = True
 
 # ---------------------------------------------------------------------------------------------
@@ -753,7 +753,7 @@ def make_back_plate():
     zb = -PLINTH_H
     under = []  # desk-side details, mirrored so they read correctly with the case turned over
     # the wordmark is engraved into the bed side: a recessed box would leave a bridge over it
-    for t in (text_solid("KIVORI", W / 2, H_DESK / 2, 5.0, zb - 0.1, TEXT_D + 0.1, mirror=True),):
+    for t in (text_solid("SOLMARIN", W / 2, H_DESK / 2, 5.0, zb - 0.1, TEXT_D + 0.1, mirror=True),):
         if t:
             under.append(t)
     plinth = plinth.cut(under)
@@ -1496,7 +1496,7 @@ def export(doc, here):
     comp = Part.makeCompound(section)
     comp.translate(V(0, 0, -zc))
     write_dxf(comp, os.path.join(exp, "pcb-outline.dxf"))
-    doc.saveAs(os.path.join(here, "kivori-case-v4.FCStd"))
+    doc.saveAs(os.path.join(here, "solmarin-case-v4.FCStd"))
 
 
 def main():

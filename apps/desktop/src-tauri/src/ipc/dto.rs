@@ -6,13 +6,13 @@
 
 use std::time::Instant;
 
-use kivori_model::internals::{ChipModel, DeviceInternals, ResetReason};
-use kivori_model::{
+use serde::Serialize;
+use solmarin_model::internals::{ChipModel, DeviceInternals, ResetReason};
+use solmarin_model::{
     Capabilities, CompanionState, ConnectionState, MascotAction, MascotPersonality,
     ProtocolVersion, SendableState,
 };
-use kivori_protocol::{MascotActionApplied, PROTOCOL_MAJOR, PROTOCOL_MINOR};
-use serde::Serialize;
+use solmarin_protocol::{MascotActionApplied, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 
 use crate::activity::{
     ActivityEvent, ActivityEventKind, ActivityMetadata, ActivityOutcome, ActivitySeverity,
@@ -124,7 +124,7 @@ pub struct OnboardingDto {
     pub accessibility_asked: bool,
 }
 
-/// Whether Kivori starts when the user signs in (read from the OS entry, never stored in config).
+/// Whether Solmarin starts when the user signs in (read from the OS entry, never stored in config).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartupSettingsDto {
@@ -156,7 +156,7 @@ impl StartupSettingsDto {
     }
 }
 
-/// Whether Kivori may open its USB device, for the "needs permission" card (Linux only).
+/// Whether Solmarin may open its USB device, for the "needs permission" card (Linux only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialAccessDto {
@@ -355,7 +355,7 @@ pub struct DeviceBuildDto {
 
 /// Projects a device's build report for the UI.
 #[must_use]
-pub fn build_dto(build: &kivori_protocol::BuildInfo) -> DeviceBuildDto {
+pub fn build_dto(build: &solmarin_protocol::BuildInfo) -> DeviceBuildDto {
     DeviceBuildDto {
         source_id: build.source_id.map(|bytes| {
             use std::fmt::Write;
@@ -423,7 +423,7 @@ pub struct DeviceInfoDto {
 impl ConnectionStatusDto {
     /// Adds the build the connected device reported (`BUILD_INFO_V1`), if any.
     #[must_use]
-    pub fn with_build(mut self, build: Option<kivori_protocol::BuildInfo>) -> Self {
+    pub fn with_build(mut self, build: Option<solmarin_protocol::BuildInfo>) -> Self {
         if let Some(device) = self.device.as_mut() {
             device.build = build.as_ref().map(build_dto);
         }
@@ -734,7 +734,7 @@ pub fn app_info(device_studio_enabled: bool) -> AppInfoDto {
         protocol_version: ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR).into(),
         supported_majors: vec![PROTOCOL_MAJOR],
         device_studio_enabled,
-        source_id: Some(env!("KIVORI_APP_SOURCE"))
+        source_id: Some(env!("SOLMARIN_APP_SOURCE"))
             .filter(|source| *source != "unknown")
             .map(str::to_string),
     }
@@ -1241,12 +1241,12 @@ pub fn action_catalog(
 fn diagnostic_metadata_empty() -> ActivityMetadataDto {
     ActivityMetadataDto {
         diagnostic_category: None,
-        ..diagnostic_metadata(kivori_protocol::ErrorCategory::BadPayload, None)
+        ..diagnostic_metadata(solmarin_protocol::ErrorCategory::BadPayload, None)
     }
 }
 
 fn diagnostic_metadata(
-    category: kivori_protocol::ErrorCategory,
+    category: solmarin_protocol::ErrorCategory,
     code: Option<u16>,
 ) -> ActivityMetadataDto {
     ActivityMetadataDto {
@@ -1275,17 +1275,17 @@ fn diagnostic_metadata(
 }
 
 fn activity_diagnostic_category(
-    category: kivori_protocol::ErrorCategory,
+    category: solmarin_protocol::ErrorCategory,
 ) -> ActivityDiagnosticCategoryDto {
     match category {
-        kivori_protocol::ErrorCategory::Io => ActivityDiagnosticCategoryDto::Io,
-        kivori_protocol::ErrorCategory::Handshake => ActivityDiagnosticCategoryDto::Handshake,
-        kivori_protocol::ErrorCategory::Version => ActivityDiagnosticCategoryDto::Version,
-        kivori_protocol::ErrorCategory::Framing => ActivityDiagnosticCategoryDto::Framing,
-        kivori_protocol::ErrorCategory::Checksum => ActivityDiagnosticCategoryDto::Checksum,
-        kivori_protocol::ErrorCategory::Timeout => ActivityDiagnosticCategoryDto::Timeout,
-        kivori_protocol::ErrorCategory::Busy => ActivityDiagnosticCategoryDto::Busy,
-        kivori_protocol::ErrorCategory::BadPayload => ActivityDiagnosticCategoryDto::BadPayload,
+        solmarin_protocol::ErrorCategory::Io => ActivityDiagnosticCategoryDto::Io,
+        solmarin_protocol::ErrorCategory::Handshake => ActivityDiagnosticCategoryDto::Handshake,
+        solmarin_protocol::ErrorCategory::Version => ActivityDiagnosticCategoryDto::Version,
+        solmarin_protocol::ErrorCategory::Framing => ActivityDiagnosticCategoryDto::Framing,
+        solmarin_protocol::ErrorCategory::Checksum => ActivityDiagnosticCategoryDto::Checksum,
+        solmarin_protocol::ErrorCategory::Timeout => ActivityDiagnosticCategoryDto::Timeout,
+        solmarin_protocol::ErrorCategory::Busy => ActivityDiagnosticCategoryDto::Busy,
+        solmarin_protocol::ErrorCategory::BadPayload => ActivityDiagnosticCategoryDto::BadPayload,
     }
 }
 
@@ -1369,7 +1369,7 @@ pub fn initial_status() -> ConnectionStatusDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeskStatusDto {
-    /// `buddy`, `clock`, `volume`, `media` or `system`.
+    /// `asa`, `clock`, `volume`, `media` or `system`.
     pub mode: &'static str,
     pub volume_percent: Option<u8>,
     pub muted: Option<bool>,
@@ -1403,8 +1403,8 @@ pub struct DeskStatusDto {
     pub last_action: Option<DeskActionDto>,
     /// The computer's microphones: whether they are muted, whether one is in use, and each device.
     pub mic: MicDto,
-    /// The last app in front that is not Kivori itself (`null` = none yet): what "add the app in
-    /// front of me" adds, since clicking in Kivori's window makes Kivori the foreground app.
+    /// The last app in front that is not Solmarin itself (`null` = none yet): what "add the app in
+    /// front of me" adds, since clicking in Solmarin's window makes Solmarin the foreground app.
     pub recent_app: Option<RunningAppDto>,
 }
 
@@ -1455,10 +1455,10 @@ pub struct DeskActionDto {
 
 /// The webview token for a display mode.
 #[must_use]
-pub const fn display_mode_token(mode: kivori_model::desk::DisplayMode) -> &'static str {
-    use kivori_model::desk::DisplayMode;
+pub const fn display_mode_token(mode: solmarin_model::desk::DisplayMode) -> &'static str {
+    use solmarin_model::desk::DisplayMode;
     match mode {
-        DisplayMode::Buddy => "buddy",
+        DisplayMode::Asa => "asa",
         DisplayMode::Clock => "clock",
         DisplayMode::Volume => "volume",
         DisplayMode::Media => "media",
@@ -1468,14 +1468,14 @@ pub const fn display_mode_token(mode: kivori_model::desk::DisplayMode) -> &'stat
 
 /// Parses a display-mode token from the webview.
 #[must_use]
-pub fn display_mode_from_token(token: &str) -> Option<kivori_model::desk::DisplayMode> {
-    kivori_model::desk::DisplayMode::ALL
+pub fn display_mode_from_token(token: &str) -> Option<solmarin_model::desk::DisplayMode> {
+    solmarin_model::desk::DisplayMode::ALL
         .into_iter()
         .find(|mode| display_mode_token(*mode) == token)
 }
 
-pub(super) const fn feedback_token(kind: kivori_model::desk::FeedbackKind) -> &'static str {
-    use kivori_model::desk::FeedbackKind;
+pub(super) const fn feedback_token(kind: solmarin_model::desk::FeedbackKind) -> &'static str {
+    use solmarin_model::desk::FeedbackKind;
     match kind {
         FeedbackKind::Processing => "processing",
         FeedbackKind::StateConfirmed => "stateConfirmed",
@@ -1486,8 +1486,8 @@ pub(super) const fn feedback_token(kind: kivori_model::desk::FeedbackKind) -> &'
     }
 }
 
-const fn media_token(media: kivori_model::desk::MediaStatus) -> &'static str {
-    use kivori_model::desk::MediaStatus;
+const fn media_token(media: solmarin_model::desk::MediaStatus) -> &'static str {
+    use solmarin_model::desk::MediaStatus;
     match media {
         MediaStatus::Playing => "playing",
         MediaStatus::Paused => "paused",
@@ -1507,7 +1507,7 @@ fn button_hold_tokens(bindings: &crate::desk::Bindings) -> [Option<&'static str>
     bindings.buttons.each_ref().map(|b| slot_token(&b.hold))
 }
 
-fn text(text: kivori_model::desk::MediaText) -> String {
+fn text(text: solmarin_model::desk::MediaText) -> String {
     text.as_latin1().iter().map(|&b| char::from(b)).collect()
 }
 
@@ -1640,7 +1640,7 @@ pub struct ConfigDto {
     /// The user's macros, in the order they were created.
     pub macros: Vec<crate::config::MacroSpec>,
     pub display: DisplaySettingsDto,
-    pub buddy: BuddySettingsDto,
+    pub asa: AsaSettingsDto,
 }
 
 /// One profile as the config UI shows it.
@@ -1708,7 +1708,7 @@ pub struct DisplaySettingsDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BuddySettingsDto {
+pub struct AsaSettingsDto {
     pub reactions: bool,
     /// `low`, `normal` or `high`.
     pub intensity: &'static str,
@@ -1794,9 +1794,9 @@ pub fn config_dto(store: &crate::config::ConfigStore) -> ConfigDto {
             },
             brightness: file.display.brightness,
         },
-        buddy: BuddySettingsDto {
-            reactions: file.buddy.reactions,
-            intensity: intensity_token(file.buddy.intensity),
+        asa: AsaSettingsDto {
+            reactions: file.asa.reactions,
+            intensity: intensity_token(file.asa.intensity),
         },
     }
 }
@@ -1877,7 +1877,7 @@ pub const fn availability_token(
 }
 
 /// Every capability flag with the name the diagnostics page lists it by, in bit order.
-const CAPABILITY_TABLE: [(Capabilities, &str); 27] = [
+const CAPABILITY_TABLE: [(Capabilities, &str); 28] = [
     (Capabilities::MASCOT_INTERACTION, "mascotInteraction"),
     (Capabilities::PHYSICAL_INPUT_V1, "physicalInputV1"),
     (Capabilities::PRESENTATION_V1, "presentationV1"),
@@ -1900,11 +1900,12 @@ const CAPABILITY_TABLE: [(Capabilities, &str); 27] = [
     (Capabilities::HOLD_RING_V1, "holdRingV1"),
     (Capabilities::KNOB_HOLD_V1, "knobHoldV1"),
     (Capabilities::HELD_TURN_MODE_V1, "heldTurnModeV1"),
-    (Capabilities::BUOY_LINK_V1, "buoyLinkV1"),
-    (Capabilities::BUOY_DISPLAYS_V1, "buoyDisplaysV1"),
+    (Capabilities::BOBBER_LINK_V1, "bobberLinkV1"),
+    (Capabilities::BOBBER_DISPLAYS_V1, "bobberDisplaysV1"),
     (Capabilities::USAGE_TOKENS_V1, "usageTokensV1"),
     (Capabilities::USAGE_LIMIT_STATUS_V1, "usageLimitStatusV1"),
     (Capabilities::USAGE_SCREEN_V1, "usageScreenV1"),
+    (Capabilities::USAGE_STEP_V1, "usageStepV1"),
 ];
 
 /// The capability names the diagnostics page lists, in bit order.
@@ -2304,7 +2305,7 @@ pub fn vocabulary_json() -> serde_json::Value {
             "customProfiles": crate::config::MAX_CUSTOM_PROFILES,
             "apps": crate::config::MAX_PROFILE_APPS,
             "nameMax": crate::config::PROFILE_NAME_MAX,
-            "pinned": kivori_model::picker::PICKER_PINNED_MAX,
+            "pinned": solmarin_model::picker::PICKER_PINNED_MAX,
         },
         "controls": crate::config::resolve::CONTROL_TOKENS,
         "actionSpecKinds": crate::config::resolve::ACTION_SPEC_KINDS,

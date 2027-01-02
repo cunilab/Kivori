@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import type { ReactElement, ReactNode } from 'react';
 import { ThemeProvider } from 'next-themes';
-import brandIcon from '@brand/icon/kivori-icon.svg';
+import brandIcon from '@brand/icon/solmarin-icon.svg';
 import { SiteFooter } from '@/components/site-footer';
 import { JsonLd } from '@/components/json-ld';
 import { SiteHeader } from '@/components/site-header';
@@ -35,6 +35,14 @@ const body = localFont({
   display: 'swap',
   adjustFontFallback: 'Arial',
 });
+// The brand letters, for headings and the product names.
+const display = localFont({
+  src: './fonts/gabarito-latin-700.ttf',
+  weight: '400 900',
+  variable: '--font-gabarito',
+  display: 'swap',
+  adjustFontFallback: 'Arial',
+});
 const pixel = localFont({
   src: [
     { path: './fonts/silkscreen-latin-400.woff2', weight: '400', style: 'normal' },
@@ -47,14 +55,18 @@ const pixel = localFont({
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f7f9fa' },
-    { media: '(prefers-color-scheme: dark)', color: '#11191c' },
+    { media: '(prefers-color-scheme: light)', color: '#f9f7f2' },
+    { media: '(prefers-color-scheme: dark)', color: '#0b1220' },
   ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }): ReactElement {
   return (
-    <html lang="en" className={`${body.variable} ${pixel.variable}`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${body.variable} ${display.variable} ${pixel.variable}`}
+      suppressHydrationWarning
+    >
       <body className="flex min-h-screen flex-col">
         <ThemeProvider
           attribute="class"

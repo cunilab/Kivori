@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn a_missing_application_is_a_known_failure() {
         assert_eq!(
-            launch("Kivori Definitely Not An App 7f3a"),
+            launch("Solmarin Definitely Not An App 7f3a"),
             Err(ActionError::Failed("application not found".into()))
         );
     }

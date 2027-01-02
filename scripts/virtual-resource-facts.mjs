@@ -19,9 +19,9 @@ import { fileURLToPath } from 'node:url';
 import { resolveFirmware } from './build-firmware.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** The fixture of the catalog product (KIVORI_PRODUCT/KIVORI_BOARD select one when several exist). */
+/** The fixture of the catalog product (SOLMARIN_PRODUCT/SOLMARIN_BOARD select one when several exist). */
 export function fixturePath() {
-  const plan = resolveFirmware(repo, process.env.KIVORI_PRODUCT, process.env.KIVORI_BOARD);
+  const plan = resolveFirmware(repo, process.env.SOLMARIN_PRODUCT, process.env.SOLMARIN_BOARD);
   return join(plan.cwd, 'simulator/fixtures/resource-facts-rp2040.json');
 }
 /** Largest relative difference between the fixture and a fresh measurement still accepted. */

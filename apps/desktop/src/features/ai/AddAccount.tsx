@@ -1,25 +1,22 @@
 import { useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
-import { Button } from '@kivori/ui/components/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@kivori/ui/components/card';
-import { Input } from '@kivori/ui/components/input';
-import { Label } from '@kivori/ui/components/label';
-import { RadioGroup, RadioGroupItem } from '@kivori/ui/components/radio-group';
+import { Act, Choices, Field, Panel } from '@/components/solmarin/parts';
 import { strings } from '@/lib/i18n/strings';
 import { addAiAccount } from '@/lib/ipc';
 import { AI_NAME_MAX, AI_PROVIDERS, type AiProvider } from '@/lib/ipc/types';
-import { signInHelp } from './AccountCard';
+import { signInHelp } from './AccountPanel';
 import { errorText } from './errors';
 
 const t = strings.ai.add;
 
-export function AddAccount(): ReactElement {
+/** An account the search did not find: its tool, a name and its folder. */
+export function AddAccount({
+  onAdded,
+  onClose,
+}: {
+  onAdded: () => void;
+  onClose: () => void;
+}): ReactElement {
   const [provider, setProvider] = useState<AiProvider>('claude');
   const [name, setName] = useState('');
   const [ownFolder, setOwnFolder] = useState(false);
@@ -33,109 +30,77 @@ export function AddAccount(): ReactElement {
     setBusy(true);
     setProblem(null);
     addAiAccount({ provider, name, folder: customFolder ? path.trim() : null })
-      .then(() => {
-        setName('');
-        setPath('');
-        setOwnFolder(false);
-      })
+      .then(onAdded)
       .catch((error: unknown) => setProblem(errorText(error)))
       .finally(() => setBusy(false));
   };
 
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>{t.title}</CardTitle>
-        <CardDescription>{t.signIn}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={submit}>
-          <fieldset className="space-y-2">
-            <legend id="ai-add-tool" className="text-sm font-medium">
-              {t.tool}
-            </legend>
-            <RadioGroup
-              aria-labelledby="ai-add-tool"
-              value={provider}
-              onValueChange={(value) => setProvider(value as AiProvider)}
-              className="flex flex-wrap gap-4"
-            >
-              {AI_PROVIDERS.map((value) => (
-                <label key={value} className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem value={value} />
-                  {strings.ai.tool[value]}
-                </label>
-              ))}
-            </RadioGroup>
-          </fieldset>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="ai-add-name">{t.name}</Label>
-            <Input
-              id="ai-add-name"
-              value={name}
-              maxLength={AI_NAME_MAX}
-              placeholder={t.namePlaceholder}
-              required
-              onChange={(event) => setName(event.target.value)}
-              className="max-w-60"
+    <Panel title={t.title} sub={t.signIn} onClose={onClose}>
+      <form onSubmit={submit}>
+        <div className="field">
+          <span>{t.tool}</span>
+          <Choices
+            label={t.tool}
+            options={AI_PROVIDERS.map((value) => [value, strings.ai.tool[value]] as const)}
+            value={provider}
+            onChange={setProvider}
+          />
+        </div>
+        <Field id="ai-add-name" label={t.name}>
+          <input
+            id="ai-add-name"
+            value={name}
+            maxLength={AI_NAME_MAX}
+            placeholder={t.namePlaceholder}
+            required
+            autoComplete="off"
+            onChange={(event) => setName(event.target.value)}
+          />
+        </Field>
+        {provider === 'antigravity' ? null : (
+          <div className="field">
+            <span>{t.folder}</span>
+            <Choices
+              label={t.folder}
+              options={[
+                ['default', t.folderDefault],
+                ['other', t.folderOther],
+              ]}
+              value={ownFolder ? 'other' : 'default'}
+              onChange={(value) => setOwnFolder(value === 'other')}
             />
           </div>
-
-          {provider === 'antigravity' ? null : (
-            <fieldset className="space-y-2">
-              <legend id="ai-add-folder" className="text-sm font-medium">
-                {t.folder}
-              </legend>
-              <RadioGroup
-                aria-labelledby="ai-add-folder"
-                value={ownFolder ? 'other' : 'default'}
-                onValueChange={(value) => setOwnFolder(value === 'other')}
-                className="flex flex-wrap gap-4"
-              >
-                <label className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem value="default" />
-                  {t.folderDefault}
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem value="other" />
-                  {t.folderOther}
-                </label>
-              </RadioGroup>
-              {ownFolder ? (
-                <Input
-                  aria-label={t.folderPath}
-                  value={path}
-                  required
-                  spellCheck={false}
-                  placeholder={t.folderPath}
-                  onChange={(event) => setPath(event.target.value)}
-                />
-              ) : null}
-              <p className="text-sm text-muted-foreground">
-                {signInHelp({ provider, folder: ownFolder ? path : null })}
-              </p>
-            </fieldset>
-          )}
-          {provider === 'antigravity' ? (
-            <p className="text-sm text-muted-foreground">
-              {signInHelp({ provider, folder: null })}
-            </p>
-          ) : null}
-
-          {problem ? (
-            <p role="alert" className="text-sm text-destructive">
-              {problem}
-            </p>
-          ) : null}
-          <p className="text-sm text-muted-foreground">
-            {t.usageOn} {provider === 'claude' ? strings.ai.usage.cost : null}
+        )}
+        {customFolder ? (
+          <Field id="ai-add-path" label={t.folderPath}>
+            <input
+              id="ai-add-path"
+              value={path}
+              required
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(event) => setPath(event.target.value)}
+            />
+          </Field>
+        ) : null}
+        <p className="small field">
+          {signInHelp({ provider, folder: customFolder ? path : null })}
+        </p>
+        <p className="small field">
+          {t.usageOn} {provider === 'claude' ? strings.ai.usage.cost : null}
+        </p>
+        {problem ? (
+          <p role="alert" className="bad field">
+            {problem}
           </p>
-          <Button type="submit" disabled={busy} className="self-start">
+        ) : null}
+        <div className="acts field">
+          <Act type="submit" main disabled={busy}>
             {strings.ai.actions.add}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+          </Act>
+        </div>
+      </form>
+    </Panel>
   );
 }

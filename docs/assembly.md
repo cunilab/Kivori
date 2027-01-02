@@ -1,8 +1,8 @@
-# Kivori assembly (one beta unit)
+# Solmarin assembly (one beta unit)
 
 This draft covers the copper-tape printed-PCB variant (`COPPER_TRACES = True`) developed on
 `worktree-enclosure-freecad`. Its steps require that variant's matching CAD/exports and the wiring
-specification in [`profile.rs`](../firmware/pip/src/profile.rs).
+specification in [`profile.rs`](../firmware/capstan/src/profile.rs).
 
 The current enclosure is [`hardware/enclosure-v7`](../hardware/enclosure-v7/README.md): the
 RP2040-Zero is held by its soldered pins on the underside of the carrier and wired by hand with
@@ -32,7 +32,7 @@ Per unit:
 | USB-C **data** cable | 1 | Not charge-only |
 
 Tools: soldering iron with a fine tip, a fresh craft blade, a multimeter with a continuity beeper,
-flush cutters, tweezers, a needle or SIM pin, and a computer with the Kivori app (or a repo
+flush cutters, tweezers, a needle or SIM pin, and a computer with the Solmarin app (or a repo
 checkout for `just fw-flash`).
 
 ## A · Before you start
@@ -95,13 +95,13 @@ Do this with the USB cable unplugged.
 Testing before closing means a fault is still easy to reach.
 
 17. Hold the **BOOT** button and plug the bare assembly into the computer with the data cable. Unplug
-    any other Kivori. A drive named `RPI-RP2` appears.
-18. Flash the firmware: open the Kivori app and use **Restore with the BOOT button** on the Device page, or
+    any other Solmarin. A drive named `RPI-RP2` appears.
+18. Flash the firmware: open the Solmarin app and click the status at the top right, then **Restore with BOOT**, or
     run `just fw-flash` from a checkout, or copy a `.uf2` onto the drive (on macOS `cp -X`; plain `cp`
     complains about extended attributes but still writes the file). The board restarts on its own and
     the `RPI-RP2` drive disappears: that is success. The drive is only the bootloader; a running
     firmware shows up as a serial port instead.
-19. **Check:** the display lights and shows the buddy and the app shows the unit as connected. If not, fix what is wrong (step 15 is the
+19. **Check:** the display lights and shows Asa and the app shows the unit as connected. If not, fix what is wrong (step 15 is the
     usual suspect) and flash again.
 20. Note the short hash the app shows (Diagnostics) on a label for the inside of the plinth.
 
@@ -119,7 +119,7 @@ Testing before closing means a fault is still easy to reach.
 
 ## G · Final check
 
-27. Plug in again and open the Kivori app. Turn the knob both ways, press it, press the three
+27. Plug in again and open the Solmarin app. Turn the knob both ways, press it, press the three
     buttons left to right: each does what its label says, and no button sticks.
 28. Verify the RST access location against the selected copper-variant CAD and actual board before
     inserting a tool. Operate RST through that verified access point: the unit restarts and reconnects.

@@ -7,19 +7,19 @@ use std::convert::Infallible;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kivori_desktop::device::discovery::CandidateRotator;
-use kivori_desktop::device::fsm::ConnectionManager;
-use kivori_desktop::device::session::{Session, SessionConfig};
-use kivori_desktop::device::transport::SerialLink;
-use kivori_desktop::orchestrator::Orchestrator;
-use kivori_desktop::platform::host_events::{
+use solmarin_desktop::device::discovery::CandidateRotator;
+use solmarin_desktop::device::fsm::ConnectionManager;
+use solmarin_desktop::device::session::{Session, SessionConfig};
+use solmarin_desktop::device::transport::SerialLink;
+use solmarin_desktop::orchestrator::Orchestrator;
+use solmarin_desktop::platform::host_events::{
     HostEvent, HostPresence, HostPresenceTracker, SUSPEND_ACK_BUDGET,
 };
-use kivori_desktop::runtime::device_task::{
+use solmarin_desktop::runtime::device_task::{
     acknowledge, apply_presence_action, ConnectionDeadlines, PresenceTargets,
 };
-use kivori_model::{Capabilities, ConnectionState, ProtocolVersion, SendableState};
-use kivori_protocol::{
+use solmarin_model::{Capabilities, ConnectionState, ProtocolVersion, SendableState};
+use solmarin_protocol::{
     decode_message, encode_message, ByeReason, FirmwareVersion, HelloAck, Message, PROTOCOL_MAJOR,
     PROTOCOL_MINOR,
 };
@@ -61,7 +61,7 @@ impl SerialLink for FakeLink {
 /// Decodes everything the desktop wrote since the last drain.
 fn drain(link: &FakeLink) -> Vec<Message> {
     let bytes: Vec<u8> = link.0.lock().unwrap().to_device.drain(..).collect();
-    let mut scratch: heapless::Vec<u8, { kivori_protocol::MAX_FRAME }> = heapless::Vec::new();
+    let mut scratch: heapless::Vec<u8, { solmarin_protocol::MAX_FRAME }> = heapless::Vec::new();
     bytes
         .split(|&b| b == 0)
         .filter(|packet| !packet.is_empty())
@@ -109,7 +109,7 @@ impl Rig {
             },
             nonce_echo: nonce,
         });
-        let mut wire: heapless::Vec<u8, { kivori_protocol::MAX_WIRE }> = heapless::Vec::new();
+        let mut wire: heapless::Vec<u8, { solmarin_protocol::MAX_WIRE }> = heapless::Vec::new();
         encode_message(
             &ack,
             ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR),
@@ -226,7 +226,7 @@ fn the_goodbye_is_host_sleeping_for_a_device_that_knows_it_and_shutdown_for_one_
 }
 
 fn apply_notice(session: &mut Session, link: &mut FakeLink) -> bool {
-    kivori_desktop::runtime::device_task::send_sleep_notice(session, link).is_ok()
+    solmarin_desktop::runtime::device_task::send_sleep_notice(session, link).is_ok()
 }
 
 #[test]

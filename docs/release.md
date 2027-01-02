@@ -2,18 +2,13 @@
 
 ## How to release (checklist)
 
-**Next release after the `pala` → `pip` rename (2026-10-30):** pick a firmware bump (`patch`, giving
-Pip firmware 0.1.3 tagged `fw-pip-v0.1.3`). The firmware folder moved, so the guard compares it as
-changed against `fw-pala-v0.1.2` and refuses `none`. The old `fw-pala-v*` tags stay Pip's released
-versions; later releases may use `none` again.
-
-**App identifier `id.immer.kivori` → `id.cunilab.kivori` (2026-10-30), first release after it:**
-settings are copied from the old data folder on first start (`adopt_earlier_config`), and the old
-folder is kept. On Windows the publisher becomes `cunilab`, so the installer records its folder
-under a new registry key; the in-app update still installs over the default
-`%LOCALAPPDATA%\Kivori`, and the install hook removes the stale `Software\immer\Kivori` key. A
-0.2.x install moved to a custom folder gets a fresh copy in the default folder instead; uninstall the
-old one from Windows Settings. On macOS, Accessibility must be granted again (new bundle id) if a keyboard shortcut is bound.
+**First release as Solmarin:** prepare it with the app bump you want and firmware bump `none`. The
+firmware crates already carry 0.1.6 (Bobber) and 0.1.5 (Capstan), because their bytes changed, and
+get the first `fw-capstan-v*` and `fw-bobber-v*` tags; the tags under the earlier product names stay
+the released versions of the same firmware (`scripts/legacy-names.mjs`). Apps installed before the rename ask for updates at the old
+repository address: rename the repository to `cunilab/Solmarin` so GitHub forwards it, and never
+create another repository under the old name. Settings are copied on first start and the old folder is
+kept. On macOS, Accessibility must be granted again (new bundle id) if a keyboard shortcut is bound.
 
 1. GitHub, Actions, **Release**, Run workflow on `main`: `stage=prepare`, pick `app_bump` (and a
    firmware bump if firmware changed), tick `dry_run`. Check the versions and notes in the run summary.
@@ -87,7 +82,7 @@ the release commit, refuse instead of treating it as a first release. For a genu
 tag the current version under the existing version checks, without an invented diff baseline.
 
 Enumerate Cargo path dependencies and build-dependencies from the product's firmware workspace,
-plus explicit non-Cargo inputs checked against its build scripts. For Pip this includes `products/`,
+plus explicit non-Cargo inputs checked against its build scripts. For Capstan this includes `products/`,
 `assets/`, `tools/asset-compiler/`, relevant shared crates, root and firmware `Cargo.toml`/lockfiles,
 `rust-toolchain.toml`, and applicable `.cargo/` and packaging/build configuration. Tests must prove
 catalog, asset and asset-compiler changes require a bump. A conservative scope may require an extra
@@ -224,8 +219,8 @@ publisher signing. Signed-beta installation and live updater acceptance remain s
    approved SHA. Only one Release run executes at a time; wait for completion before another request.
 5. Finalize then calls `release.yml` with the tag, which builds the firmware, builds the installer, installs
    and uninstalls it on a clean runner, and creates the **draft** release (never a pre-release): title
-   `Kivori X.Y.Z · Pip firmware A.B.C` for today's one-product catalog, adding each further
-   product and independent firmware version in registry wire order. Notes cover every product; files are `Kivori_X.Y.Z_x64-setup.exe`, its
+   `Solmarin X.Y.Z · Capstan firmware A.B.C` for today's one-product catalog, adding each further
+   product and independent firmware version in registry wire order. Notes cover every product; files are `Solmarin_X.Y.Z_x64-setup.exe`, its
    `.sig`, `latest.json` and `SHA256SUMS`.
 6. Open Releases on GitHub, check the draft (edit the notes if a line reads badly), and publish it as a
    normal release (never tick pre-release; the updater ignores pre-releases). Installed apps see it
@@ -239,21 +234,21 @@ publisher signing. Signed-beta installation and live updater acceptance remain s
 merge commits. The app list skips commits that only touch `firmware/`, `hardware/`, `apps/web/`,
 `docs/` or `.github/`, and `web`-scoped commits. A Firmware section
 follows for each product: the bundled version and "unchanged", or, when the version changed, commits
-touching that product's catalog crate directories, grouped the same way. Pip's earlier homes
-`firmware/desk-buddy/` and `firmware/esp32-c3/` still count. Custom firmware crate paths also stay out
+touching that product's catalog crate directories, grouped the same way. Capstan's earlier homes
+`firmware/desk-companion/` and `firmware/esp32-c3/` still count. Custom firmware crate paths also stay out
 of the app-only list. A product absent at the previous app tag is listed without an invented baseline. The release body ends with a compare
 link; `latest.json` (shown in the app's update dialog) carries the same notes without it. The
 first release has no previous `v*` tag, so instead of the whole history its body is a short "First
 release" note: the app version, every product firmware version, and a line pointing to the README for
 the features.
 
-**First time:** nobody has Kivori installed yet, so the first release (0.1.0) is installed by hand
-from its installer; every release after it reaches it by itself.
+**First time:** the project's first release (0.1.0) was installed by hand from its installer; every
+release after it reaches an installed app by itself.
 
 **Versions reset (2026-10-12):** before the first release, the app and the firmware restarted at
 0.1.0 and the protocol at 0.1. Boards flashed before the reset speak protocol 1.x; reflash them once
-with `just fw-flash` (or Flash firmware). The app tells such a board to "update the Kivori app" (its
-protocol major is newer than the app's) and never offers the flash by itself; the Device page's
+with `just fw-flash` (or Flash firmware). The app tells such a board to "update the Solmarin app" (its
+protocol major is newer than the app's) and never offers the flash by itself; the Updates panel's
 Flash firmware button, after its confirmation, restores it as an incompatible device.
 
 A `v*` tag pushed by hand still works (a hotfix from a branch, for example): bump `version` in
@@ -283,11 +278,11 @@ Once the public key is in the release config and both secrets are set (validatio
 14.10, on a real Windows machine):
 
 1. Release and publish version A (for example 0.2.0) as above, and install it from its draft's
-   installer. Device page: the Updates rows show "Last checked" within 30 seconds of start.
+   installer. Settings: the Updates rows show when it last checked within 30 seconds of start.
 2. Release and publish version B (0.2.1). Restart A, or press "Check now": the tray gains "Update to
-   v0.2.1…", and the window shows "Kivori 0.2.1 is ready" with B's notes.
+   v0.2.1…", and the window shows "Solmarin 0.2.1 is ready" with B's notes.
 3. "Install & restart": the download bar, then the installer runs with a progress window only, and
-   Kivori comes back as B (Device page, App version) and reconnects the device.
+   Solmarin comes back as B (Settings, Updates) and reconnects the device.
 4. With A installed again: "Skip this version", restart, press "Check now": no offer. Publish C: it is
    offered. "Later" hides an offer until 3 days have passed (or "Check now").
 5. Offline (or with "Check for updates automatically" off and a firewall log): no error, no wait, no
@@ -298,7 +293,7 @@ Once the public key is in the release config and both secrets are set (validatio
    one byte of the installer behind it): the dialog says the update could not be installed, and
    nothing changes.
 
-The updater reads only `https://github.com/cunilab/Kivori/releases/latest/download/latest.json`, which
+The updater reads only `https://github.com/cunilab/Solmarin/releases/latest/download/latest.json`, which
 GitHub serves from the newest published, non-pre-release release; drafts are invisible to it.
 
 ## macOS
@@ -323,11 +318,11 @@ entitlements). Which identity:
    a legacy-format `.p12`) and `KIVORI_MACOS_RELEASE_P12_PASSWORD`. The macOS job imports it into a
    temporary keychain (deleted at the end), signs as `Kivori Release`, then verifies
    `codesign --verify --deep --strict` and that the designated requirement shows the pinned
-   `certificate leaf = H"f49eb18d72654cbffdc4aec5e17dc7d67e47de2c"` (`KIVORI_MACOS_RELEASE_LEAF` in
+   `certificate leaf = H"f49eb18d72654cbffdc4aec5e17dc7d67e47de2c"` (`SOLMARIN_MACOS_RELEASE_LEAF` in
    `release.yml`). If the secret is set and signing or verification fails, the release fails; it
    never falls back to ad-hoc. With no secret at all it signs ad-hoc and prints a warning.
-3. **Local builds**: `KIVORI_MACOS_SIGNING_IDENTITY` if set, else `Kivori Dev` when it is in your
-   keychain, else ad-hoc with a warning. Run `just macos-dev-identity` once to create `Kivori Dev` (a
+3. **Local builds**: `SOLMARIN_MACOS_SIGNING_IDENTITY` if set, else `Solmarin Dev` when it is in your
+   keychain, else ad-hoc with a warning. Run `just macos-dev-identity` once to create `Solmarin Dev` (a
    self-signed identity in your login keychain; safe to rerun). A local build then keeps its
    Accessibility approval across rebuilds, though not across a switch to the release identity.
 
@@ -346,7 +341,7 @@ unsigned app. If macOS updates are added, create and sign that archive after
 
 Neither identity above is notarized, so macOS blocks the first open ("cannot be opened because the
 developer cannot be verified"). The user opens System Settings, Privacy & Security, scrolls to the
-message about Kivori and chooses **Open Anyway** (see [the user guide](./user-guide.md)). Do not tell
+message about Solmarin and chooses **Open Anyway** (see [the user guide](./user-guide.md)). Do not tell
 people to turn Gatekeeper off. Notarization needs the Developer ID and is not implemented.
 
 Run `just macos-check` before packaging. For a deliberate output-volume/mute round trip with
@@ -374,7 +369,7 @@ There is no per-unit provisioning either; see [provisioning.md](./provisioning.m
 
 ## Catalog firmware builds and packaging
 
-`bun scripts/build-firmware.mjs` builds one selected catalog pair. `just fw-build` uses it. Set both `KIVORI_PRODUCT` and `KIVORI_BOARD`, or pass `--product <id> --board <id>`; no
+`bun scripts/build-firmware.mjs` builds one selected catalog pair. `just fw-build` uses it. Set both `SOLMARIN_PRODUCT` and `SOLMARIN_BOARD`, or pass `--product <id> --board <id>`; no
 selection is needed for a sole active pair. Empty, partial, unknown and ambiguous selections fail.
 Every active pair must have a valid build recipe; registry reservations without metadata are not builds.
 
@@ -411,8 +406,8 @@ bun scripts/build-firmware-set.mjs --from-dir /absolute/download --manifest-out 
 Missing/extra entries, subdirectories, symlinks and empty images are refused. Native embedding then
 validates ELF identities, versions and protocols and requires manifest mode to equal the entire
 active catalog identity set, independent of filenames or input order. An exclusive
-`KIVORI_FIRMWARE_PATH` still accepts one targeted image for development;
-`KIVORI_FIRMWARE_MANIFEST` is an absolute JSON file containing the complete set of absolute paths.
+`SOLMARIN_FIRMWARE_PATH` still accepts one targeted image for development;
+`SOLMARIN_FIRMWARE_MANIFEST` is an absolute JSON file containing the complete set of absolute paths.
 Unset inputs embed no firmware. Single-pair selection never narrows a desktop package.
 
 These commands build software. Flashing remains a separate explicit operation.
@@ -438,9 +433,9 @@ product-and-board choice and confirmation before flashing.
 `just linux-deps` prints the Ubuntu build prerequisites; install them as an administrator.
 `just bundle-linux` builds the complete catalog firmware set, frontend and production native app,
 merging `tauri.release.conf.json` with `tauri.release.linux.conf.json`. Outputs are
-`target/release/bundle/deb/Kivori_X.Y.Z_amd64.deb` and
-`target/release/bundle/appimage/Kivori_X.Y.Z_amd64.AppImage`. The Debian package includes
-`/usr/lib/udev/rules.d/60-kivori.rules`; install/remove scripts reload udev when it is running.
+`target/release/bundle/deb/Solmarin_X.Y.Z_amd64.deb` and
+`target/release/bundle/appimage/Solmarin_X.Y.Z_amd64.AppImage`. The Debian package includes
+`/usr/lib/udev/rules.d/60-solmarin.rules`; install/remove scripts reload udev when it is running.
 AppImage users can install the USB rule with the app’s **Grant access** button. See [linux.md](./linux.md).
 
 Linux builds always run alongside Windows for release workflow events (including packaging PRs),

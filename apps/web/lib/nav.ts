@@ -13,7 +13,7 @@ export const FOOTER_NAV: readonly { title: string; links: readonly NavLink[] }[]
   {
     title: 'Product',
     links: [
-      { href: '/products/kv-p1', label: 'KV-P1' },
+      { href: '/products/slm-cp', label: 'SLM-CP' },
       { href: '/products', label: 'Lineup' },
       { href: '/download', label: 'Download' },
     ],

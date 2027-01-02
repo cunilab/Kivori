@@ -2,14 +2,14 @@
 
 use std::time::Duration;
 
-use kivori_desktop::config::{UpdateSettings, UpdateSnooze};
-use kivori_desktop::updater::policy::{
+use semver::Version;
+use serde_json::json;
+use solmarin_desktop::config::{UpdateSettings, UpdateSnooze};
+use solmarin_desktop::updater::policy::{
     availability, decide, self_updating, snooze, snooze_remaining, Availability, Busy,
     CheckOutcome, CheckReport, DisabledReason, Machine, Offer, Refused, Release, Schedule,
     UpdateState, CHECK_INTERVAL, ENDPOINT, FIRST_CHECK_DELAY, MAX_NOTES, SNOOZE_SECS,
 };
-use semver::Version;
-use serde_json::json;
 
 const NOW: u64 = 1_800_000_000;
 const IDLE: Busy = Busy {

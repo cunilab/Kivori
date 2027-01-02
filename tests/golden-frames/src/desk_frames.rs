@@ -1,18 +1,18 @@
 //! Named M1 desk frames, shared by the golden test and the `desk_review` example.
 
 use crate::DIM;
-use kivori_framebuffer::TileBand;
-use kivori_model::desk::{
+use solmarin_framebuffer::TileBand;
+use solmarin_model::desk::{
     ActionFeedback, ActionKind, ClockTime, ControlLabels, CpuHistory, DeskStatus, DeskView,
     DisplayMode, FeedbackKind, MediaInfo, MediaStatus, MediaText,
 };
-use kivori_model::picker::{HoldRing, PickerName, PickerPhase, PickerView};
-use kivori_model::presentation::{ValueConfidence, ValueDisplay, ValueKind};
-use kivori_model::{Rect, Rgb565};
-use kivori_renderer::desk;
+use solmarin_model::picker::{HoldRing, PickerName, PickerPhase, PickerView};
+use solmarin_model::presentation::{ValueConfidence, ValueDisplay, ValueKind};
+use solmarin_model::{Rect, Rgb565};
+use solmarin_renderer::desk;
 
 /// One named desk frame: either the recovery takeover or the view layer (with any switch
-/// animation) with the chrome drawn over it (the mascot itself is out of scope here, so `Buddy`
+/// animation) with the chrome drawn over it (the mascot itself is out of scope here, so `Asa`
 /// shows its plain background).
 // A short-lived list of test fixtures; boxing the view would only add noise.
 #[allow(clippy::large_enum_variant)]
@@ -33,10 +33,10 @@ pub fn render_desk(frame: &DeskFrame) -> Vec<Rgb565> {
     render_desk_with(frame, |_| {})
 }
 
-/// [`render_desk`] with `buddy` painting the Buddy view over its background (review exports draw
+/// [`render_desk`] with `asa` painting the Asa view over its background (review exports draw
 /// the real mascot there).
 #[must_use]
-pub fn render_desk_with(frame: &DeskFrame, mut buddy: impl FnMut(&mut TileBand)) -> Vec<Rgb565> {
+pub fn render_desk_with(frame: &DeskFrame, mut asa: impl FnMut(&mut TileBand)) -> Vec<Rgb565> {
     let mut buf = vec![Rgb565::from_raw(0); DIM as usize * DIM as usize];
     let mut band = TileBand::new(Rect::new(0, 0, DIM, DIM), &mut buf).expect("full-frame band");
     match frame {
@@ -49,14 +49,14 @@ pub fn render_desk_with(frame: &DeskFrame, mut buddy: impl FnMut(&mut TileBand))
         }
         DeskFrame::View(view, overlay) => {
             // As on the device: a live volume value takes the whole screen as the Volume view
-            // (in Buddy too), unless Volume is already the current view.
+            // (in Asa too), unless Volume is already the current view.
             if overlay.is_some() && view.status.mode != DisplayMode::Volume {
                 desk::render_view(&mut band, DisplayMode::Volume, view, *overlay);
             } else {
                 let _ = desk::render_views(&mut band, view, |b, mode| {
                     desk::render_view(b, mode, view, *overlay);
-                    if mode == DisplayMode::Buddy {
-                        buddy(b);
+                    if mode == DisplayMode::Asa {
+                        asa(b);
                     }
                     Ok::<(), ()>(())
                 });
@@ -117,7 +117,7 @@ fn feedback(kind: FeedbackKind, elapsed_ms: u32) -> DeskFrame {
 }
 
 fn picker(index: u8, from: u8, name: &str, phase: PickerPhase) -> DeskFrame {
-    view(DisplayMode::Buddy, |v| {
+    view(DisplayMode::Asa, |v| {
         v.picker = Some(PickerView {
             count: 3,
             index,
@@ -132,9 +132,9 @@ fn picker(index: u8, from: u8, name: &str, phase: PickerPhase) -> DeskFrame {
     })
 }
 
-/// The Buddy view with a Hold ring at `percent` (the knob switch held, Hold = Mute).
+/// The Asa view with a Hold ring at `percent` (the knob switch held, Hold = Mute).
 fn ring(percent: u8) -> DeskFrame {
-    view(DisplayMode::Buddy, |v| {
+    view(DisplayMode::Asa, |v| {
         v.status.clock = Some(ClockTime {
             hour: 8,
             minute: 5,
@@ -207,8 +207,8 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
         ("volume_unknown", view(DisplayMode::Volume, |_| {})),
         ("volume_overlay_unverified_75", overlay),
         (
-            // A live volume value over the Buddy view takes the whole screen as the Volume view.
-            "buddy_volume_takeover_confirmed_58",
+            // A live volume value over the Asa view takes the whole screen as the Volume view.
+            "asa_volume_takeover_confirmed_58",
             DeskFrame::View(
                 DeskView::default(),
                 Some(ValueDisplay {
@@ -260,23 +260,23 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
         ("updating", DeskFrame::Updating),
         ("wrong_board", DeskFrame::WrongBoard),
         (
-            "buddy_load_pressed",
-            view(DisplayMode::Buddy, |v| {
+            "asa_load_pressed",
+            view(DisplayMode::Asa, |v| {
                 v.status.high_load = true;
                 v.button_down = true;
             }),
         ),
         (
-            "buddy_indicators",
-            view(DisplayMode::Buddy, |v| {
+            "asa_indicators",
+            view(DisplayMode::Asa, |v| {
                 v.status.muted = Some(true);
                 v.status.media = Some(MediaStatus::Playing);
                 v.elapsed_ms = 600;
             }),
         ),
         (
-            "buddy_mic_muted",
-            view(DisplayMode::Buddy, |v| {
+            "asa_mic_muted",
+            view(DisplayMode::Asa, |v| {
                 v.mic.muted = Some(true);
                 v.status.muted = Some(true);
                 v.status.media = Some(MediaStatus::Playing);
@@ -284,8 +284,8 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
             }),
         ),
         (
-            "buddy_mic_live",
-            view(DisplayMode::Buddy, |v| {
+            "asa_mic_live",
+            view(DisplayMode::Asa, |v| {
                 v.mic.muted = Some(false);
                 v.mic.in_use = Some(true);
                 v.status.muted = Some(true);
@@ -293,15 +293,15 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
             }),
         ),
         (
-            "buddy_controls",
-            view(DisplayMode::Buddy, |v| {
+            "asa_controls",
+            view(DisplayMode::Asa, |v| {
                 v.status.clock = at(19, 52, 0);
                 v.controls = controls("Volume", "Play/Pause", "Mute");
             }),
         ),
         (
-            "buddy_buttons",
-            view(DisplayMode::Buddy, |v| {
+            "asa_buttons",
+            view(DisplayMode::Asa, |v| {
                 v.status.clock = at(19, 52, 0);
                 v.status.media = Some(MediaStatus::Playing);
                 let mut c = controls("Volume", "Play/Pause", "Mute");
@@ -312,8 +312,8 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
             }),
         ),
         (
-            "buddy_profile",
-            view(DisplayMode::Buddy, |v| {
+            "asa_profile",
+            view(DisplayMode::Asa, |v| {
                 v.status.clock = at(19, 52, 0);
                 let mut c = controls("Tabs", "Play/Pause", "Mute");
                 if let Some(c) = c.as_mut() {
@@ -324,8 +324,8 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
             }),
         ),
         (
-            "buddy_pinned_switch_down",
-            view(DisplayMode::Buddy, |v| {
+            "asa_pinned_switch_down",
+            view(DisplayMode::Asa, |v| {
                 v.status.clock = at(8, 5, 0);
                 let mut c = controls("Volume", "Play/Pause", "Mute");
                 if let Some(c) = c.as_mut() {
@@ -338,12 +338,12 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
                 v.switch_down = true;
             }),
         ),
-        ("buddy_hold_ring_30", ring(30)),
-        ("buddy_hold_ring_70", ring(70)),
-        ("buddy_hold_ring_ready", ring(100)),
+        ("asa_hold_ring_30", ring(30)),
+        ("asa_hold_ring_70", ring(70)),
+        ("asa_hold_ring_ready", ring(100)),
         (
-            "buddy_hold_ring_long_label",
-            view(DisplayMode::Buddy, |v| {
+            "asa_hold_ring_long_label",
+            view(DisplayMode::Asa, |v| {
                 v.button_down = true;
                 v.hold = Some(HoldRing {
                     control: 1,
@@ -383,7 +383,7 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
         ),
         (
             "picker_slide_mid",
-            view(DisplayMode::Buddy, |v| {
+            view(DisplayMode::Asa, |v| {
                 v.picker = Some(PickerView {
                     count: 3,
                     index: 2,
@@ -396,8 +396,8 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
             }),
         ),
         (
-            "buddy_controls_long_and_empty",
-            view(DisplayMode::Buddy, |v| {
+            "asa_controls_long_and_empty",
+            view(DisplayMode::Asa, |v| {
                 v.controls = controls("Volume", "Open Spotify Premium", "");
             }),
         ),
@@ -503,8 +503,8 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
             }),
         ),
         (
-            "buddy_status_row",
-            view(DisplayMode::Buddy, |v| {
+            "asa_status_row",
+            view(DisplayMode::Asa, |v| {
                 v.status.clock = at(9, 41, 0);
                 v.status.muted = Some(true);
                 v.status.media = Some(MediaStatus::Playing);
@@ -532,10 +532,10 @@ pub fn desk_frames() -> Vec<(&'static str, DeskFrame)> {
             }),
         ),
         (
-            "switch_buddy_to_clock_mid",
+            "switch_asa_to_clock_mid",
             view(DisplayMode::Clock, |v| {
                 v.status.clock = at(9, 41, 30);
-                v.previous_mode = Some(DisplayMode::Buddy);
+                v.previous_mode = Some(DisplayMode::Asa);
                 v.mode_age_ms = 120;
             }),
         ),

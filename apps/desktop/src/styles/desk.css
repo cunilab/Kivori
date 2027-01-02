@@ -1,0 +1,681 @@
+/* The window: the row on top, the list on the left, the desk, and the panel beside it. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.app-top {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 50px;
+  column-gap: 16px;
+  padding: 0 14px 0 22px;
+}
+.app-top nav {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  column-gap: 24px;
+}
+.app-top nav button {
+  padding: 6px 0;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.app-top nav button:hover,
+.app-top nav [aria-current] {
+  color: var(--foreground);
+}
+.app-top nav [aria-current] {
+  text-decoration: underline;
+  text-decoration-thickness: 2.5px;
+  text-underline-offset: 7px;
+}
+.app-top__right {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.status:hover {
+  color: var(--foreground);
+}
+.status--update {
+  font-weight: 640;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--live);
+}
+.dot[data-tone='wait'] {
+  background: var(--warning);
+}
+.dot[data-tone='busy'] {
+  background: var(--primary);
+}
+.dot[data-tone='off'] {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--input);
+}
+.dot[data-tone='bad'] {
+  background: var(--destructive);
+}
+.app-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  padding: 0 10px 10px 0;
+}
+
+/* Names on the left. */
+.names {
+  flex: none;
+  width: 186px;
+  overflow-y: auto;
+  padding: 4px 10px 10px 12px;
+}
+.names button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 41px;
+  padding: 0 11px;
+  border-radius: 10px;
+  text-align: start;
+  font-size: 16.5px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+.names button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.names button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.names [aria-current='true'],
+.names [aria-current='true']:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.names .dot {
+  margin-inline-start: auto;
+}
+.names [aria-current='true'] .dot:not([data-tone]) {
+  background: var(--live-on-primary);
+}
+.names [aria-current='true'] .dot[data-tone='wait'] {
+  background: #ffb547;
+}
+.dark .names [aria-current='true'] .dot[data-tone='wait'] {
+  background: #80500b;
+}
+.names svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.names button.names__more {
+  min-height: 36px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.names__more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.names h2 {
+  padding: 18px 11px 4px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted-foreground);
+}
+.names__none {
+  padding: 9px 11px;
+  color: var(--muted-foreground);
+}
+
+/* The desk. */
+.desk {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--desk);
+  color: var(--desk-ink);
+}
+.desk-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 24px 0;
+  pointer-events: none;
+}
+.desk-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.desk-head :is(button, select, input) {
+  pointer-events: auto;
+}
+.desk-head p {
+  color: var(--desk-mute);
+}
+.desk-head__title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.desk-head__title > div {
+  min-width: 0;
+}
+.desk-head__title .big-title {
+  overflow-wrap: anywhere;
+}
+.desk-head__acts {
+  flex: none;
+  display: flex;
+  gap: 14px;
+}
+.big-title {
+  margin: 0 0 7px -3px;
+  font-size: 54px;
+  font-weight: 640;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  outline: none;
+}
+.desk-head select {
+  display: none;
+}
+.text-act {
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+}
+.text-act:hover:not(:disabled) {
+  text-decoration-thickness: 2.5px;
+}
+.text-act:disabled {
+  opacity: 0.45;
+}
+.desk-head__acts .text-act {
+  min-height: 36px;
+  font-size: 14.5px;
+}
+
+/* The product, live, with the words around it. */
+.live-device {
+  position: absolute;
+  inset: 0;
+}
+.live-device__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  border-radius: 14px;
+  outline-offset: -5px;
+}
+.live-device__flat {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 120px 24px 90px;
+}
+.live-device__flat > * {
+  width: min(100%, 300px);
+}
+.words {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.words > div {
+  position: absolute;
+}
+.words > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.words path {
+  fill: none;
+  stroke: var(--desk-ink);
+  stroke-width: 1.5;
+  opacity: 0.75;
+}
+.words__knob {
+  transform: translate(-100%, -50%);
+}
+.words__screen {
+  transform: translateY(-50%);
+}
+.words__key {
+  width: 122px;
+  transform: translateX(-50%);
+}
+.word {
+  display: block;
+  padding: 5px 10px;
+  border-radius: 9px;
+  text-align: start;
+  line-height: 1.2;
+  pointer-events: auto;
+}
+.words__knob .word {
+  margin-inline-start: auto;
+  text-align: end;
+}
+.words__key .word {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: center;
+}
+.word small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--desk-mute);
+}
+.word b {
+  font-size: 17px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.words__key .word + .word {
+  padding-top: 3px;
+}
+.words__key .word + .word > small:first-child {
+  display: inline;
+  margin-inline-end: 4px;
+}
+.words__key .word + .word b {
+  font-size: 14px;
+}
+.word:hover,
+.word[data-lit='true'] {
+  background: var(--desk-press);
+}
+.word[aria-pressed='true'] {
+  background: var(--desk-ink);
+  color: var(--desk);
+}
+.word[aria-pressed='true'] small {
+  color: inherit;
+}
+/* Without the 3D figure the words have nothing to stand beside: they read as a list. */
+.live-device[data-flat] {
+  display: flex;
+  align-items: center;
+  overflow-y: auto;
+}
+.live-device[data-flat] .live-device__flat {
+  flex: 1;
+}
+.live-device[data-flat] .words {
+  position: static;
+  flex: 1;
+  max-width: 300px;
+  padding: 120px 20px 90px 0;
+}
+.live-device[data-flat] .words > div {
+  position: static;
+  width: auto;
+  transform: none;
+}
+.live-device[data-flat] .words > svg {
+  display: none;
+}
+
+.hint {
+  position: absolute;
+  left: 24px;
+  right: 230px;
+  bottom: 17px;
+  font-size: 16px;
+  color: var(--desk-mute);
+  pointer-events: none;
+}
+.hint b {
+  font-weight: 650;
+  color: var(--desk-ink);
+}
+.quiet {
+  position: absolute;
+  z-index: 2;
+  right: 14px;
+  bottom: 12px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 14.5px;
+  white-space: nowrap;
+  color: var(--desk-mute);
+}
+.quiet:hover,
+.quiet[aria-expanded='true'] {
+  background: var(--desk-press);
+}
+.quiet b {
+  font-weight: 650;
+  color: var(--desk-ink);
+  font-variant-numeric: tabular-nums;
+}
+.quiet b:not(:last-child) {
+  margin-inline-end: 8px;
+}
+
+/* The one message. */
+.note {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 14px 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #0b1220;
+  color: #f9f7f2;
+}
+.note__copy {
+  flex: 1 1 min(260px, 100%);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.note:has(> .asa-notice) > .note__copy {
+  flex-basis: min(260px, calc(100% - 68px));
+}
+.desk:has(> .note) > .live-device {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+}
+.note b {
+  display: block;
+  font-size: 17px;
+  font-weight: 640;
+}
+.note__acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 8px 12px;
+}
+.note .act {
+  box-shadow: inset 0 0 0 1.5px #91a7ba;
+}
+.note .act:hover:not(:disabled) {
+  background: rgb(255 255 255 / 10%);
+}
+.note .act[data-main='true'],
+.note .act[data-main='true']:hover:not(:disabled) {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+  box-shadow: none;
+}
+.phases {
+  display: flex;
+  gap: 6px;
+  max-width: 440px;
+  margin-top: 9px;
+}
+.phases li {
+  flex: 1;
+  padding-top: 5px;
+  border-top: 4px solid #52687b;
+  font-size: 13.5px;
+}
+.phases li[data-on='true'] {
+  border-color: var(--selection-fill);
+}
+.bar {
+  display: block;
+  height: 6px;
+  margin: 8px 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--muted);
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--live);
+  transition: width 0.2s;
+}
+.note .bar {
+  max-width: 440px;
+  background: #52687b;
+}
+.note .bar > i {
+  background: var(--selection-fill);
+}
+
+/* Medium windows: the list of names becomes the title itself. */
+@media (width <= 980px) {
+  .app-body {
+    padding-inline-start: 10px;
+  }
+  .app-body > .names[data-page='desk'] {
+    display: none;
+  }
+  .desk-head[data-page='desk'] h1 {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .desk-head select {
+    display: block;
+    max-width: 100%;
+    margin-inline-start: -3px;
+    background: none;
+    font-size: 38px;
+    font-weight: 640;
+    line-height: 1.15;
+    letter-spacing: -0.04em;
+  }
+  .desk-head option {
+    font-size: 15px;
+    letter-spacing: 0;
+    color: #111;
+    background: #fff;
+  }
+}
+
+/* The labels flow below the figure when the desk is too narrow to place them beside it. */
+.desk[data-compact='true'] {
+  overflow-y: auto;
+
+  & .desk-head {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 12px 14px 0;
+  }
+  & .desk-head > div:first-child {
+    flex-basis: 100%;
+  }
+  & .desk-head select {
+    font-size: 30px;
+  }
+  & .desk-head__acts .text-act {
+    min-height: 28px;
+  }
+  & > .live-device {
+    position: relative;
+    inset: auto;
+    display: block;
+    flex: none;
+    overflow: visible;
+    padding-top: 232px;
+  }
+  & .live-device__canvas {
+    height: 232px;
+  }
+  & .live-device__flat {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 232px;
+    padding: 0 24px;
+  }
+  & .live-device__flat > * {
+    width: auto;
+    max-width: 100%;
+    height: 220px;
+  }
+  & .words {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    /* The keys start at the top of their column, beside the knob. */
+    grid-auto-flow: row dense;
+    gap: 0 4px;
+    max-width: none;
+    padding: 0 6px 12px;
+  }
+  & .words > svg {
+    display: none;
+  }
+  & .words > div {
+    position: static;
+    width: auto;
+    transform: none;
+  }
+  & .words .word {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    min-height: 36px;
+    padding: 8px 10px;
+    text-align: start;
+  }
+  & .words .word small {
+    font-size: 14px;
+  }
+  & .words .word b {
+    font-size: 15px;
+    text-align: end;
+    overflow-wrap: break-word;
+  }
+  & .hint {
+    position: static;
+    padding: 0 16px 12px;
+  }
+  & .quiet {
+    position: static;
+    align-self: flex-start;
+    margin: 0 6px 12px;
+  }
+  & .note {
+    order: -1;
+    margin: 8px 8px 0;
+  }
+}
+
+.desk:has(> .note)[data-compact='true'] > .live-device {
+  flex: none;
+}
+
+@media (width <= 700px) {
+  .desk[data-compact='true'] .words .word {
+    display: grid;
+    gap: 2px;
+    justify-content: stretch;
+  }
+  .desk[data-compact='true'] .words .word b {
+    text-align: start;
+  }
+}
+
+@media (width <= 640px) {
+  .app-top {
+    padding: 0 8px 0 16px;
+  }
+  .app-top nav {
+    gap: 17px;
+  }
+  .status {
+    padding: 4px;
+    font-size: 13px;
+  }
+}
+
+@media (width < 640px) {
+  .app-body[data-panel='true'] {
+    flex-direction: column;
+  }
+  .app-body[data-panel='true'] .desk {
+    flex-basis: 38%;
+    min-height: 0;
+  }
+}
+
+/* Beside an open panel the desk is narrow: the figure needs the room of the second line. */
+@media (max-width: 1399px) {
+  .app-body[data-panel='true'] .desk-head__use {
+    display: none;
+  }
+}
+
+/* A message makes the device small; give the three key labels room to stay apart. */
+.desk:has(> .note):not([data-compact='true']) .words__key:nth-of-type(3) {
+  margin-inline-start: -20px;
+}
+.desk:has(> .note):not([data-compact='true']) .words__key:nth-of-type(5) {
+  margin-inline-start: 20px;
+}
+
+/* Compact: knob and screen words on the left, the keys on the right. */
+.desk[data-compact='true'] :is(.words__screen, .words__key) {
+  grid-column: 2;
+}
+.app-body[data-page='desk'] .desk[data-compact='true'] .words__screen {
+  grid-column: 1;
+}
+.app-body[data-page='desk'] .desk[data-compact='true'] .words__knob {
+  grid-column: 1;
+  /* Beside the left and middle keys, so the screen word sits beside the right one. */
+  grid-row: 1 / span 2;
+}

@@ -8,7 +8,7 @@ import { ProductStage } from '@/components/product-shot';
 import { SpecsTable } from '@/components/specs-table';
 import { JsonLd } from '@/components/json-ld';
 import { Section } from '@/components/section';
-import { Badge } from '@kivori/ui/components/badge';
+import { Badge } from '@solmarin/ui/components/badge';
 import { WaitlistSection } from '@/components/waitlist-section';
 import { getProduct } from '@/content/products';
 import { faqJsonLd, productJsonLd } from '@/lib/jsonld';

@@ -82,7 +82,7 @@ impl X11Watch {
         let stop = Arc::new(AtomicBool::new(false));
         let (worker_latest, worker_stop) = (Arc::clone(&latest), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
-            .name("kivori-x11".to_string())
+            .name("solmarin-x11".to_string())
             .spawn(move || {
                 while !worker_stop.load(Ordering::SeqCst) {
                     let sample = probe.poll();

@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
 import { Pause, Play, Send, StepForward } from 'lucide-react';
-import { Button } from '@kivori/ui/components/button';
-import { Slider } from '@kivori/ui/components/slider';
-import { ToggleGroup, ToggleGroupItem } from '@kivori/ui/components/toggle-group';
+import { Button } from '@solmarin/ui/components/button';
+import { Slider } from '@solmarin/ui/components/slider';
+import { ToggleGroup, ToggleGroupItem } from '@solmarin/ui/components/toggle-group';
 import { hasCapability, canMirrorState } from '../../lib/device-support';
 import type { ConnectionStatusDto } from '../../lib/ipc/types';
-import { useConfig } from '../../hooks/use-kivori';
+import { useConfig } from '../../hooks/use-solmarin';
 import { mirrorState, playMascotAction } from '../../lib/ipc';
 import type { CompanionState, MascotAction, SendableState } from '../../lib/ipc/types';
 import {
@@ -26,7 +26,7 @@ export function Controls({
 }: {
   connection?: ConnectionStatusDto | null;
 }): ReactElement {
-  const personality = INTENSITY_PERSONALITY[useConfig()?.buddy.intensity ?? 'normal'];
+  const personality = INTENSITY_PERSONALITY[useConfig()?.asa.intensity ?? 'normal'];
   const state = useStudioStore((s) => s.state);
   const elapsedMs = useStudioStore((s) => s.elapsedMs);
   const playing = useStudioStore((s) => s.playing);

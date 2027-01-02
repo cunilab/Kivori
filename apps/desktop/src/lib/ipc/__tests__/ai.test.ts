@@ -28,7 +28,7 @@ describe('AI payloads from the native side', () => {
     Object.assign(snapshot.accounts[0].usage, usage);
     expect(parseAiSnapshot(snapshot).accounts[0]?.usage).toMatchObject(usage);
     snapshot.accounts[0].usage.tokensToday.total = -1;
-    expect(() => parseAiSnapshot(snapshot)).toThrow(/Kivori:/);
+    expect(() => parseAiSnapshot(snapshot)).toThrow(/Solmarin:/);
   });
 
   it('drops fields the webview has no use for, so a prompt could never reach it', () => {
@@ -46,6 +46,6 @@ describe('AI payloads from the native side', () => {
   ])('rejects an unknown %s', (_name, list, field, value) => {
     const snapshot = JSON.parse(JSON.stringify(mockAiSnapshot()));
     snapshot[list][0][field] = value;
-    expect(() => parseAiSnapshot(snapshot)).toThrow(/Kivori:/);
+    expect(() => parseAiSnapshot(snapshot)).toThrow(/Solmarin:/);
   });
 });

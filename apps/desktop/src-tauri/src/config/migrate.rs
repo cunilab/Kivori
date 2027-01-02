@@ -44,7 +44,7 @@ pub(super) fn take_test_build_section(raw: &mut Value) -> Option<Value> {
     if fields.get("version")?.as_u64()? != u64::from(TEST_BUILD_VERSION) {
         return None;
     }
-    let section = fields.remove("buoy")?;
+    let section = fields.remove("bobber")?;
     fields.insert("version".into(), Value::from(CONFIG_VERSION));
     Some(section)
 }
@@ -232,17 +232,17 @@ mod tests {
 
     #[test]
     fn an_injected_hook_runs_and_reports_the_source_version() {
-        // A pretend version 2 whose predecessor kept the buddy flag at the top level.
+        // A pretend version 2 whose predecessor kept Asa flag at the top level.
         fn v1_to_v2(mut raw: Value) -> Result<Value, LoadError> {
             let reactions = raw.as_object_mut().unwrap().remove("reactions");
-            raw["buddy"] = json!({ "reactions": reactions, "intensity": "high" });
+            raw["asa"] = json!({ "reactions": reactions, "intensity": "high" });
             raw["version"] = json!(2);
             Ok(raw)
         }
         let (file, from) =
             migrate_with(json!({ "version": 1, "reactions": false }), &[v1_to_v2], 2).unwrap();
         assert_eq!(from, Some(1));
-        assert!(!file.buddy.reactions);
+        assert!(!file.asa.reactions);
     }
 
     #[test]

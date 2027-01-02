@@ -3,19 +3,19 @@
 
 use std::time::Duration;
 
-use kivori_desktop::firmware_marker::ImageIdentity;
-use kivori_desktop::firmware_offer::{
+use solmarin_desktop::firmware_marker::ImageIdentity;
+use solmarin_desktop::firmware_offer::{
     decide, Decision, Evaluation, FirmwareOffer, OfferDevice, OfferInputs, OfferKey, OfferTracker,
     Refused, RequiredReason, IDLE_BEFORE_OFFER,
 };
-use kivori_desktop::identity::{
+use solmarin_desktop::identity::{
     missing_required_capabilities, DeviceIdentity, IdentitySource, CAPABILITY_NAMES,
 };
-use kivori_desktop::ipc::dto::firmware_offer_dto;
-use kivori_model::Capabilities;
+use solmarin_desktop::ipc::dto::firmware_offer_dto;
+use solmarin_model::Capabilities;
 
 /// The protocol major this app speaks.
-const HOST_MAJOR: u16 = kivori_protocol::PROTOCOL_MAJOR;
+const HOST_MAJOR: u16 = solmarin_protocol::PROTOCOL_MAJOR;
 /// The major after it. No major is older than 0, so the "device on an older major" rule is checked
 /// the way an app on the next major will meet a device still on this one.
 const NEXT_MAJOR: u16 = HOST_MAJOR + 1;
@@ -594,9 +594,9 @@ fn the_dto_carries_versions_and_names_only_for_a_question() {
         offer: optional("0.1.0", "0.2.0"),
         key: Some(key(3)),
     };
-    let dto = firmware_offer_dto(&decision, Some("Kivori Pip".into()));
+    let dto = firmware_offer_dto(&decision, Some("Solmarin Capstan".into()));
     assert_eq!(dto.kind, "offerOptional");
-    assert_eq!(dto.product.as_deref(), Some("Kivori Pip"));
+    assert_eq!(dto.product.as_deref(), Some("Solmarin Capstan"));
     assert_eq!(
         (dto.from.as_deref(), dto.to.as_deref()),
         (Some("0.1.0"), Some("0.2.0"))
@@ -624,7 +624,7 @@ fn the_dto_carries_versions_and_names_only_for_a_question() {
         offer: FirmwareOffer::UpdateApp,
         key: None,
     };
-    let dto = firmware_offer_dto(&notice, Some("Kivori Pip".into()));
+    let dto = firmware_offer_dto(&notice, Some("Solmarin Capstan".into()));
     assert_eq!(
         (dto.kind, dto.product.as_deref(), dto.key.as_deref()),
         ("updateApp", None, None)

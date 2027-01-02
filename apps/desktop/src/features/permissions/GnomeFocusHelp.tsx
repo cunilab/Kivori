@@ -1,50 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { AppWindow } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@kivori/ui/components/alert';
-import { Button } from '@kivori/ui/components/button';
+import { Alert, AlertDescription, AlertTitle } from '@solmarin/ui/components/alert';
+import { Button } from '@solmarin/ui/components/button';
 import { strings } from '@/lib/i18n/strings';
-import { enableGnomeFocus, getGnomeFocusStatus, logoutGnome } from '@/lib/ipc/gnome';
-import type { GnomeFocusStatus } from '@/lib/ipc/gnome';
+import { enableGnomeFocus, logoutGnome } from '@/lib/ipc/gnome';
+import { useGnomeFocus } from './use-gnome-focus';
 
 const t = strings.gnomeFocus;
 
 /** Opt-in only; GNOME Wayland is the only session that can show this card. */
 export function GnomeFocusHelp(): ReactElement | null {
-  const [status, setStatus] = useState<GnomeFocusStatus | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
+  const { status, readFailed, set: setStatus } = useGnomeFocus();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    let reading = false;
-    const refresh = (): void => {
-      if (reading) return;
-      reading = true;
-      void getGnomeFocusStatus()
-        .then((next) => {
-          if (!active) return;
-          setStatus(next);
-          setReadError(null);
-        })
-        .catch(() => {
-          if (!active) return;
-          setStatus('unavailable');
-          setReadError(t.readFailed);
-        })
-        .finally(() => {
-          reading = false;
-        });
-    };
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    window.addEventListener('focus', refresh);
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-    };
-  }, []);
 
   if (!status || status === 'notApplicable' || status === 'working') return null;
   const run = async (action: 'enable' | 'logout'): Promise<void> => {
@@ -105,9 +74,9 @@ export function GnomeFocusHelp(): ReactElement | null {
           </ul>
           <p className="mt-2">{t.details.docs}</p>
         </details>
-        {error || readError ? (
+        {error || readFailed ? (
           <p role="alert" className="text-destructive">
-            {error ?? readError}
+            {error ?? t.readFailed}
           </p>
         ) : null}
       </AlertDescription>

@@ -1,4 +1,4 @@
-# Kivori enclosure v3, "Living Keycap"
+# Solmarin enclosure v3, "Living Keycap"
 
 The case is one big keycap, so the product looks like its mascot. It's built on
 [`../enclosure-v2`](../enclosure-v2/): the same parts, part positions, pin map and solder-free
@@ -62,7 +62,7 @@ the display pegs, so a staked head still fits.
 | File | What |
 |---|---|
 | `build_case.py` | The whole model. Every dimension is a parameter at the top; the wire runs are in `wire_layout()`. |
-| `kivori-case-v3.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
+| `solmarin-case-v3.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
 | `export/*.stl` | Printed parts, already in print orientation (binary STL). |
 | `export/pcb-outline.dxf` | PCB outline, mounting holes and pin holes, in mm (for KiCad Edge.Cuts). |
 

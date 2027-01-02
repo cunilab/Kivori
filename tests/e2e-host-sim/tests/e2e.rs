@@ -6,20 +6,20 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use kivori_desktop::device::fsm::{ConnectionManager, ManagerEvent};
-use kivori_desktop::device::session::{Session, SessionConfig};
-use kivori_desktop::device::transport::SerialLink;
-use kivori_desktop::orchestrator::Orchestrator;
-use kivori_firmware::ports::Transport;
-use kivori_firmware::proto::{DeviceIdentity, Dispatcher};
-use kivori_firmware::state::{DeviceEvent, DeviceState};
-use kivori_model::presentation::{PrimaryState, ValueConfidence, ValueDisplay, ValueKind};
-use kivori_model::{Capabilities, CompanionState, ConnectionState, SendableState};
-use kivori_protocol::message::Presentation;
-use kivori_protocol::{ControlId, FirmwareVersion, InputEvent, InputKind};
+use solmarin_desktop::device::fsm::{ConnectionManager, ManagerEvent};
+use solmarin_desktop::device::session::{Session, SessionConfig};
+use solmarin_desktop::device::transport::SerialLink;
+use solmarin_desktop::orchestrator::Orchestrator;
+use solmarin_firmware::ports::Transport;
+use solmarin_firmware::proto::{DeviceIdentity, Dispatcher};
+use solmarin_firmware::state::{DeviceEvent, DeviceState};
+use solmarin_model::presentation::{PrimaryState, ValueConfidence, ValueDisplay, ValueKind};
+use solmarin_model::{Capabilities, CompanionState, ConnectionState, SendableState};
+use solmarin_protocol::message::Presentation;
+use solmarin_protocol::{ControlId, FirmwareVersion, InputEvent, InputKind};
 
-#[path = "buoy/scenarios.rs"]
-mod buoy;
+#[path = "bobber/scenarios.rs"]
+mod bobber;
 
 /// A shared in-memory duplex link: two byte queues between the desktop and the firmware.
 #[derive(Default)]
@@ -352,14 +352,14 @@ fn negotiated_capabilities_actually_carry_an_input_event_and_a_presentation() {
 /// and the classified outcome plus the desk status arrive back at the firmware dispatcher.
 #[test]
 fn a_button_press_round_trips_to_an_honest_feedback_and_a_desk_status() {
-    use kivori_desktop::desk::DeskRuntime;
-    use kivori_desktop::platform::system::NoSystemProbe;
-    use kivori_desktop::platform::{
+    use solmarin_desktop::desk::DeskRuntime;
+    use solmarin_desktop::platform::system::NoSystemProbe;
+    use solmarin_desktop::platform::{
         FakeInputSynth, FakeMediaObserver, FakeVolumeBackend, OsServices,
     };
-    use kivori_desktop::runtime::device_task::RotaryPipeline;
-    use kivori_model::desk::{ActionKind, FeedbackKind};
-    use kivori_protocol::Feedback;
+    use solmarin_desktop::runtime::device_task::RotaryPipeline;
+    use solmarin_model::desk::{ActionKind, FeedbackKind};
+    use solmarin_protocol::Feedback;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -402,13 +402,13 @@ fn a_button_press_round_trips_to_an_honest_feedback_and_a_desk_status() {
     );
     let mut desk = DeskRuntime::new(OsServices {
         volume: volume.clone(),
-        app_volume: Arc::new(kivori_desktop::platform::FakeAppVolumeBackend::new()),
-        mic: Arc::new(kivori_desktop::platform::FakeMicBackend::new()),
+        app_volume: Arc::new(solmarin_desktop::platform::FakeAppVolumeBackend::new()),
+        mic: Arc::new(solmarin_desktop::platform::FakeMicBackend::new()),
         synth: Arc::new(FakeInputSynth::new(Ok(()))),
         media: Arc::new(FakeMediaObserver::default()),
         system: Box::new(NoSystemProbe),
         clock: || None,
-        foreground: Arc::new(kivori_desktop::platform::FakeForeground::default()),
+        foreground: Arc::new(solmarin_desktop::platform::FakeForeground::default()),
     });
     desk.on_session_begin();
 
@@ -485,7 +485,7 @@ fn a_button_press_round_trips_to_an_honest_feedback_and_a_desk_status() {
         ]
     );
     assert_eq!(
-        kivori_desktop::platform::VolumeBackend::read_mute(volume.as_ref()),
+        solmarin_desktop::platform::VolumeBackend::read_mute(volume.as_ref()),
         Ok(true)
     );
     let status = dispatcher
@@ -497,14 +497,14 @@ fn a_button_press_round_trips_to_an_honest_feedback_and_a_desk_status() {
 
 #[test]
 fn reboot_without_bye_expires_the_old_session_and_restores_the_unchanged_mode() {
-    use kivori_desktop::desk::DeskRuntime;
-    use kivori_desktop::input::LogicalInput;
-    use kivori_desktop::platform::system::NoSystemProbe;
-    use kivori_desktop::platform::{
+    use solmarin_desktop::desk::DeskRuntime;
+    use solmarin_desktop::input::LogicalInput;
+    use solmarin_desktop::platform::system::NoSystemProbe;
+    use solmarin_desktop::platform::{
         FakeForeground, FakeInputSynth, FakeMediaObserver, FakeVolumeBackend, OsServices,
     };
-    use kivori_desktop::runtime::device_task::{synchronize_session, RotaryPipeline};
-    use kivori_model::desk::DisplayMode;
+    use solmarin_desktop::runtime::device_task::{synchronize_session, RotaryPipeline};
+    use solmarin_model::desk::DisplayMode;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -525,8 +525,8 @@ fn reboot_without_bye_expires_the_old_session_and_restores_the_unchanged_mode() 
     let mut rotary = RotaryPipeline::new(volume.as_ref());
     let mut desk = DeskRuntime::new(OsServices {
         volume: volume.clone(),
-        app_volume: Arc::new(kivori_desktop::platform::FakeAppVolumeBackend::new()),
-        mic: Arc::new(kivori_desktop::platform::FakeMicBackend::new()),
+        app_volume: Arc::new(solmarin_desktop::platform::FakeAppVolumeBackend::new()),
+        mic: Arc::new(solmarin_desktop::platform::FakeMicBackend::new()),
         synth: Arc::new(FakeInputSynth::new(Ok(()))),
         media: Arc::new(FakeMediaObserver::default()),
         system: Box::new(NoSystemProbe),
@@ -650,10 +650,10 @@ fn reboot_without_bye_expires_the_old_session_and_restores_the_unchanged_mode() 
 /// a press the device stamped long before the desktop took it is dropped, a fresh one runs.
 #[test]
 fn a_press_stamped_long_before_the_desktop_took_it_is_dropped() {
-    use kivori_desktop::activity::ActivityEventKind;
-    use kivori_desktop::input::{Freshness, LogicalInput};
-    use kivori_desktop::platform::{FakeVolumeBackend, VolumeBackend};
-    use kivori_desktop::runtime::device_task::RotaryPipeline;
+    use solmarin_desktop::activity::ActivityEventKind;
+    use solmarin_desktop::input::{Freshness, LogicalInput};
+    use solmarin_desktop::platform::{FakeVolumeBackend, VolumeBackend};
+    use solmarin_desktop::runtime::device_task::RotaryPipeline;
 
     let mut wire = Wire::default();
     let mut session = Session::new(SessionConfig::default());

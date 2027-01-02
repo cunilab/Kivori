@@ -1,67 +1,67 @@
 [
   {
     "path": "apps/desktop/src/lib/device-support.ts",
-    "text": "return hasCapability(connection, 'buoyDisplaysV1');",
+    "text": "return hasCapability(connection, 'bobberDisplaysV1');",
     "count": 1,
     "reason": "Maps the existing negotiated display capability to firmware support for saved settings."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "import productArt from '../../../../../products/buoy/recognition.png';",
+    "text": "import productArt from '../../../../../products/bobber/recognition.png';",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "BUOY_CLOCK_FACES as CLOCK_FACES,",
+    "text": "BOBBER_CLOCK_FACES as CLOCK_FACES,",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "BUOY_DISPLAYS as DISPLAYS,",
+    "text": "BOBBER_DISPLAYS as DISPLAYS,",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "BUOY_USAGE_FACES as USAGE_FACES,",
+    "text": "BOBBER_USAGE_FACES as USAGE_FACES,",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "type BuoyDisplay as Display,",
+    "text": "type BobberDisplay as Display,",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "type BuoySettingsDto as Settings,",
+    "text": "type BobberSettingsDto as Settings,",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "const product = 'buoy';",
+    "text": "const product = 'bobber';",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "displayName: 'Kivori Buoy',",
+    "text": "displayName: 'Solmarin Bobber',",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "model: 'KV-B1',",
+    "text": "model: 'SLM-BR',",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock-usage-screen.ts",
-    "text": "capabilities: ['productIdentityV1', 'buoyLinkV1', 'buoyDisplaysV1', 'usageScreenV1'],",
+    "text": "capabilities: ['productIdentityV1', 'bobberLinkV1', 'bobberDisplaysV1', 'usageScreenV1'],",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
@@ -73,157 +73,133 @@
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock.ts",
-    "text": "import rotaryArt from '../../../../../products/pip/recognition.png';",
+    "text": "import rotaryArt from '../../../../../products/capstan/recognition.png';",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock.ts",
-    "text": "return key === 'pip' ? rotaryArt : simulatedArt(key);",
+    "text": "return key === 'capstan' ? rotaryArt : simulatedArt(key);",
     "count": 1,
     "reason": "Development-only product fixture and artwork. The release bundle excludes the browser mock."
   },
   {
     "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
-    "text": "use kivori_protocol::buoy::displays::{ClockFace, UsageFace};",
+    "text": "use solmarin_protocol::bobber::displays::{ClockFace, UsageFace};",
     "count": 1,
     "reason": "Names choices from the existing usage display wire contract in the renderer response."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/picture.rs",
-    "text": "use kivori_protocol::buoy::displays::{Load, Media, UsageDetail, Welcome};",
+    "path": "crates/solmarin-usage-renderer/src/picture.rs",
+    "text": "use solmarin_protocol::bobber::displays::{Load, Media, UsageDetail, Welcome};",
     "count": 1,
     "reason": "Reuses the negotiated usage display wire types in the drawing inputs."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/picture.rs",
-    "text": "pub use kivori_protocol::buoy::screen::Notice as Sign;",
+    "path": "crates/solmarin-usage-renderer/src/picture.rs",
+    "text": "pub use solmarin_protocol::bobber::screen::Notice as Sign;",
     "count": 1,
     "reason": "Reuses the screen report wire type for device notices."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/picture.rs",
-    "text": "use kivori_protocol::buoy::{Agents, Alert, LocalTime, Usage};",
+    "path": "crates/solmarin-usage-renderer/src/picture.rs",
+    "text": "use solmarin_protocol::bobber::{Agents, Alert, LocalTime, Usage};",
     "count": 1,
     "reason": "Reuses the negotiated usage display wire types in the drawing inputs."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/picture.rs",
-    "text": "UpdateBuoy,",
+    "path": "crates/solmarin-usage-renderer/src/picture.rs",
+    "text": "UpdateBobber,",
     "count": 1,
     "reason": "Preserves the device-specific update state and its existing display."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/report.rs",
-    "text": "use kivori_protocol::buoy::displays::{ClockFace, UsageFace};",
+    "path": "crates/solmarin-usage-renderer/src/report.rs",
+    "text": "use solmarin_protocol::bobber::displays::{ClockFace, UsageFace};",
     "count": 1,
     "reason": "Converts existing negotiated screen reports without changing their wire types."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/report.rs",
-    "text": "use kivori_protocol::buoy::screen::{Face, Motion, Report, Surface};",
+    "path": "crates/solmarin-usage-renderer/src/report.rs",
+    "text": "use solmarin_protocol::bobber::screen::{Face, Motion, Report, Surface};",
     "count": 1,
     "reason": "Converts existing negotiated screen reports without changing their wire types."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/screens.rs",
-    "text": "use kivori_protocol::buoy::displays::{",
+    "path": "crates/solmarin-usage-renderer/src/life.rs",
+    "text": "use solmarin_protocol::bobber::Name;",
+    "count": 1,
+    "reason": "Remembers a sea by the account name of the existing wire types."
+  },
+  {
+    "path": "crates/solmarin-usage-renderer/src/screens.rs",
+    "text": "use solmarin_protocol::bobber::displays::{",
     "count": 1,
     "reason": "Draws the display from existing negotiated wire types."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/screens.rs",
-    "text": "use kivori_protocol::buoy::{Account, AgentState, Alert, AlertKind, Limit, LocalTime, ResultKind};",
+    "path": "crates/solmarin-usage-renderer/src/screens.rs",
+    "text": "use solmarin_protocol::bobber::{",
     "count": 1,
     "reason": "Draws the display from existing negotiated wire types."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/screens.rs",
-    "text": "LinkState::UpdateBuoy => card(canvas, \"Update Buoy\", \"In Kivori on your PC\", \"\", AMBER),",
+    "path": "crates/solmarin-usage-renderer/src/screens.rs",
+    "text": "LinkState::UpdateBobber => {",
+    "count": 1,
+    "reason": "Draws the display from existing negotiated wire types."
+  },
+  {
+    "path": "crates/solmarin-usage-renderer/src/screens.rs",
+    "text": "card(canvas, \"Update Bobber\", \"In Solmarin on your PC\", \"\", AMBER)",
+    "count": 1,
+    "reason": "Draws the display from existing negotiated wire types."
+  },
+  {
+    "path": "crates/solmarin-usage-renderer/src/screens.rs",
+    "text": "LinkState::Updating => card(canvas, \"Updating Bobber\", \"\", \"\", BLUE),",
     "count": 1,
     "reason": "Preserves the model name already shown on the device during updates."
   },
   {
-    "path": "crates/kivori-usage-renderer/src/screens.rs",
-    "text": "LinkState::Updating => card(canvas, \"Updating Buoy\", \"\", \"\", BLUE),",
-    "count": 1,
-    "reason": "Preserves the model name already shown on the device during updates."
-  },
-  {
-    "path": "crates/kivori-protocol/src/usage_screen.rs",
-    "text": "use crate::buoy::displays::{",
+    "path": "crates/solmarin-protocol/src/usage_screen.rs",
+    "text": "use crate::bobber::displays::{",
     "count": 1,
     "reason": "Reuses the existing wire types to report the visible frame."
   },
   {
-    "path": "crates/kivori-protocol/src/usage_screen.rs",
-    "text": "use crate::buoy::{Account, Agents, Alert, LocalTime, ResultKind, Usage};",
+    "path": "crates/solmarin-protocol/src/usage_screen.rs",
+    "text": "use crate::bobber::{Account, Agents, Alert, LocalTime, ResultKind, Usage};",
     "count": 1,
     "reason": "Reuses bounded wire payloads already understood by the device renderer."
   },
   {
     "path": "apps/desktop/src/features/usage-display/settings.ts",
-    "text": "import { getBuoySettings as readSettings, setBuoySettings as saveSettings } from '@/lib/ipc';",
+    "text": "import { getBobberSettings as readSettings, setBobberSettings as saveSettings } from '@/lib/ipc';",
     "count": 1,
     "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
   },
   {
     "path": "apps/desktop/src/features/usage-display/settings.ts",
-    "text": "import type { BuoySettingsDto as DisplaySettings } from '@/lib/ipc/types';",
-    "count": 1,
-    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
-  },
-  {
-    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
-    "text": "BUOY_CLOCK_FACES as CLOCK_FACES,",
-    "count": 1,
-    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
-  },
-  {
-    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
-    "text": "BUOY_CLOCK_FORMATS as CLOCK_FORMATS,",
-    "count": 1,
-    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
-  },
-  {
-    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
-    "text": "BUOY_DISPLAYS as DISPLAYS,",
-    "count": 1,
-    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
-  },
-  {
-    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
-    "text": "BUOY_USAGE_FACES as USAGE_FACES,",
-    "count": 1,
-    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
-  },
-  {
-    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
-    "text": "type BuoyDisplay as Display,",
-    "count": 1,
-    "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
-  },
-  {
-    "path": "apps/desktop/src/features/usage-display/DisplaysPage.tsx",
-    "text": "type BuoySettingsDto as DisplaySettings,",
+    "text": "import type { BobberSettingsDto as DisplaySettings } from '@/lib/ipc/types';",
     "count": 1,
     "reason": "Adapts the existing usage display IPC contract to this catalog-selected feature."
   },
   {
     "path": "apps/desktop/src-tauri/src/runtime/device_task.rs",
-    "text": "&& session.supports_buoy()",
+    "text": "&& session.supports_bobber()",
     "count": 1,
     "reason": "Checks the previously resolved and negotiated usage wire feature before enabling the AI worker. Catalog features still control whether the product uses the AI service."
   },
   {
     "path": "apps/desktop/src/lib/device-support.ts",
-    "text": "return hasCapability(connection, 'buoyLinkV1');",
+    "text": "return hasCapability(connection, 'bobberLinkV1');",
     "count": 1,
     "reason": "Maps a negotiated wire capability to AI account availability. Product names and catalog identifiers never select the feature."
   },
   {
     "path": ".github/workflows/firmware.yml",
-    "text": "working-directory: firmware/pip",
+    "text": "working-directory: firmware/capstan",
     "count": 5,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
@@ -235,13 +211,13 @@
   },
   {
     "path": "apps/desktop/src-tauri/src/identity.rs",
-    "text": "const LEGACY_PRODUCT: &str = \"pip\";",
+    "text": "const LEGACY_PRODUCT: &str = \"capstan\";",
     "count": 1,
     "reason": "Fixed legacy identity mapping required by ADR-0014; never a default for devices reporting identity."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock.ts",
-    "text": "/** What a device that reports no identity looks like: the original Kivori Pip. */",
+    "text": "/** What a device that reports no identity looks like: the original Solmarin Capstan. */",
     "count": 1,
     "reason": "Browser-only fixture; production exclusion is checked by check-mock-excluded.mjs."
   },
@@ -253,147 +229,135 @@
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock.ts",
-    "text": "model: 'KV-P1',",
+    "text": "model: 'SLM-CP',",
     "count": 1,
     "reason": "Browser-only fixture; production exclusion is checked by check-mock-excluded.mjs."
   },
   {
     "path": "apps/desktop/src/lib/ipc/mock.ts",
-    "text": "product: 'Kivori Pip',",
+    "text": "product: 'Solmarin Capstan',",
     "count": 2,
     "reason": "Browser-only fixture; production exclusion is checked by check-mock-excluded.mjs."
   },
   {
     "path": "justfile",
-    "text": "cd firmware/pip && cargo build -p kivori-model -p kivori-protocol -p kivori-framebuffer -p kivori-renderer -p kivori-assets",
+    "text": "cd firmware/capstan && cargo build -p solmarin-model -p solmarin-protocol -p solmarin-framebuffer -p solmarin-renderer -p solmarin-assets",
     "count": 1,
     "reason": "Explicit board-specific development recipe; desktop build and packaging recipes use the whole catalog."
   },
   {
     "path": "justfile",
-    "text": "cd firmware/pip && cargo run --release --features physical-st7789",
+    "text": "cd firmware/capstan && cargo run --release --features physical-st7789",
     "count": 1,
     "reason": "Explicit board-specific development recipe; desktop build and packaging recipes use the whole catalog."
   },
   {
     "path": "justfile",
-    "text": "cd firmware/pip && cargo run --release --features physical-st7789,latency-probe",
+    "text": "cd firmware/capstan && cargo run --release --features physical-st7789,latency-probe",
     "count": 1,
     "reason": "Explicit board-specific development recipe; desktop build and packaging recipes use the whole catalog."
   },
   {
     "path": "justfile",
-    "text": "cd firmware/pip && cargo test --features host-sim --target $(rustc -vV | sed -n 's/^host: //p')",
+    "text": "cd firmware/capstan && cargo test --features host-sim --target $(rustc -vV | sed -n 's/^host: //p')",
     "count": 1,
     "reason": "Explicit board-specific development recipe; desktop build and packaging recipes use the whole catalog."
   },
   {
     "path": "scripts/check-release-surface.sh",
-    "text": "(cd firmware/pip && cargo build -q --lib --features embedded)",
+    "text": "(cd firmware/capstan && cargo build -q --lib --features embedded)",
     "count": 1,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
   {
     "path": "scripts/check-release-surface.sh",
-    "text": "(cd firmware/pip && cargo build -q --lib --features embedded,debug-payloads)",
+    "text": "(cd firmware/capstan && cargo build -q --lib --features embedded,debug-payloads)",
     "count": 1,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
   {
     "path": "scripts/check-release-surface.sh",
-    "text": "(cd firmware/pip && cargo build -q --lib --features host-sim)",
+    "text": "(cd firmware/capstan && cargo build -q --lib --features host-sim)",
     "count": 1,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
   {
     "path": "scripts/check-release-surface.sh",
-    "text": "(cd firmware/pip && cargo build -q --lib --features physical-st7789)",
+    "text": "(cd firmware/capstan && cargo build -q --lib --features physical-st7789)",
     "count": 1,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
   {
     "path": "scripts/check-release-surface.sh",
-    "text": "(cd firmware/pip && cargo build -q --lib --features physical-st7789,latency-probe)",
+    "text": "(cd firmware/capstan && cargo build -q --lib --features physical-st7789,latency-probe)",
     "count": 1,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
   {
     "path": "scripts/check-release-surface.sh",
-    "text": "(cd firmware/pip && cargo build -q --lib)",
+    "text": "(cd firmware/capstan && cargo build -q --lib)",
     "count": 2,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
   {
     "path": "scripts/check-release-surface.sh",
-    "text": "FIRMWARE_LIB=\"firmware/pip/target/thumbv6m-none-eabi/debug/libkivori_firmware.rlib\"",
+    "text": "FIRMWARE_LIB=\"firmware/capstan/target/thumbv6m-none-eabi/debug/libsolmarin_firmware.rlib\"",
     "count": 1,
     "reason": "Existing board-specific development/CI feature matrix; generalizing hardware test matrices is separate work."
   },
   {
-    "path": "scripts/release-info.mjs",
-    "text": "pip: ['firmware/pala/', 'firmware/desk-buddy/', 'firmware/esp32-c3/'],",
-    "count": 1,
-    "reason": "Permanent legacy firmware history paths used only to read historical release notes."
-  },
-  {
-    "path": "scripts/firmware-release-guard.mjs",
-    "text": "export const LEGACY_FIRMWARE_TAG_PREFIXES = { pip: ['fw-pala-v'] };",
-    "count": 1,
-    "reason": "Release lineage of a product renamed by owner decision (2026-10-30): its tags under the earlier id stay its released versions."
-  },
-  {
     "path": "justfile",
-    "text": "bun firmware/pip/simulator/run.mjs",
+    "text": "bun firmware/capstan/simulator/run.mjs",
     "count": 1,
     "reason": "Explicit product-owned development simulator recipe; no shipping product selection or build changes."
   },
   {
     "path": "justfile",
-    "text": "node firmware/pip/simulator/run.mjs --smoke",
+    "text": "node firmware/capstan/simulator/run.mjs --smoke",
     "count": 1,
     "reason": "Explicit product-owned development simulator recipe; no shipping product selection or build changes."
   },
   {
     "path": "justfile",
-    "text": "node firmware/pip/simulator/run.mjs --endurance",
+    "text": "node firmware/capstan/simulator/run.mjs --endurance",
     "count": 1,
     "reason": "Explicit product-owned development simulator recipe; no shipping product selection or build changes."
   },
   {
     "path": ".github/workflows/host.yml",
-    "text": "run: node firmware/pip/simulator/run.mjs --smoke",
+    "text": "run: node firmware/capstan/simulator/run.mjs --smoke",
     "count": 2,
     "reason": "Explicit product-owned simulator integration smoke; shipping build recipes remain catalog-driven."
   },
   {
     "path": ".github/workflows/host.yml",
-    "text": "path: firmware/pip/simulator/target/reports/",
+    "text": "path: firmware/capstan/simulator/target/reports/",
     "count": 1,
     "reason": "CI artifact path belongs to the selected product-owned simulator; it does not select shipping products or dependencies."
   },
   {
     "path": "justfile",
-    "text": "firmware/pip/frame-cost/run.sh check",
+    "text": "firmware/capstan/frame-cost/run.sh check",
     "count": 1,
-    "reason": "Pip-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
+    "reason": "Capstan-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
   },
   {
     "path": "justfile",
-    "text": "firmware/pip/frame-cost/run.sh update",
+    "text": "firmware/capstan/frame-cost/run.sh update",
     "count": 1,
-    "reason": "Pip-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
+    "reason": "Capstan-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
   },
   {
     "path": ".github/workflows/firmware.yml",
-    "text": "run: firmware/pip/frame-cost/run.sh check",
+    "text": "run: firmware/capstan/frame-cost/run.sh check",
     "count": 1,
-    "reason": "Pip-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
+    "reason": "Capstan-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
   },
   {
     "path": ".github/workflows/firmware.yml",
-    "text": "cd firmware/pip/frame-cost",
+    "text": "cd firmware/capstan/frame-cost",
     "count": 1,
-    "reason": "Pip-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
+    "reason": "Capstan-owned frame-cost model (real renderer in an ESP32-C3 instruction-set simulator); product-owned virtual-device tooling per ADR-0018, like the board-specific firmware matrix."
   },
   {
     "path": ".github/workflows/host.yml",
@@ -403,7 +367,7 @@
   },
   {
     "path": ".github/workflows/host.yml",
-    "text": "KIVORI_VIRTUAL_BOARD: rp2040-zero",
+    "text": "SOLMARIN_VIRTUAL_BOARD: rp2040-zero",
     "count": 1,
     "reason": "Virtual board selection, v1 c3-supermini / v2 rp2040-zero (#179, ADR-0019); development and CI only."
   },
@@ -421,7 +385,7 @@
   },
   {
     "path": "apps/desktop/src-tauri/src/virtual_device.rs",
-    "text": "std::env::var(\"KIVORI_VIRTUAL_BOARD\").unwrap_or_else(|_| \"c3-supermini\".into())",
+    "text": "std::env::var(\"SOLMARIN_VIRTUAL_BOARD\").unwrap_or_else(|_| \"c3-supermini\".into())",
     "count": 1,
     "reason": "Virtual board selection, v1 c3-supermini / v2 rp2040-zero (#179, ADR-0019); development and CI only."
   },
@@ -439,84 +403,76 @@
   },
   {
     "path": "justfile",
-    "text": "KIVORI_VIRTUAL_BOARD=rp2040-zero bun firmware/pip/simulator/run.mjs",
+    "text": "SOLMARIN_VIRTUAL_BOARD=rp2040-zero bun firmware/capstan/simulator/run.mjs",
     "count": 1,
     "reason": "Virtual board selection, v1 c3-supermini / v2 rp2040-zero (#179, ADR-0019); development and CI only."
   },
   {
     "path": "justfile",
-    "text": "KIVORI_VIRTUAL_BOARD=rp2040-zero node firmware/pip/simulator/run.mjs --smoke",
+    "text": "SOLMARIN_VIRTUAL_BOARD=rp2040-zero node firmware/capstan/simulator/run.mjs --smoke",
     "count": 1,
     "reason": "Virtual board selection, v1 c3-supermini / v2 rp2040-zero (#179, ADR-0019); development and CI only."
   },
   {
-    "filename": "apps/desktop/src-tauri/src/ai/buoy.rs",
+    "filename": "apps/desktop/src-tauri/src/ai/bobber.rs",
     "reason": "AI service projection for the usage display wire link."
   },
   {
-    "filename": "apps/desktop/src-tauri/src/ai/buoy/displays.rs",
+    "filename": "apps/desktop/src-tauri/src/ai/bobber/displays.rs",
     "reason": "AI service projection for the usage display wire link."
   },
   {
-    "filename": "apps/desktop/src-tauri/src/platform/buoy.rs",
+    "filename": "apps/desktop/src-tauri/src/platform/bobber.rs",
     "reason": "Platform adapter for the negotiated display features."
   },
   {
-    "filename": "apps/desktop/src-tauri/src/runtime/buoy.rs",
+    "filename": "apps/desktop/src-tauri/src/runtime/bobber.rs",
     "reason": "Desktop runtime for the negotiated display features."
   },
   {
-    "filename": "apps/desktop/src/features/ai/BuoyPreview.tsx",
+    "filename": "apps/desktop/src/features/ai/BobberScreen.tsx",
     "reason": "Source file implementing the usage display preview."
   },
   {
-    "filename": "apps/desktop/src/features/ai/BuoyScreen.tsx",
+    "filename": "apps/desktop/src/features/ai/bobber.ts",
     "reason": "Source file implementing the usage display preview."
   },
   {
-    "filename": "apps/desktop/src/features/ai/buoy.css",
-    "reason": "Source file implementing the usage display preview."
-  },
-  {
-    "filename": "apps/desktop/src/features/ai/buoy.ts",
-    "reason": "Source file implementing the usage display preview."
-  },
-  {
-    "filename": "crates/kivori-protocol/src/buoy.rs",
+    "filename": "crates/solmarin-protocol/src/bobber.rs",
     "reason": "Wire implementation module for the usage display capability."
   },
   {
-    "filename": "crates/kivori-protocol/src/buoy/displays.rs",
+    "filename": "crates/solmarin-protocol/src/bobber/displays.rs",
     "reason": "Wire implementation module for the usage display capability."
   },
   {
-    "symbol": "buoy_agent_origin",
+    "symbol": "bobber_agent_origin",
     "paths": [
       "apps/desktop/src-tauri/src/ai/service.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Native AI projection for the usage display."
   },
   {
-    "symbol": "BUOY_ATTENTION_V1",
+    "symbol": "BOBBER_ATTENTION_V1",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
-      "crates/kivori-model/src/capabilities.rs"
+      "crates/solmarin-model/src/capabilities.rs"
     ],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "BUOY_CLOCK_FACES",
+    "symbol": "BOBBER_CLOCK_FACES",
     "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "BUOY_CLOCK_FORMATS",
+    "symbol": "BOBBER_CLOCK_FORMATS",
     "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "BUOY_DISPLAYS",
+    "symbol": "BOBBER_DISPLAYS",
     "paths": [
       "apps/desktop/src/lib/ipc/mock.ts",
       "apps/desktop/src/lib/ipc/types.ts",
@@ -525,263 +481,225 @@
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "BUOY_DISPLAYS_V1",
+    "symbol": "BOBBER_DISPLAYS_V1",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
       "apps/desktop/src-tauri/src/ipc/dto.rs",
-      "crates/kivori-model/src/capabilities.rs",
-      "crates/kivori-protocol/src/buoy/displays.rs",
-      "crates/kivori-protocol/src/message.rs",
-      "crates/kivori-protocol/src/negotiate.rs"
+      "crates/solmarin-model/src/capabilities.rs",
+      "crates/solmarin-protocol/src/bobber/displays.rs",
+      "crates/solmarin-protocol/src/message.rs",
+      "crates/solmarin-protocol/src/negotiate.rs"
     ],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "BUOY_HOLD_ACTIONS",
+    "symbol": "BOBBER_HOLD_ACTIONS",
     "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "BUOY_LINK_V1",
+    "symbol": "BOBBER_LINK_V1",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
       "apps/desktop/src-tauri/src/identity.rs",
       "apps/desktop/src-tauri/src/ipc/dto.rs",
-      "crates/kivori-model/src/capabilities.rs",
-      "crates/kivori-protocol/src/buoy.rs",
-      "crates/kivori-protocol/src/message.rs",
-      "crates/kivori-protocol/src/negotiate.rs"
+      "crates/solmarin-model/src/capabilities.rs",
+      "crates/solmarin-protocol/src/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs",
+      "crates/solmarin-protocol/src/negotiate.rs"
     ],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "buoy_revision",
+    "symbol": "bobber_revision",
     "paths": [
       "apps/desktop/src-tauri/src/ai/service.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Native AI projection for the usage display."
   },
   {
-    "symbol": "BUOY_SCREENS",
-    "paths": [
-      "apps/desktop/src/features/ai/BuoyPreview.tsx",
-      "apps/desktop/src/features/ai/BuoyScreen.tsx"
-    ],
+    "symbol": "BOBBER_SCREENS",
+    "paths": ["apps/desktop/src/features/ai/BobberScreen.tsx"],
     "reason": "Usage preview component, data shape, selector or animation."
   },
   {
-    "symbol": "buoy_snapshot",
+    "symbol": "bobber_snapshot",
     "paths": [
       "apps/desktop/src-tauri/src/ai/service.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Native AI projection for the usage display."
   },
   {
-    "symbol": "BUOY_USAGE_FACES",
+    "symbol": "BOBBER_USAGE_FACES",
     "paths": ["apps/desktop/src/lib/ipc/types.ts", "apps/desktop/src/lib/ipc/validate.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "buoy-drift",
-    "paths": ["apps/desktop/src/features/ai/buoy.css"],
+    "symbol": "bobber-screen",
+    "paths": ["apps/desktop/src/features/ai/BobberScreen.tsx"],
     "reason": "Usage preview component, data shape, selector or animation."
   },
   {
-    "symbol": "buoy-pulse",
-    "paths": [
-      "apps/desktop/src/features/ai/BuoyScreen.tsx",
-      "apps/desktop/src/features/ai/buoy.css"
-    ],
-    "reason": "Usage preview component, data shape, selector or animation."
-  },
-  {
-    "symbol": "buoy-screen",
-    "paths": ["apps/desktop/src/features/ai/BuoyScreen.tsx"],
-    "reason": "Usage preview component, data shape, selector or animation."
-  },
-  {
-    "symbol": "buoy-wave",
-    "paths": [
-      "apps/desktop/src/features/ai/BuoyScreen.tsx",
-      "apps/desktop/src/features/ai/buoy.css"
-    ],
-    "reason": "Usage preview component, data shape, selector or animation."
-  },
-  {
-    "symbol": "buoy::Host",
-    "paths": ["apps/desktop/src-tauri/src/runtime/buoy.rs"],
+    "symbol": "bobber::Host",
+    "paths": ["apps/desktop/src-tauri/src/runtime/bobber.rs"],
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "buoy::Result",
-    "paths": ["apps/desktop/src-tauri/src/ai/buoy.rs"],
+    "symbol": "bobber::Result",
+    "paths": ["apps/desktop/src-tauri/src/ai/bobber.rs"],
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "BuoyAction",
+    "symbol": "BobberAction",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyAgents",
+    "symbol": "BobberAgents",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
-      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/ai/bobber.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyAlert",
+    "symbol": "BobberAlert",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
-      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/ai/bobber.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyControl",
+    "symbol": "BobberControl",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyControlResult",
+    "symbol": "BobberControlResult",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyDisplay",
+    "symbol": "BobberDisplay",
     "paths": ["apps/desktop/src/lib/ipc/types.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "buoyDisplaysV1",
+    "symbol": "bobberDisplaysV1",
     "paths": ["apps/desktop/src-tauri/src/ipc/dto.rs", "apps/desktop/src/lib/ipc/types.ts"],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "BuoyFocus",
+    "symbol": "BobberFocus",
     "paths": [
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
       "apps/desktop/src-tauri/src/runtime/lifecycle.rs"
     ],
     "reason": "Host runtime or action result for the negotiated usage display link."
   },
   {
-    "symbol": "BuoyFocusResult",
+    "symbol": "BobberFocusResult",
     "paths": ["apps/desktop/src-tauri/src/runtime/lifecycle.rs"],
     "reason": "Host runtime or action result for the negotiated usage display link."
   },
   {
-    "symbol": "buoyLinkV1",
+    "symbol": "bobberLinkV1",
     "paths": ["apps/desktop/src-tauri/src/ipc/dto.rs", "apps/desktop/src/lib/ipc/types.ts"],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "BuoyLoad",
+    "symbol": "BobberLoad",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyMedia",
+    "symbol": "BobberMedia",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyOutcome",
+    "symbol": "BobberOutcome",
     "paths": [
       "apps/desktop/src-tauri/src/desk/actions.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Host runtime or action result for the negotiated usage display link."
   },
   {
-    "symbol": "BuoyPreview",
-    "paths": [
-      "apps/desktop/src/features/ai/AiPage.tsx",
-      "apps/desktop/src/features/ai/BuoyPreview.tsx"
-    ],
-    "reason": "Usage preview component, data shape, selector or animation."
-  },
-  {
-    "symbol": "BuoyResult",
+    "symbol": "BobberResult",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyRuntime",
+    "symbol": "BobberRuntime",
     "paths": [
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
       "apps/desktop/src-tauri/src/runtime/device_task.rs"
     ],
     "reason": "Host runtime or action result for the negotiated usage display link."
   },
   {
-    "symbol": "BuoyScreen",
-    "paths": [
-      "apps/desktop/src/features/ai/BuoyPreview.tsx",
-      "apps/desktop/src/features/ai/BuoyScreen.tsx"
-    ],
+    "symbol": "BobberScreen",
+    "paths": ["apps/desktop/src/features/ai/BobberScreen.tsx"],
     "reason": "Usage preview component, data shape, selector or animation."
   },
   {
-    "symbol": "BuoyScreenId",
-    "paths": [
-      "apps/desktop/src/features/ai/BuoyPreview.tsx",
-      "apps/desktop/src/features/ai/BuoyScreen.tsx"
-    ],
+    "symbol": "BobberScreenId",
+    "paths": ["apps/desktop/src/features/ai/BobberScreen.tsx"],
     "reason": "Usage preview component, data shape, selector or animation."
   },
   {
-    "symbol": "buoySettings",
+    "symbol": "bobberSettings",
     "paths": ["apps/desktop/src/lib/ipc/mock.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "BuoySettings",
+    "symbol": "BobberSettings",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoySettingsDto",
+    "symbol": "BobberSettingsDto",
     "paths": [
       "apps/desktop/src/lib/ipc/index.ts",
       "apps/desktop/src/lib/ipc/mock.ts",
@@ -791,66 +709,66 @@
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "BuoySnapshot",
+    "symbol": "BobberSnapshot",
     "paths": [
-      "apps/desktop/src/features/ai/BuoyScreen.tsx",
-      "apps/desktop/src/features/ai/buoy.ts"
+      "apps/desktop/src/features/ai/BobberScreen.tsx",
+      "apps/desktop/src/features/ai/bobber.ts"
     ],
     "reason": "Usage preview component, data shape, selector or animation."
   },
   {
-    "symbol": "BuoyTime",
+    "symbol": "BobberTime",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
-      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/ai/bobber.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyUsage",
+    "symbol": "BobberUsage",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
-      "apps/desktop/src-tauri/src/ai/buoy.rs",
+      "apps/desktop/src-tauri/src/ai/bobber.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyUsageDetails",
+    "symbol": "BobberUsageDetails",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "BuoyWelcome",
+    "symbol": "BobberWelcome",
     "paths": [
       "apps/desktop/src-tauri/examples/device_probe.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
-      "crates/kivori-protocol/src/message.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
+      "crates/solmarin-protocol/src/message.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "crate::ai::buoy",
-    "paths": ["apps/desktop/src-tauri/src/runtime/buoy.rs"],
+    "symbol": "crate::ai::bobber",
+    "paths": ["apps/desktop/src-tauri/src/runtime/bobber.rs"],
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "crate::buoy",
-    "paths": ["crates/kivori-protocol/src/message.rs"],
+    "symbol": "crate::bobber",
+    "paths": ["crates/solmarin-protocol/src/message.rs"],
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "crate::platform::buoy",
+    "symbol": "crate::platform::bobber",
     "paths": [
       "apps/desktop/src-tauri/src/ai/forwarder.rs",
       "apps/desktop/src-tauri/src/desk/actions.rs",
@@ -860,20 +778,20 @@
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "crate::runtime::buoy",
+    "symbol": "crate::runtime::bobber",
     "paths": ["apps/desktop/src-tauri/src/runtime/device_task.rs"],
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "execute_buoy",
+    "symbol": "execute_bobber",
     "paths": [
       "apps/desktop/src-tauri/src/desk/actions.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Host runtime or action result for the negotiated usage display link."
   },
   {
-    "symbol": "get_buoy_settings",
+    "symbol": "get_bobber_settings",
     "paths": [
       "apps/desktop/src-tauri/src/ipc/commands.rs",
       "apps/desktop/src-tauri/src/lib.rs",
@@ -882,53 +800,48 @@
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "getBuoySettings",
-    "paths": ["apps/desktop/src/features/ai/AccountCard.tsx", "apps/desktop/src/lib/ipc/index.ts"],
+    "symbol": "getBobberSettings",
+    "paths": ["apps/desktop/src/lib/ipc/index.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "kivori_protocol::buoy",
+    "symbol": "solmarin_protocol::bobber",
     "paths": [
-      "apps/desktop/src-tauri/src/ai/buoy.rs",
-      "apps/desktop/src-tauri/src/ai/buoy/displays.rs",
+      "apps/desktop/src-tauri/src/ai/bobber.rs",
+      "apps/desktop/src-tauri/src/ai/bobber/displays.rs",
       "apps/desktop/src-tauri/src/config/mod.rs",
       "apps/desktop/src-tauri/src/config/store.rs",
       "apps/desktop/src-tauri/src/config/usage_display.rs",
       "apps/desktop/src-tauri/src/desk/actions.rs",
       "apps/desktop/src-tauri/src/device/session.rs",
       "apps/desktop/src-tauri/src/ipc/commands.rs",
-      "apps/desktop/src-tauri/src/platform/buoy.rs",
+      "apps/desktop/src-tauri/src/platform/bobber.rs",
       "apps/desktop/src-tauri/src/platform/mod.rs",
       "apps/desktop/src-tauri/src/platform/system.rs",
       "apps/desktop/src-tauri/src/platform/windows/agent_window.rs",
       "apps/desktop/src-tauri/src/platform/windows/system.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
       "apps/desktop/src-tauri/src/runtime/lifecycle.rs"
     ],
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "LifeBuoy",
-    "paths": ["apps/desktop/src/features/device/FirmwareUpdate.tsx"],
-    "reason": "Lucide recovery icon used by the generic firmware update screen."
-  },
-  {
-    "symbol": "mockGetBuoySettings",
+    "symbol": "mockGetBobberSettings",
     "paths": ["apps/desktop/src/lib/ipc/index.ts", "apps/desktop/src/lib/ipc/mock.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "mockSetBuoySettings",
+    "symbol": "mockSetBobberSettings",
     "paths": ["apps/desktop/src/lib/ipc/index.ts", "apps/desktop/src/lib/ipc/mock.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "observe_buoy_focus",
+    "symbol": "observe_bobber_focus",
     "paths": ["apps/desktop/src-tauri/src/runtime/lifecycle.rs"],
     "reason": "Host runtime or action result for the negotiated usage display link."
   },
   {
-    "symbol": "parseBuoySettings",
+    "symbol": "parseBobberSettings",
     "paths": [
       "apps/desktop/src/lib/ipc/index.ts",
       "apps/desktop/src/lib/ipc/mock.ts",
@@ -937,33 +850,33 @@
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "pending_buoy_actions",
+    "symbol": "pending_bobber_actions",
     "paths": ["apps/desktop/src-tauri/src/device/session.rs"],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "pending_buoy_controls",
+    "symbol": "pending_bobber_controls",
     "paths": ["apps/desktop/src-tauri/src/device/session.rs"],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "platform::buoy",
+    "symbol": "platform::bobber",
     "paths": [
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
       "apps/desktop/src-tauri/src/runtime/device_task.rs"
     ],
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "send_buoy",
+    "symbol": "send_bobber",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "set_buoy_settings",
+    "symbol": "set_bobber_settings",
     "paths": [
       "apps/desktop/src-tauri/src/ipc/commands.rs",
       "apps/desktop/src-tauri/src/lib.rs",
@@ -972,20 +885,20 @@
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "setBuoySettings",
+    "symbol": "setBobberSettings",
     "paths": ["apps/desktop/src/lib/ipc/index.ts"],
     "reason": "Display settings data, persistence or typed IPC."
   },
   {
-    "symbol": "show_main_for_buoy",
+    "symbol": "show_main_for_bobber",
     "paths": [
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
       "apps/desktop/src-tauri/src/runtime/lifecycle.rs"
     ],
     "reason": "Host runtime or action result for the negotiated usage display link."
   },
   {
-    "symbol": "super::buoy",
+    "symbol": "super::bobber",
     "paths": [
       "apps/desktop/src-tauri/src/ai/service.rs",
       "apps/desktop/src-tauri/src/ai/sessions.rs"
@@ -993,264 +906,1136 @@
     "reason": "Qualified Rust reference to the usage display feature, its wire types or its platform adapter."
   },
   {
-    "symbol": "supports_buoy",
+    "symbol": "supports_bobber",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "supports_buoy_displays",
+    "symbol": "supports_bobber_displays",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs",
+      "apps/desktop/src-tauri/src/runtime/bobber.rs",
       "apps/desktop/src-tauri/src/runtime/device_task.rs"
     ],
     "reason": "Negotiated usage display capability or its exposed session flag."
   },
   {
-    "symbol": "take_buoy_actions",
+    "symbol": "take_bobber_actions",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
-    "symbol": "take_buoy_controls",
+    "symbol": "take_bobber_controls",
     "paths": [
       "apps/desktop/src-tauri/src/device/session.rs",
-      "apps/desktop/src-tauri/src/runtime/buoy.rs"
+      "apps/desktop/src-tauri/src/runtime/bobber.rs"
     ],
     "reason": "Usage display wire message, payload type or session queue."
   },
   {
     "path": "apps/desktop/src-tauri/src/ai/mod.rs",
-    "text": "pub mod buoy;",
+    "text": "pub mod bobber;",
     "count": 1,
     "reason": "Declares an exact usage display feature module."
   },
   {
     "path": "apps/desktop/src-tauri/src/platform/mod.rs",
-    "text": "pub mod buoy;",
+    "text": "pub mod bobber;",
     "count": 1,
     "reason": "Declares an exact usage display feature module."
   },
   {
     "path": "apps/desktop/src-tauri/src/runtime/mod.rs",
-    "text": "mod buoy;",
+    "text": "mod bobber;",
     "count": 1,
     "reason": "Declares an exact usage display feature module."
   },
   {
-    "path": "apps/desktop/src/features/ai/AccountCard.tsx",
-    "text": "import { duration, headline, outdated, percentLeft, tokensToday, when, windowName } from './buoy';",
-    "count": 1,
-    "reason": "Exact import of a usage preview module or its stylesheet."
-  },
-  {
-    "path": "apps/desktop/src/features/ai/BuoyScreen.tsx",
-    "text": "} from './buoy';",
-    "count": 1,
-    "reason": "Exact import of a usage preview module or its stylesheet."
-  },
-  {
-    "path": "apps/desktop/src/features/ai/BuoyScreen.tsx",
-    "text": "import './buoy.css';",
+    "path": "apps/desktop/src/features/ai/BobberScreen.tsx",
+    "text": "} from './bobber';",
     "count": 1,
     "reason": "Exact import of a usage preview module or its stylesheet."
   },
   {
     "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "tabs: { accounts: 'Accounts', preview: 'Buoy preview' },",
-    "count": 1,
-    "reason": "Product-facing copy for the usage preview."
-  },
-  {
-    "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "help: 'Test alert checks the link from Kivori to Buoy. It does not check the agent’s alert lines.',",
+    "text": "help: 'Test alert checks the link from Solmarin to Bobber. It does not check the agent’s alert lines.',",
     "count": 1,
     "reason": "Explains the device link tested from an AI account card."
   },
   {
     "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "received: 'Buoy received the test.',",
+    "text": "received: 'Bobber received the test.',",
     "count": 1,
     "reason": "Reports a device receipt for a test alert."
   },
   {
     "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "disconnected: 'Buoy is not connected.',",
+    "text": "disconnected: 'Bobber is not connected.',",
     "count": 1,
     "reason": "Reports the device connection for a test alert."
   },
   {
     "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "notReceived: 'Buoy did not confirm the test.',",
+    "text": "notReceived: 'Bobber did not confirm the test.',",
     "count": 1,
     "reason": "Reports a missing device receipt for a test alert."
   },
   {
     "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "leaveQuiet: 'Hold Buoy to leave Quiet mode.',",
+    "text": "leaveQuiet: 'Hold Bobber to leave Quiet mode.',",
     "count": 1,
     "reason": "Explains the device gesture that exits Quiet mode."
   },
   {
-    "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "note: 'A preview of Buoy. Buoy only shows: Kivori never switches accounts or answers an agent for you.',",
-    "count": 1,
-    "reason": "Product-facing copy for the usage preview."
-  },
-  {
-    "path": "apps/desktop/src/lib/i18n/strings.ts",
-    "text": "empty: 'Add an account to see it on Buoy.',",
-    "count": 1,
-    "reason": "Product-facing copy for the usage preview."
-  },
-  {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "if (!input || typeof input !== 'object') throw new Error('Kivori: invalid Buoy settings.');",
+    "text": "if (!input || typeof input !== 'object') throw new Error('Solmarin: invalid Bobber settings.');",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "throw new Error('Kivori: invalid Buoy display list.');",
+    "text": "throw new Error('Solmarin: invalid Bobber display list.');",
     "count": 2,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "const displays = order.map((value) => oneOf('Buoy display', BUOY_DISPLAYS, value));",
+    "text": "const displays = order.map((value) => oneOf('Bobber display', BOBBER_DISPLAYS, value));",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "const visible = enabled.map((value) => bool('Buoy display enabled', value));",
+    "text": "const visible = enabled.map((value) => bool('Bobber display enabled', value));",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "const volume = percentOrNull('Buoy volume', raw.volume);",
+    "text": "const volume = percentOrNull('Bobber volume', raw.volume);",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "if (volume === null) throw new Error('Kivori: invalid Buoy volume.');",
+    "text": "if (volume === null) throw new Error('Solmarin: invalid Bobber volume.');",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "usageFace: oneOf('Buoy usage face', BUOY_USAGE_FACES, raw.usageFace),",
+    "text": "usageFace: oneOf('Bobber usage face', BOBBER_USAGE_FACES, raw.usageFace),",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "clockFace: oneOf('Buoy clock face', BUOY_CLOCK_FACES, raw.clockFace),",
+    "text": "clockFace: oneOf('Bobber clock face', BOBBER_CLOCK_FACES, raw.clockFace),",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "hold: oneOf('Buoy hold action', BUOY_HOLD_ACTIONS, raw.hold),",
+    "text": "hold: oneOf('Bobber hold action', BOBBER_HOLD_ACTIONS, raw.hold),",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "byItself: bool('Buoy automatic display selection', raw.byItself),",
+    "text": "byItself: bool('Bobber automatic display selection', raw.byItself),",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "welcome: bool('Buoy welcome', raw.welcome),",
+    "text": "welcome: bool('Bobber welcome', raw.welcome),",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
     "path": "apps/desktop/src/lib/ipc/validate.ts",
-    "text": "clockFormat: oneOf('Buoy clock format', BUOY_CLOCK_FORMATS, raw.clockFormat),",
+    "text": "clockFormat: oneOf('Bobber clock format', BOBBER_CLOCK_FORMATS, raw.clockFormat),",
     "count": 1,
     "reason": "Diagnostic label for display settings validation."
   },
   {
-    "path": "crates/kivori-model/src/capabilities.rs",
-    "text": "/// Bit 22 — Buoy usage, agents, local time, alerts and action results.",
+    "path": "crates/solmarin-model/src/capabilities.rs",
+    "text": "/// Bit 22 — Bobber usage, agents, local time, alerts and action results.",
     "count": 1,
     "reason": "Documents a feature bit on the usage display link."
   },
   {
-    "path": "crates/kivori-model/src/capabilities.rs",
-    "text": "/// Bit 23 — Buoy understands the KivoriWaiting action outcome.",
+    "path": "crates/solmarin-model/src/capabilities.rs",
+    "text": "/// Bit 23 — Bobber understands the SolmarinWaiting action outcome.",
     "count": 1,
     "reason": "Documents a feature bit on the usage display link."
   },
   {
-    "path": "crates/kivori-model/src/capabilities.rs",
-    "text": "/// Bit 24 — Buoy display settings, extra readings and desktop controls.",
+    "path": "crates/solmarin-model/src/capabilities.rs",
+    "text": "/// Bit 24 — Bobber display settings, extra readings and desktop controls.",
     "count": 1,
     "reason": "Documents a feature bit on the usage display link."
   },
   {
-    "path": "crates/kivori-protocol/src/buoy/displays.rs",
-    "text": "//! Part 2 of the Buoy link, gated by `BUOY_DISPLAYS_V1` and wire minor 7.",
+    "path": "crates/solmarin-protocol/src/bobber/displays.rs",
+    "text": "//! Part 2 of the Bobber link, gated by `BOBBER_DISPLAYS_V1` and wire minor 7.",
     "count": 1,
     "reason": "Documents the display extension and its wire capability."
   },
   {
-    "path": "crates/kivori-protocol/src/lib.rs",
-    "text": "pub mod buoy;",
+    "path": "crates/solmarin-protocol/src/lib.rs",
+    "text": "pub mod bobber;",
     "count": 1,
     "reason": "Declares an exact usage display feature module."
   },
   {
     "path": ".github/workflows/firmware.yml",
-    "text": "KIVORI_PRODUCT: pip",
+    "text": "SOLMARIN_PRODUCT: capstan",
     "count": 1,
     "reason": "Selects the product that owns the firmware resource budget and virtual board facts."
   },
   {
     "path": ".github/workflows/firmware.yml",
-    "text": "KIVORI_BOARD: rp2040-zero",
+    "text": "SOLMARIN_BOARD: rp2040-zero",
     "count": 2,
     "reason": "Selects the exact board for the resource check and the separate usage display build."
   },
   {
     "path": ".github/workflows/firmware.yml",
-    "text": "working-directory: firmware/buoy",
+    "text": "working-directory: firmware/bobber",
     "count": 1,
     "reason": "Runs the usage display firmware tests in their isolated workspace."
   },
   {
     "path": ".github/workflows/firmware.yml",
-    "text": "KIVORI_PRODUCT: buoy",
+    "text": "SOLMARIN_PRODUCT: bobber",
     "count": 1,
     "reason": "Selects the usage display catalog build for its compile-only CI job."
   },
   {
     "path": "justfile",
-    "text": "export KIVORI_PRODUCT=pip KIVORI_BOARD=rp2040-zero",
+    "text": "export SOLMARIN_PRODUCT=capstan SOLMARIN_BOARD=rp2040-zero",
     "count": 2,
     "reason": "Pins the firmware and board that own the audited budget and virtual board facts."
   },
   {
     "path": "apps/desktop/src-tauri/examples/virtual_device.rs",
-    "text": ".product(\"pip\")",
+    "text": ".product(\"capstan\")",
     "count": 1,
-    "reason": "The smoke fixture launches the Pip simulator. Match its product before checking the shared board."
+    "reason": "The smoke fixture launches the Capstan simulator. Match its product before checking the shared board."
   },
   {
     "path": "apps/desktop/src-tauri/src/config/migrate.rs",
-    "text": "let section = fields.remove(\"buoy\")?;",
+    "text": "let section = fields.remove(\"bobber\")?;",
     "count": 1,
     "reason": "The key an earlier test build wrote into the shared settings file; read once to move it out."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/legacy_names.rs",
+    "text": "for (old, new) in [(\"buddy\", \"asa\"), (\"buoy\", \"bobber\")] {",
+    "count": 1,
+    "reason": "Carry-over of settings an earlier Kivori wrote with the old product names."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/legacy_names.rs",
+    "text": "\"pip\" => *id = \"capstan\".into(),",
+    "count": 1,
+    "reason": "Carry-over of settings an earlier Kivori wrote with the old product names."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/config/legacy_names.rs",
+    "text": "\"buoy\" => *id = \"bobber\".into(),",
+    "count": 1,
+    "reason": "Carry-over of settings an earlier Kivori wrote with the old product names."
+  },
+  {
+    "path": "apps/desktop/src/lib/legacy-names.ts",
+    "text": "['KV-B1', 'SLM-BR'],",
+    "count": 1,
+    "reason": "Carry-over of window choices an earlier Kivori stored under the old model codes."
+  },
+  {
+    "path": "apps/desktop/src/lib/legacy-names.ts",
+    "text": "['KV-P1', 'SLM-CP'],",
+    "count": 1,
+    "reason": "Carry-over of window choices an earlier Kivori stored under the old model codes."
+  },
+  {
+    "path": "scripts/legacy-names.mjs",
+    "text": "capstan: ['fw-pip-v', 'fw-pala-v'],",
+    "count": 1,
+    "reason": "Firmware released before the rename keeps its old tag prefix and folder."
+  },
+  {
+    "path": "scripts/legacy-names.mjs",
+    "text": "bobber: ['fw-buoy-v'],",
+    "count": 1,
+    "reason": "Firmware released before the rename keeps its old tag prefix and folder."
+  },
+  {
+    "path": "scripts/legacy-names.mjs",
+    "text": "capstan: ['firmware/pip/', 'firmware/pala/', 'firmware/desk-buddy/', 'firmware/esp32-c3/'],",
+    "count": 1,
+    "reason": "Firmware released before the rename keeps its old tag prefix and folder."
+  },
+  {
+    "path": "scripts/legacy-names.mjs",
+    "text": "bobber: ['firmware/buoy/'],",
+    "count": 1,
+    "reason": "Firmware released before the rename keeps its old tag prefix and folder."
+  },
+  {
+    "filename": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "filename": "apps/desktop/src/features/ai/LiveBobber.tsx",
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "filename": "apps/desktop/src/features/ai/bobber-page.ts",
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "filename": "apps/desktop/src/styles/bobber.css",
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "import { BobberPage } from './features/ai/BobberPage';",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "import { setBobberPage, useBobberPage } from './features/ai/bobber-page';",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "type PageId = 'desk' | 'bobber' | 'macros' | 'settings';",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "const hasBobber = useBobberPage();",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "// A Bobber has its own screens and settings instead of the knob's desk and macros.",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "const home: PageId = usageDevice ? 'bobber' : 'desk';",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "['bobber', product.name],",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "...(hasBobber ? ([['bobber', nav.bobber]] as [PageId, string][]) : []),",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "go('bobber');",
+    "count": 2,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "page !== 'bobber' && ai?.sessions.some((session) => session.state === 'needsYou') === true;",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "// A Bobber has no desk, so what is opened about the device sits beside its own page.",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "{id === 'bobber' && agentWaits ? (",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": ") : page === 'bobber' ? (",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "<BobberPage",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "onOpenBobber={() => {",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "text": "setBobberPage(true);",
+    "count": 1,
+    "reason": "Navigation to the usage display's own page, chosen by catalog features."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/AccountPanel.tsx",
+    "text": "getBobberSettings,",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/AccountPanel.tsx",
+    "text": "} from './bobber';",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/AccountPanel.tsx",
+    "text": "const settings = result === 'received' ? await getBobberSettings().catch(() => null) : null;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "import { BobberScreen, BOBBER_SCREENS, type BobberScreenId } from './BobberScreen';",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "import { LiveBobber, type LiveBobberHandle } from './LiveBobber';",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "type BobberSnapshot,",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "} from './bobber';",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "type BobberPanel =",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "/** Usage can be read and accounts changed: a Bobber is on the line. */",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "/** The product is a Bobber, so its own settings are listed too. */",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "onOpen: (panel: BobberPanel) => void;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "<nav className=\"names\" data-page=\"bobber\" aria-label={p.accounts}>",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "/** The big title: what Bobber is showing now, and what it means. */",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "screen: BobberScreenId,",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "snapshot: BobberSnapshot,",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "if (!account) return { title: strings.navigation.bobber, lines: [p.what] };",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "/** Bobber's eight screens as words around it. Each shows that screen, with what is on it now. */",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "snapshot: BobberSnapshot;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "screen: BobberScreenId | null;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "onScreen: (screen: BobberScreenId) => void;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const values: Record<BobberScreenId, string> = {",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const word = (id: BobberScreenId): ReactElement => (",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const NEXT: Partial<Record<string, BobberScreenId>> = {",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "/** Bobber's page: its screen, and the accounts and agents behind it. */",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "export function BobberPage({",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "/** A Bobber that can read usage is on the line. */",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "/** The saved device settings, when the product is a Bobber. */",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const figure = useRef<LiveBobberHandle>(null);",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const [screen, setScreen] = useState<BobberScreenId>('level');",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const [panel, setOwnPanel] = useState<BobberPanel | null>(null);",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "(next: BobberPanel | null): void => {",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const show = useCallback((next: BobberScreenId): void => {",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "// Something happened to an agent while the page was open: show it, as Bobber will.",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const shown = useMemo<BobberSnapshot | null>(() => {",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "<div className=\"app-body\" data-page=\"bobber\">",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": ": { title: strings.navigation.bobber, lines: [t.disconnected] };",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "const at = BOBBER_SCREENS.indexOf(screen) + by + BOBBER_SCREENS.length;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "show(BOBBER_SCREENS[at % BOBBER_SCREENS.length]!);",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "<div className=\"app-body\" data-page=\"bobber\" data-panel={beside !== null} onKeyDown={onKeyDown}>",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "<LiveBobber",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "<BobberScreen",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberPage.tsx",
+    "text": "</LiveBobber>",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/LiveBobber.tsx",
+    "text": "export interface LiveBobberHandle {",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/LiveBobber.tsx",
+    "text": "* Bobber in 3D with its screen live on top. Where the web view cannot draw it (no WebGL) the screen",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/LiveBobber.tsx",
+    "text": "export function LiveBobber({",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/LiveBobber.tsx",
+    "text": "ref?: Ref<LiveBobberHandle>;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/LiveBobber.tsx",
+    "text": "<div ref={host} className=\"live-device live-bobber\" data-flat={flat || undefined}>",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/LiveBobber.tsx",
+    "text": "<div ref={glass} className=\"bobber-glass\">",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/bobber-page.ts",
+    "text": "// Whether Bobber has its own page in the row on top. Off until it is opened from Settings, so nobody",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/bobber-page.ts",
+    "text": "const bobberPage = storedSwitch('solmarin.bobberPage');",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/bobber-page.ts",
+    "text": "export const setBobberPage = bobberPage.set;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/bobber-page.ts",
+    "text": "export const useBobberPage = bobberPage.use;",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "import { setBobberPage, useBobberPage } from '../ai/bobber-page';",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "function BobberSetting({ onOpen }: { onOpen: () => void }): ReactElement {",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "const shown = useBobberPage();",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "const b = t.bobber;",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "<section aria-labelledby=\"settings-bobber\">",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "<h2 id=\"settings-bobber\">{strings.navigation.bobber}</h2>",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "<Act aria-label={b.hideLabel} onClick={() => setBobberPage(false)}>",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "onOpenBobber,",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "onOpenBobber: () => void;",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/settings/SettingsPage.tsx",
+    "text": "<BobberSetting onOpen={onOpenBobber} />",
+    "count": 1,
+    "reason": "Opens or hides the optional usage display page."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPanel.tsx",
+    "text": "BOBBER_CLOCK_FACES as CLOCK_FACES,",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPanel.tsx",
+    "text": "BOBBER_CLOCK_FORMATS as CLOCK_FORMATS,",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPanel.tsx",
+    "text": "BOBBER_DISPLAYS as DISPLAYS,",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPanel.tsx",
+    "text": "BOBBER_USAGE_FACES as USAGE_FACES,",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPanel.tsx",
+    "text": "type BobberDisplay as Display,",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/DisplaysPanel.tsx",
+    "text": "type BobberSettingsDto as DisplaySettings,",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/UsageSetup.tsx",
+    "text": "import { LiveBobber } from '../ai/LiveBobber';",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/UsageSetup.tsx",
+    "text": "/** Bobber beside the questions: its own screen once it reports one, else the chosen face. */",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/UsageSetup.tsx",
+    "text": "<LiveBobber",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/UsageSetup.tsx",
+    "text": "/** A Bobber's first setup, laid out like the knob's: the device on one side, a question on the other. */",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/UsageSetup.tsx",
+    "text": "name={product?.name ?? strings.navigation.bobber}",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/index.css",
+    "text": "@import './styles/bobber.css';",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "bobber: 'Bobber',",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "bobber: {",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "openLabel: 'Open Bobber',",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "hideLabel: 'Hide the Bobber page',",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "// AI accounts and the Bobber preview.",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "answer: 'Answer it in its own window. Bobber only tells you.',",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "figure: 'Bobber. Left and right arrows change what its screen shows.',",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "preview: 'This is what Bobber will show. Click it to see each screen.',",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/lib/i18n/strings.ts",
+    "text": "sample: 'This is how Bobber tells you that an agent waits.',",
+    "count": 1,
+    "reason": "User-facing text of the usage display's page."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".app-body[data-page='bobber'] {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".dark .app-body[data-page='bobber'] {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".app-body[data-page='bobber'] .word {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".bobber-glass {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".live-bobber[data-flat] .bobber-glass {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".app-body > .names[data-page='bobber'] {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".app-body[data-page='bobber'] .desk-head select {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": "/* The connected Bobber's own frame on the glass of the figure. */",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/pages.css",
+    "text": "/* Bobber's setup: the figure fills its side, and the first display and faces stack. */",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/pages.css",
+    "text": ".setup__picture .live-bobber {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/panel.css",
+    "text": "/* Bobber's screens: their order, their faces and what a touch does. */",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/features/usage-display/UsageSetup.tsx",
+    "text": "<div className=\"setup__picture\" data-device=\"bobber\">",
+    "count": 1,
+    "reason": "Adapts the usage display contract to this catalog-selected feature."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".app-body[data-page='bobber'] .desk[data-compact='true'] {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": "& .live-bobber[data-flat] .bobber-glass {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/sea.css",
+    "text": ".app-body[data-page='bobber'],",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/sea.css",
+    "text": ".setup__picture[data-device='bobber'] {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/sea.css",
+    "text": ".dark .app-body[data-page='bobber'],",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/sea.css",
+    "text": ".dark .setup__picture[data-device='bobber'] {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": ".app-body[data-page='bobber'] .desk .big-title[data-long='true'] {",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/styles/bobber.css",
+    "text": "/* What the connected Bobber is showing, on the water under its figure. */",
+    "count": 1,
+    "reason": "Styles of the usage display's page and preview."
+  },
+  {
+    "filename": "apps/desktop/src-tauri/src/ai/bobber/preview.rs",
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ai/bobber/preview.rs",
+    "text": "//! One screen of the window's preview, as the picture a Bobber would draw from the data it is sent.",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ai/bobber/preview.rs",
+    "text": "use solmarin_protocol::bobber::{Agents, Alert, AlertKind, LocalTime, Usage};",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ai/bobber/preview.rs",
+    "text": "/// The words beside Bobber's figure.",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ai/bobber/preview.rs",
+    "text": "/// What a connected Bobber would draw for `screen`. `account` is the one the window has chosen for",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "use crate::ai::bobber::preview::{self, PreviewScreen};",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "/// A 240 by 240 RGBA picture of what a Bobber shows for one screen of the window's preview, drawn",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "/// by the device's renderer from the data a Bobber is sent. It reads only: nothing is sent, no",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "/// usage is read, and no Bobber has to be connected.",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "use solmarin_protocol::bobber::displays::ClockFormat;",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "ClockFormat::System => platform::bobber::twelve_hour().unwrap_or(false),",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/ipc/usage_screen.rs",
+    "text": "platform::bobber::local_at,",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src/features/ai/BobberScreen.tsx",
+    "text": "// The preview in Bobber's figure is the picture a Bobber would draw itself, made by its renderer.",
+    "count": 1,
+    "reason": "Source of the usage display's page and preview."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/index.ts",
+    "text": "BobberScreenId,",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/index.ts",
+    "text": "/** What a Bobber would show for `screen`, drawn by its renderer. It only reads. */",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/index.ts",
+    "text": "screen: BobberScreenId,",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-screens/index.ts",
+    "text": "import type { BobberScreenId, ScreenPreview } from '../types';",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/types.ts",
+    "text": "/** The words beside Bobber's figure, each with a preview picture. */",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/types.ts",
+    "text": "export type BobberScreenId =",
+    "count": 1,
+    "reason": "Existing usage display feature code."
+  },
+  {
+    "path": "apps/desktop/src/lib/ipc/mock-screens/index.ts",
+    "text": "screen: BobberScreenId,",
+    "count": 1,
+    "reason": "Existing usage display feature code."
   }
 ]

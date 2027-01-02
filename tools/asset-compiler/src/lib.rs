@@ -1,5 +1,5 @@
-//! `kivori-asset-compiler` (host, std): compiles layered SVG art into the deterministic RGB565 asset
-//! blob consumed by `kivori-assets` (Principle XI, ADR-0004).
+//! `solmarin-asset-compiler` (host, std): compiles layered SVG art into the deterministic RGB565 asset
+//! blob consumed by `solmarin-assets` (Principle XI, ADR-0004).
 
 pub mod blob;
 pub mod build_id;

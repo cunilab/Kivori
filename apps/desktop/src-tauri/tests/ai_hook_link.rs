@@ -1,4 +1,4 @@
-//! The hook lines Kivori adds, run the way each tool runs them, against the real program and a real
+//! The hook lines Solmarin adds, run the way each tool runs them, against the real program and a real
 //! receiver (ADR-0020).
 
 use std::io::{ErrorKind, Write};
@@ -7,14 +7,14 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use kivori_desktop::ai::clock::up_ms;
-use kivori_desktop::ai::hooks::{self, Target};
-use kivori_desktop::ai::model::Provider;
-use kivori_desktop::ai::providers::{tool, READ_MARKER};
-use kivori_desktop::ai::receiver::Receiver;
-use kivori_desktop::ai::sessions::AgentEvent;
-use kivori_desktop::ai::wire::Report;
 use serde_json::Value;
+use solmarin_desktop::ai::clock::up_ms;
+use solmarin_desktop::ai::hooks::{self, Target};
+use solmarin_desktop::ai::model::Provider;
+use solmarin_desktop::ai::providers::{tool, READ_MARKER};
+use solmarin_desktop::ai::receiver::Receiver;
+use solmarin_desktop::ai::sessions::AgentEvent;
+use solmarin_desktop::ai::wire::Report;
 
 const ACCOUNT: &str = "0123456789abcdef";
 const PROMPT: &str = "PROMPT-TEXT-THAT-MUST-NOT-LEAVE";
@@ -136,7 +136,7 @@ fn installed_line(provider: Provider, dir: &Path, program: &Path) -> Value {
 
 #[test]
 fn installed_lines_report_through_the_real_program_and_are_silent_without_the_app() {
-    let program = Path::new(env!("CARGO_BIN_EXE_kivori-desktop"));
+    let program = Path::new(env!("CARGO_BIN_EXE_solmarin-desktop"));
     let input = format!(
         r#"{{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"{PROMPT}"}}"#
     );
@@ -167,7 +167,7 @@ fn installed_lines_report_through_the_real_program_and_are_silent_without_the_ap
         assert!((before..=after).contains(&report.at), "{}", report.at);
         println!("{provider:?}: reported in {took:?}");
 
-        // Kivori's own usage reads are not the person's agents.
+        // Solmarin's own usage reads are not the person's agents.
         let mut own = as_the_tool_runs_it(provider, &handler);
         own.env(READ_MARKER, "1");
         silent_success(&run(own, &input).0);
@@ -189,7 +189,7 @@ fn the_antigravity_shell_hook_always_returns_empty_json() {
         provider,
         account_id: ACCOUNT.into(),
         file: tool(provider).hook_file(&home),
-        program: Path::new(env!("CARGO_BIN_EXE_kivori-desktop")).into(),
+        program: Path::new(env!("CARGO_BIN_EXE_solmarin-desktop")).into(),
         endpoint: home.join("endpoint.json"),
         version: None,
     };
@@ -197,7 +197,7 @@ fn the_antigravity_shell_hook_always_returns_empty_json() {
         let preview = hooks::preview(target).unwrap();
         hooks::install(target, &preview.fingerprint).unwrap();
         let file = std::fs::read(&target.file).unwrap();
-        serde_json::from_slice::<Value>(&file).unwrap()["kivori"]["PreInvocation"][0].clone()
+        serde_json::from_slice::<Value>(&file).unwrap()["solmarin"]["PreInvocation"][0].clone()
     };
     let (sender, reports) = mpsc::channel();
     let receiver = Receiver::start(&target.endpoint, move |report| {
@@ -224,15 +224,15 @@ fn the_antigravity_shell_hook_always_returns_empty_json() {
     assert!(reports.recv_timeout(Duration::from_millis(100)).is_err());
     drop(receiver);
     check(run(as_the_tool_runs_it(provider, &line), &input).0);
-    target.program = home.join("removed Kivori.exe");
+    target.program = home.join("removed Solmarin.exe");
     check(run_removed(as_the_tool_runs_it(provider, &install(&target)), &input).0);
 }
 
 #[test]
 fn the_antigravity_forwarder_exits_if_its_input_never_closes() {
     let root = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kivori-desktop"))
-        .args(["kivori-agent-hook", "antigravity", ACCOUNT])
+    let mut child = Command::new(env!("CARGO_BIN_EXE_solmarin-desktop"))
+        .args(["solmarin-agent-hook", "antigravity", ACCOUNT])
         .arg(root.path().join("endpoint.json"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -265,7 +265,7 @@ fn copilot_lines_run_the_real_program_without_a_shell_and_print_nothing() {
         provider,
         account_id: ACCOUNT.to_string(),
         file: tool(provider).hook_file(&home),
-        program: Path::new(env!("CARGO_BIN_EXE_kivori-desktop")).into(),
+        program: Path::new(env!("CARGO_BIN_EXE_solmarin-desktop")).into(),
         endpoint: home.join("ai-endpoint.json"),
         version: None,
     };
@@ -324,7 +324,7 @@ fn copilot_lines_run_the_real_program_without_a_shell_and_print_nothing() {
 fn installed_lines_are_silent_when_the_program_has_been_removed() {
     for provider in [Provider::Claude, Provider::Codex] {
         let dir = tempfile::tempdir().expect("temp folder");
-        let handler = installed_line(provider, dir.path(), &dir.path().join("kivori-gone"));
+        let handler = installed_line(provider, dir.path(), &dir.path().join("solmarin-gone"));
         let (output, took) = run_removed(as_the_tool_runs_it(provider, &handler), "{}");
         silent_success(&output);
         println!("{provider:?}: program removed, left in {took:?}");

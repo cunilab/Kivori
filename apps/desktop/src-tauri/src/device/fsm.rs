@@ -1,10 +1,10 @@
 //! The desktop connection manager: the runtime actor's state built on the pure model FSM
-//! ([`kivori_model::ConnectionState`]). Tracks the surfaced status, the connected-device summary, the
+//! ([`solmarin_model::ConnectionState`]). Tracks the surfaced status, the connected-device summary, the
 //! consecutive-retry count, and the human-readable incompatible reason (FR-003/005; SC-003).
 
 use crate::device::connection::ConnectedDevice;
-use kivori_model::{ConnectionEvent, ConnectionState};
-use kivori_protocol::PROTOCOL_MAJOR;
+use solmarin_model::{ConnectionEvent, ConnectionState};
+use solmarin_protocol::PROTOCOL_MAJOR;
 
 /// A higher-level connection event carrying the data the manager records alongside the transition.
 #[derive(Debug, Clone, PartialEq, Eq)]

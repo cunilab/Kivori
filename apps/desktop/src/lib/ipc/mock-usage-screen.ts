@@ -3,24 +3,25 @@ import agents from '@/features/usage-display/demo/agents.png';
 import focus from '@/features/usage-display/demo/focus.png';
 import load from '@/features/usage-display/demo/load.png';
 import music from '@/features/usage-display/demo/music.png';
-import productArt from '../../../../../products/buoy/recognition.png';
+import { mockPicture } from './mock-screens';
+import productArt from '../../../../../products/bobber/recognition.png';
 import type { UsageScreenFrame } from './index';
 import {
-  BUOY_CLOCK_FACES as CLOCK_FACES,
-  BUOY_DISPLAYS as DISPLAYS,
-  BUOY_USAGE_FACES as USAGE_FACES,
+  BOBBER_CLOCK_FACES as CLOCK_FACES,
+  BOBBER_DISPLAYS as DISPLAYS,
+  BOBBER_USAGE_FACES as USAGE_FACES,
   PREVIEW_DIM,
-  type BuoyDisplay as Display,
-  type BuoySettingsDto as Settings,
+  type BobberDisplay as Display,
+  type BobberSettingsDto as Settings,
   type ConnectionStatusDto,
   type ProductPresentationDto,
 } from './types';
 
 export const simulatedGeneration = 1;
-const product = 'buoy';
+const product = 'bobber';
 export const simulationPresentation: ProductPresentationDto = {
-  displayName: 'Kivori Buoy',
-  model: 'KV-B1',
+  displayName: 'Solmarin Bobber',
+  model: 'SLM-BR',
   art: product,
   controlLayout: null,
   desktopFeatures: ['usage-displays', 'ai-accounts', 'touch'],
@@ -36,7 +37,7 @@ export function simulatedConnection(base: ConnectionStatusDto): ConnectionStatus
     ...base,
     connection: 'connected',
     connectionGeneration: simulatedGeneration,
-    capabilities: ['productIdentityV1', 'buoyLinkV1', 'buoyDisplaysV1', 'usageScreenV1'],
+    capabilities: ['productIdentityV1', 'bobberLinkV1', 'bobberDisplaysV1', 'usageScreenV1'],
     device: {
       presentation: simulationPresentation,
       firmwareVersion: '0.1.1',
@@ -54,6 +55,10 @@ export function simulatedConnection(base: ConnectionStatusDto): ConnectionStatus
 }
 
 const examples = { agents, focus, load, music };
+/** The face with the sample accounts on it; a face that names none is the ordinary example. */
+const liveFace = (face: keyof typeof faceExamples): string =>
+  mockPicture(`live-${face.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`) ??
+  faceExamples[face];
 const pixelsByUrl = new Map<string, Promise<Uint8ClampedArray | null>>();
 let selected: Display | null = null;
 let taps = 0;
@@ -99,9 +104,9 @@ export async function mockUsageScreen(
   if (!display) return null;
   const [face, url] =
     display === 'usage'
-      ? [USAGE_FACES.indexOf(settings.usageFace), faceExamples[settings.usageFace]]
+      ? [USAGE_FACES.indexOf(settings.usageFace), liveFace(settings.usageFace)]
       : display === 'clock'
-        ? [6 + CLOCK_FACES.indexOf(settings.clockFace), faceExamples[settings.clockFace]]
+        ? [6 + CLOCK_FACES.indexOf(settings.clockFace), liveFace(settings.clockFace)]
         : [7 + DISPLAYS.indexOf(display), examples[display]];
   return { taps, face, layer: 0, pixels: includePixels ? await examplePixels(url) : null };
 }

@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
-import { cn } from '@kivori/ui/lib/utils';
+import { cn } from '@solmarin/ui/lib/utils';
 
 export function Eyebrow({ children }: { children: ReactNode }): ReactElement {
   return <p className="text-sm font-semibold text-teal">{children}</p>;

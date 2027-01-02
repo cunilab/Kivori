@@ -24,13 +24,21 @@ const HOOK_FILES: Record<AiProvider, [string, string]> = {
   claude: ['.claude', 'settings.json'],
   codex: ['.codex', 'hooks.json'],
   antigravity: ['.gemini', 'config\\hooks.json'],
-  opencode: ['.config\\opencode', 'plugins\\kivori\\index.js'],
-  copilot: ['.copilot', 'hooks\\kivori.json'],
+  opencode: ['.config\\opencode', 'plugins\\solmarin\\index.js'],
+  copilot: ['.copilot', 'hooks\\solmarin.json'],
 };
 
 function hookFile(provider: AiProvider, folder: string | null): string {
   const [home, file] = HOOK_FILES[provider];
   return `${folder ?? `C:\\Users\\you\\${home}`}\\${file}`;
+}
+
+/** The coming Monday 10:15: the weekly reset the example device pictures show. */
+function weeklyReset(now: number): number {
+  const at = new Date(now);
+  at.setDate(at.getDate() + ((8 - at.getDay()) % 7 || 7));
+  at.setHours(10, 15, 0, 0);
+  return at.getTime();
 }
 
 function usage(now: number, fiveHour: number, weekly: number): AiUsageDto {
@@ -47,7 +55,7 @@ function usage(now: number, fiveHour: number, weekly: number): AiUsageDto {
         kind: 'weekly',
         label: null,
         usedPercent: weekly,
-        resetsAt: now + 3 * 24 * HOUR,
+        resetsAt: weeklyReset(now),
         windowMinutes: 10_080,
       },
     ],
@@ -386,22 +394,22 @@ export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
       file: value.hookFile,
       backup: null,
       lines:
-        '// Managed by Kivori. Agent alerts only.\nexport default { id: "kivori", setup(ctx) { /* listens for agent events */ } };',
+        '// Managed by Solmarin. Agent alerts only.\nexport default { id: "solmarin", setup(ctx) { /* listens for agent events */ } };',
       fingerprint: 'mock',
     };
   }
   if (value.provider === 'antigravity') {
     const command =
-      'if exist "kivori-desktop.exe" (start "" /b /wait "kivori-desktop.exe" kivori-agent-hook antigravity agy "endpoint.json" >nul 2>nul & echo {} & exit /b 0) else (echo {} & exit /b 0)';
+      'if exist "solmarin-desktop.exe" (start "" /b /wait "solmarin-desktop.exe" solmarin-agent-hook antigravity agy "endpoint.json" >nul 2>nul & echo {} & exit /b 0) else (echo {} & exit /b 0)';
     const handler = { type: 'command', command, timeout: 1 };
     const question = { matcher: 'ask_question', hooks: [handler] };
     return {
       accountId: id,
       file: value.hookFile,
-      backup: value.hookFile + '.kivori-backup',
+      backup: value.hookFile + '.solmarin-backup',
       lines: JSON.stringify(
         {
-          kivori: {
+          solmarin: {
             PreInvocation: [handler],
             Stop: [handler],
             PreToolUse: [question],
@@ -414,7 +422,7 @@ export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
       fingerprint: 'mock',
     };
   }
-  const script = `if (Test-Path -LiteralPath 'C:\\Program Files\\Kivori\\kivori-desktop.exe' -PathType Leaf) { & 'C:\\Program Files\\Kivori\\kivori-desktop.exe' kivori-agent-hook ${value.provider} ${value.id} | Out-Null }; exit 0`;
+  const script = `if (Test-Path -LiteralPath 'C:\\Program Files\\Solmarin\\solmarin-desktop.exe' -PathType Leaf) { & 'C:\\Program Files\\Solmarin\\solmarin-desktop.exe' solmarin-agent-hook ${value.provider} ${value.id} | Out-Null }; exit 0`;
   const handler =
     value.provider === 'claude'
       ? {
@@ -440,7 +448,7 @@ export function mockPreviewAiHooks(id: string): AiHookPreviewDto {
   return {
     accountId: id,
     file: value.hookFile,
-    backup: `${value.hookFile}.kivori-backup`,
+    backup: `${value.hookFile}.solmarin-backup`,
     lines: JSON.stringify({ hooks }, null, 2),
     fingerprint: 'mock',
   };
@@ -455,7 +463,7 @@ export function mockInstallAiHooks(
   if (updating && !value.alertsEnabled) throw new Error('alertsDisabled');
   if (fingerprint !== 'mock') throw new Error('settingsChanged');
   if (updating && new URLSearchParams(location.search).get('alert-error') === id) {
-    throw new Error(`settingsReplacedNewer:${value.hookFile}.kivori-backup\n${value.hookFile}`);
+    throw new Error(`settingsReplacedNewer:${value.hookFile}.solmarin-backup\n${value.hookFile}`);
   }
   // `?codex=untrusted` plays a Codex that would not trust the lines.
   const refused = new URLSearchParams(window.location.search).get('codex') === 'untrusted';

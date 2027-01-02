@@ -1,12 +1,12 @@
 //! Windows Core Audio master volume (and, in `mic`, per-device microphone mute).
 //!
 //! THREADING (research R-50, R-76): there is no tokio in this crate. A dedicated
-//! `kivori-audio` OS thread performs `CoInitializeEx`, owns the `IMMDeviceEnumerator` and the
+//! `solmarin-audio` OS thread performs `CoInitializeEx`, owns the `IMMDeviceEnumerator` and the
 //! endpoint, and holds both callbacks. Callbacks are INGRESS ONLY: they push onto a channel and
 //! never perform COM work inline. All rebinding happens on the owning thread.
 //!
-//! EVENT CONTEXT: every write passes `KIVORI_EVENT_CONTEXT` so the volume callback can tell
-//! Kivori's own echo from a genuinely external change.
+//! EVENT CONTEXT: every write passes `SOLMARIN_EVENT_CONTEXT` so the volume callback can tell
+//! Solmarin's own echo from a genuinely external change.
 //!
 //! ENDPOINT: the default render endpoint is a MOVING TARGET. An `IMMNotificationClient` rebinds
 //! on `OnDefaultDeviceChanged(eRender, eConsole)` and publishes the NEW endpoint's confirmed
@@ -52,19 +52,19 @@ use crate::platform::{
     ConfirmationClass, VolumeBackend, VolumeChange,
 };
 
-/// Identifies volume changes Kivori itself originated. `SetMasterVolumeLevelScalar` takes this
+/// Identifies volume changes Solmarin itself originated. `SetMasterVolumeLevelScalar` takes this
 /// GUID as its event context, and `OnNotify` reports it back in
 /// `AUDIO_VOLUME_NOTIFICATION_DATA.guidEventContext`, which is how the callback tells the echo of
 /// our own write apart from a genuinely external change (the Windows flyout, a media key,
 /// another app).
-const KIVORI_EVENT_CONTEXT: GUID = GUID::from_u128(0x4b49_564f_5249_0002_0000_0000_0000_0001);
+const SOLMARIN_EVENT_CONTEXT: GUID = GUID::from_u128(0x4b49_564f_5249_0002_0000_0000_0000_0001);
 
 /// Documented device role (research R-50/R-76): `eRender` + `eConsole`. `eCommunications` is
 /// deliberately not followed.
 const ROLE: ERole = eConsole;
 const FLOW: EDataFlow = eRender;
 
-/// Requests handled on the owning `kivori-audio` thread. `Read`/`Set` carry a one-shot reply
+/// Requests handled on the owning `solmarin-audio` thread. `Read`/`Set` carry a one-shot reply
 /// channel so the public, `Sync` API can make a synchronous call into the thread that actually
 /// owns the non-`Send` COM objects.
 enum Command {
@@ -101,7 +101,7 @@ impl WindowsVolumeBackend {
         let thread_available = Arc::clone(&available);
         let thread_command_tx = command_tx.clone();
         let thread = std::thread::Builder::new()
-            .name("kivori-audio".to_string())
+            .name("solmarin-audio".to_string())
             .spawn(move || {
                 audio_thread(
                     command_rx,
@@ -111,7 +111,7 @@ impl WindowsVolumeBackend {
                     ready_tx,
                 );
             })
-            .expect("spawn kivori-audio thread");
+            .expect("spawn solmarin-audio thread");
 
         // Block until the owning thread has attempted its initial bind, so `availability()` is
         // correct the instant `new()` returns rather than racing thread startup. If the thread
@@ -129,7 +129,7 @@ impl WindowsVolumeBackend {
 
     /// Drains one pending backend-originated volume change, if any. Called each device-thread
     /// tick from `runtime::device_task`. Every value it yields was read from the OS by the
-    /// owning `kivori-audio` thread — never assumed, requested, or cached.
+    /// owning `solmarin-audio` thread — never assumed, requested, or cached.
     pub fn try_recv_change(&self) -> Option<VolumeChange> {
         self.changes
             .lock()
@@ -173,40 +173,40 @@ impl VolumeBackend for WindowsVolumeBackend {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.commands
             .send(Command::Read(reply_tx))
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?;
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?;
         reply_rx
             .recv()
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?
     }
 
     fn set(&self, percent: u8) -> Result<u8, BackendError> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.commands
             .send(Command::Set(percent, reply_tx))
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?;
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?;
         reply_rx
             .recv()
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?
     }
 
     fn read_mute(&self) -> Result<bool, BackendError> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.commands
             .send(Command::ReadMute(reply_tx))
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?;
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?;
         reply_rx
             .recv()
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?
     }
 
     fn set_mute(&self, muted: bool) -> Result<bool, BackendError> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.commands
             .send(Command::SetMute(muted, reply_tx))
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?;
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?;
         reply_rx
             .recv()
-            .map_err(|_| BackendError::Os("kivori-audio thread is gone".to_string()))?
+            .map_err(|_| BackendError::Os("solmarin-audio thread is gone".to_string()))?
     }
 
     fn try_recv_change(&self) -> Option<VolumeChange> {
@@ -220,7 +220,7 @@ impl WindowsVolumeBackend {
         &self,
         command: impl FnOnce(Sender<Result<T, AppVolumeError>>) -> Command,
     ) -> Result<T, AppVolumeError> {
-        let gone = || AppVolumeError::Os("kivori-audio thread is gone".to_string());
+        let gone = || AppVolumeError::Os("solmarin-audio thread is gone".to_string());
         let (reply_tx, reply_rx) = mpsc::channel();
         self.commands.send(command(reply_tx)).map_err(|_| gone())?;
         reply_rx.recv().map_err(|_| gone())?
@@ -257,7 +257,7 @@ struct EndpointState {
     callback: Option<IAudioEndpointVolumeCallback>,
 }
 
-/// Body of the dedicated `kivori-audio` OS thread. Owns every COM object for its whole lifetime;
+/// Body of the dedicated `solmarin-audio` OS thread. Owns every COM object for its whole lifetime;
 /// nothing here is ever touched from another thread.
 fn audio_thread(
     commands: Receiver<Command>,
@@ -443,9 +443,9 @@ fn read_scalar(volume: &IAudioEndpointVolume) -> Result<u8, BackendError> {
 /// `BackendError::ReadBackUnavailable` — never silently treated as success.
 fn write_scalar(volume: &IAudioEndpointVolume, percent: u8) -> Result<u8, BackendError> {
     let level = percent_to_scalar(percent);
-    // SAFETY: `volume` is a live, activated `IAudioEndpointVolume`; `KIVORI_EVENT_CONTEXT` is a
+    // SAFETY: `volume` is a live, activated `IAudioEndpointVolume`; `SOLMARIN_EVENT_CONTEXT` is a
     // valid `'static` GUID.
-    unsafe { volume.SetMasterVolumeLevelScalar(level, &KIVORI_EVENT_CONTEXT) }
+    unsafe { volume.SetMasterVolumeLevelScalar(level, &SOLMARIN_EVENT_CONTEXT) }
         .map_err(|err| BackendError::Os(err.to_string()))?;
     read_scalar(volume).map_err(|_| BackendError::ReadBackUnavailable)
 }
@@ -459,16 +459,16 @@ fn read_mute(volume: &IAudioEndpointVolume) -> Result<bool, BackendError> {
 
 /// Same rule as [`write_scalar`]: write, then re-read; a failed read-back is reported as such.
 fn write_mute(volume: &IAudioEndpointVolume, muted: bool) -> Result<bool, BackendError> {
-    // SAFETY: `volume` is a live, activated `IAudioEndpointVolume`; `KIVORI_EVENT_CONTEXT` is a
+    // SAFETY: `volume` is a live, activated `IAudioEndpointVolume`; `SOLMARIN_EVENT_CONTEXT` is a
     // valid `'static` GUID.
-    unsafe { volume.SetMute(muted, &KIVORI_EVENT_CONTEXT) }
+    unsafe { volume.SetMute(muted, &SOLMARIN_EVENT_CONTEXT) }
         .map_err(|err| BackendError::Os(err.to_string()))?;
     read_mute(volume).map_err(|_| BackendError::ReadBackUnavailable)
 }
 
 /// `IAudioEndpointVolumeCallback`: INGRESS ONLY. `OnNotify` performs no COM calls — it classifies
-/// the write's origin by comparing `guidEventContext` to `KIVORI_EVENT_CONTEXT` and pushes onto
-/// the channel. All further handling happens on the owning `kivori-audio` thread.
+/// the write's origin by comparing `guidEventContext` to `SOLMARIN_EVENT_CONTEXT` and pushes onto
+/// the channel. All further handling happens on the owning `solmarin-audio` thread.
 #[implement(IAudioEndpointVolumeCallback)]
 struct VolumeCallback {
     changes: Sender<VolumeChange>,
@@ -481,8 +481,8 @@ impl IAudioEndpointVolumeCallback_Impl for VolumeCallback_Impl {
         }
         // SAFETY: the audio engine guarantees `notify` is valid for the duration of this call.
         let data = unsafe { &*notify };
-        let origin = if data.guidEventContext == KIVORI_EVENT_CONTEXT {
-            ChangeOrigin::Kivori
+        let origin = if data.guidEventContext == SOLMARIN_EVENT_CONTEXT {
+            ChangeOrigin::Solmarin
         } else {
             ChangeOrigin::External
         };
@@ -498,7 +498,7 @@ impl IAudioEndpointVolumeCallback_Impl for VolumeCallback_Impl {
 
 /// `IMMNotificationClient`: INGRESS ONLY. `OnDefaultDeviceChanged` performs no COM calls — for
 /// the render/console role it pushes `Command::Rebind`; every other notification is a documented
-/// no-op. All rebinding happens on the owning `kivori-audio` thread that drains the channel.
+/// no-op. All rebinding happens on the owning `solmarin-audio` thread that drains the channel.
 #[implement(IMMNotificationClient)]
 struct NotificationClient {
     commands: Sender<Command>,
@@ -523,7 +523,7 @@ impl IMMNotificationClient_Impl for NotificationClient_Impl {
         role: ERole,
         _default_device_id: &PCWSTR,
     ) -> WinResult<()> {
-        // Only the render/console role Kivori controls. `eCommunications` is deliberately not
+        // Only the render/console role Solmarin controls. `eCommunications` is deliberately not
         // followed; comparing enum values inline is not COM work.
         if flow == FLOW && role == ROLE {
             let _ = self.commands.send(Command::Rebind);

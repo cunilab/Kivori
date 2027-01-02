@@ -4,18 +4,18 @@ import Link from 'next/link';
 import { useTheme } from 'next-themes';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { CheckCircle2Icon } from 'lucide-react';
-import { Button } from '@kivori/ui/components/button';
-import { Card } from '@kivori/ui/components/card';
-import { Input } from '@kivori/ui/components/input';
-import { Label } from '@kivori/ui/components/label';
+import { Button } from '@solmarin/ui/components/button';
+import { Card } from '@solmarin/ui/components/card';
+import { Input } from '@solmarin/ui/components/input';
+import { Label } from '@solmarin/ui/components/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@kivori/ui/components/select';
-import { Textarea } from '@kivori/ui/components/textarea';
+} from '@solmarin/ui/components/select';
+import { Textarea } from '@solmarin/ui/components/textarea';
 import { JOINED_EVENT } from '@/lib/demo';
 import { HONEYPOT_FIELD, LIMITS, normalizeAttribution } from '@/lib/waitlist';
 
@@ -208,7 +208,7 @@ export function WaitlistForm({
       const data = (await response.json().catch(() => null)) as { message?: string } | null;
       if (response.ok) {
         setStatus('success');
-        // Lets the demo buddy on the page celebrate.
+        // Lets the demo asa on the page celebrate.
         window.dispatchEvent(new Event(JOINED_EVENT));
         return;
       }
@@ -234,8 +234,8 @@ export function WaitlistForm({
           You&apos;re on the list.
         </p>
         <p className="mt-1.5 text-muted-foreground">
-          The buddy is thrilled. We will email you about Kivori, starting with the product you chose
-          if you picked one. You can ask us to delete your details any time.
+          Asa is thrilled. We will email you about Solmarin, starting with the product you chose if
+          you picked one. You can ask us to delete your details any time.
         </p>
       </div>
     ) : (
@@ -245,8 +245,8 @@ export function WaitlistForm({
           You&apos;re on the list
         </p>
         <p className="mt-2 text-muted-foreground">
-          We will email you about Kivori, starting with the product you chose if you picked one. You
-          can ask us to delete your details any time.
+          We will email you about Solmarin, starting with the product you chose if you picked one.
+          You can ask us to delete your details any time.
         </p>
       </Card>
     );
@@ -313,8 +313,8 @@ export function WaitlistForm({
         <div ref={widgetRef} className="mt-3 min-h-[65px]" />
         {errorLine}
         <p className="mt-1 text-xs text-muted-foreground">
-          We will email you about Kivori, starting with the product you choose if you pick one. You
-          can ask us to delete your details any time. See the{' '}
+          We will email you about Solmarin, starting with the product you choose if you pick one.
+          You can ask us to delete your details any time. See the{' '}
           <Link href="/privacy" className="underline">
             privacy page
           </Link>
@@ -359,7 +359,7 @@ export function WaitlistForm({
         </div>
         <div className="mt-4">
           <Label htmlFor={id('use-case')}>
-            What would you use Kivori for?{' '}
+            What would you use Solmarin for?{' '}
             <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
           <Textarea
@@ -387,8 +387,8 @@ export function WaitlistForm({
           {submitting ? 'Sending...' : 'Join the waitlist'}
         </Button>
         <p className="mt-3 text-xs text-muted-foreground">
-          We will email you about Kivori, starting with the product you choose if you pick one. You
-          can ask us to delete your details any time. See the{' '}
+          We will email you about Solmarin, starting with the product you choose if you pick one.
+          You can ask us to delete your details any time. See the{' '}
           <Link href="/privacy" className="underline">
             privacy page
           </Link>

@@ -3,7 +3,7 @@
 //! Acceleration is deliberately absent in Slice 002. With a fixed step there is
 //! no multiplier state, so direction reversal is correct by construction.
 
-use kivori_model::input::Direction;
+use solmarin_model::input::Direction;
 
 /// Volume points moved per validated detent. Provisional; UX tuning parameter.
 pub const BASE_STEP_PERCENT: u8 = 2;

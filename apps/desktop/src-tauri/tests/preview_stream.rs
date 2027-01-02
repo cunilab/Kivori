@@ -5,15 +5,15 @@
 
 use std::time::Instant;
 
-use kivori_desktop::ipc::channels::{
+use solmarin_desktop::ipc::channels::{
     step_ms, PreviewStreams, StreamControl, MAX_FPS, MAX_IN_FLIGHT, MIN_FPS,
 };
-use kivori_desktop::render::render_preview_bundled;
-use kivori_model::{frame_step_ms, CompanionState};
+use solmarin_desktop::render::render_preview_bundled;
+use solmarin_model::{frame_step_ms, CompanionState};
 
 #[test]
 fn live_updates_keep_only_the_latest_timestamp() {
-    use kivori_desktop::render::animation::AnimationTimeline;
+    use solmarin_desktop::render::animation::AnimationTimeline;
     let control = StreamControl::default();
     for ms in [33, 66, 100] {
         control.update(

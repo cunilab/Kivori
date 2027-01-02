@@ -1,0 +1,26 @@
+[package]
+name = "solmarin-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Solmarin device wire protocol codec (no_std + optional std)."
+
+[features]
+default = []
+# `std` enables host-side conveniences (Vec-based buffers). Firmware uses the default (no_std, no alloc).
+std = []
+# Enables the bounded usage display messages at wire tags 29 through 41.
+usage-display = []
+
+[dependencies]
+solmarin-model = { path = "../solmarin-model" }
+serde = { version = "1", default-features = false, features = ["derive"] }
+postcard = { version = "1", default-features = false }
+heapless = "0.9"
+# CRC-32 (IEEE) and COBS framing are implemented in-crate (no extra deps) for full control + testing.
+
+[dev-dependencies]
+# Integration tests (tests/*.rs) are separate crates and need these in scope directly.
+solmarin-model = { path = "../solmarin-model" }
+heapless = "0.9"

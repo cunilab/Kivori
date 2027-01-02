@@ -48,7 +48,7 @@ impl DeviceClock {
     /// there is no offset. A stamp that lands in the future (estimation error) is age zero.
     #[must_use]
     pub fn age(&self, device_ms: u32, host_now_ms: u32) -> Option<Duration> {
-        let device_now = host_now_ms.wrapping_add(self.offset_ms?);
+        let device_now = self.at(host_now_ms)?;
         let age = device_now.wrapping_sub(device_ms);
         // Wrapping distance read as signed: the top half of the range means "in the future".
         Some(if age > u32::MAX / 2 {
@@ -56,6 +56,10 @@ impl DeviceClock {
         } else {
             Duration::from_millis(u64::from(age))
         })
+    }
+
+    pub(crate) fn at(&self, host_now_ms: u32) -> Option<u32> {
+        Some(host_now_ms.wrapping_add(self.offset_ms?))
     }
 }
 

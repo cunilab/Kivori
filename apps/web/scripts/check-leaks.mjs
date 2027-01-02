@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PATTERNS = [
   /github\.com/i,
   /api\.github\.com/i,
-  /cunilab\/Kivori/i,
+  /cunilab\/Solmarin/i,
   /ESP32/i,
   /ST7789/i,
   /HW-040/i,

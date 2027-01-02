@@ -65,7 +65,7 @@ test('all three latest push workflows must succeed on the exact merged main SHA'
 const git = (cwd, ...args) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'kivori-release-tags-'));
+  const root = mkdtempSync(join(tmpdir(), 'solmarin-release-tags-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = join(root, 'remote.git');
   git(root, 'init', '--quiet', '--initial-branch=main');

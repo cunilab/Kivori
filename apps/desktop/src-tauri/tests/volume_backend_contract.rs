@@ -1,4 +1,4 @@
-use kivori_desktop::platform::{
+use solmarin_desktop::platform::{
     ActionAvailability, BackendError, ConfirmationClass, FakeVolumeBackend, VolumeBackend,
 };
 
@@ -123,7 +123,7 @@ fn a_write_without_readback_is_reported_distinctly() {
 }
 
 #[test]
-fn external_change_is_observable_without_a_kivori_write() {
+fn external_change_is_observable_without_a_solmarin_write() {
     let backend = FakeVolumeBackend::new(10);
     backend.external_change(77);
     assert_eq!(backend.read().expect("read"), 77);
@@ -131,8 +131,9 @@ fn external_change_is_observable_without_a_kivori_write() {
 
 #[test]
 fn the_unimplemented_backend_says_not_implemented_yet_not_unsupported() {
-    // A platform Kivori has not been built for must NOT claim the OS cannot do it.
-    let backend = kivori_desktop::platform::unimplemented::UnimplementedVolumeBackend::new("macos");
+    // A platform Solmarin has not been built for must NOT claim the OS cannot do it.
+    let backend =
+        solmarin_desktop::platform::unimplemented::UnimplementedVolumeBackend::new("macos");
     match backend.availability() {
         ActionAvailability::NotImplementedYet { target } => assert_eq!(target, "macos"),
         other => panic!("expected NotImplementedYet, got {other:?}"),
@@ -144,8 +145,8 @@ mod windows_backend {
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
     use super::assert_backend_contract;
-    use kivori_desktop::platform::windows::WindowsVolumeBackend;
-    use kivori_desktop::platform::{ActionAvailability, VolumeBackend};
+    use solmarin_desktop::platform::windows::WindowsVolumeBackend;
+    use solmarin_desktop::platform::{ActionAvailability, VolumeBackend};
 
     /// Tests run in parallel, but there is one system volume. Hold this for as long as a test uses
     /// it: declared first, it is released only after `VolumeGuard` has put the volume back. A test

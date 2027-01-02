@@ -245,7 +245,7 @@ fn fake_write(
 
 fn target_selection() -> Result<(), String> {
     let product = |name: &str, boards: String| {
-        format!("display_name = '{name}'\nshort_name = '{name}'\nmodel = 'KV-T1'\nrequired_capabilities = []\n{boards}")
+        format!("display_name = '{name}'\nshort_name = '{name}'\nmodel = 'SLM-T1'\nrequired_capabilities = []\n{boards}")
     };
     let first = product(
         "First",
@@ -390,7 +390,7 @@ fn firmware_offers() -> Result<(), String> {
         generation: 1,
         image: Some(&image),
         restorable: true,
-        host_major: kivori_protocol::PROTOCOL_MAJOR,
+        host_major: solmarin_protocol::PROTOCOL_MAJOR,
         app_update_due: false,
         flashing: false,
         gesture: false,

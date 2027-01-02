@@ -1,11 +1,13 @@
 import { cachedFetchText, CACHE_TTL_SECONDS, MAX_STALE_SECONDS } from '@/lib/github-cache';
 import { readReleaseSnapshot } from '@/lib/release-snapshot';
+import { currentProductId, OLD_BRAND, OLD_REPO } from '@/lib/legacy-names';
 
 export const RELEASES_API_URL =
   'https://api.github.com/repos/cunilab/Solmarin/releases?per_page=100';
-const DOWNLOAD_REPOS = ['cunilab/Solmarin', 'cunilab/Kivori'];
+const DOWNLOAD_REPOS = ['cunilab/Solmarin', OLD_REPO];
+const LINUX_NAME = `^(?:Solmarin|${OLD_BRAND})_[0-9][0-9A-Za-z.+-]*_amd64`;
 const API_HEADERS = {
-  'User-Agent': 'kivori-web',
+  'User-Agent': 'solmarin-web',
   Accept: 'application/vnd.github+json',
   'X-GitHub-Api-Version': '2022-11-28',
 };
@@ -14,8 +16,8 @@ const TAG = /^v(\d+\.\d+\.\d+)(?:-([0-9A-Za-z.-]+))?$/;
 const INSTALLER_PATTERNS = {
   windows: /-setup\.exe$/i,
   mac: /(?:_|-)aarch64\.dmg$/i,
-  linuxDeb: /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.deb$/,
-  linuxAppImage: /^Kivori_[0-9][0-9A-Za-z.+-]*_amd64\.AppImage$/,
+  linuxDeb: new RegExp(`${LINUX_NAME}\\.deb$`),
+  linuxAppImage: new RegExp(`${LINUX_NAME}\\.AppImage$`),
 };
 interface RawAsset {
   name: string;
@@ -124,10 +126,10 @@ export function parseReleaseSnapshot(payload: string): ReleaseSnapshot | null {
         (typeof r.sourceCommit !== 'string' || !/^[a-f0-9]{40}$/i.test(r.sourceCommit))
       )
         return null;
-      if (
-        r.firmware.length &&
-        (!r.sourceCommit ||
-          !metadata(
+      if (r.firmware.length) {
+        const checked =
+          r.sourceCommit &&
+          metadata(
             {
               schema_version: 1,
               desktop_version: r.version,
@@ -135,9 +137,11 @@ export function parseReleaseSnapshot(payload: string): ReleaseSnapshot | null {
               firmware: r.firmware,
             },
             r.version,
-          ))
-      )
-        return null;
+          );
+        if (!checked) return null;
+        // A list stored before the rename holds the old product ids.
+        r.firmware = checked.firmware;
+      }
     }
     data.releases.sort((a, b) => (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0));
     return data;
@@ -279,7 +283,7 @@ function metadata(
       typeof item.product !== 'string' ||
       !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.product) ||
       typeof item.model !== 'string' ||
-      !/^[A-Z]{2}-[A-Z0-9]+$/.test(item.model) ||
+      !/^[A-Z]{2,3}-[A-Z0-9]+$/.test(item.model) ||
       /ESP32|ST7789|HW-040|SuperMini|blueprint|\bTBC\b/i.test(item.model) ||
       typeof item.version !== 'string' ||
       !/^\d+\.\d+\.\d+$/.test(item.version) ||
@@ -299,7 +303,11 @@ function metadata(
       targets.add(target);
     }
   }
-  return { firmware: m.firmware as Firmware[], sourceCommit: m.commit };
+  const firmware = (m.firmware as Firmware[]).map((item) => ({
+    ...item,
+    product: currentProductId(item.product),
+  }));
+  return { firmware, sourceCommit: m.commit };
 }
 /** Fetches up to 300 releases. shortcut: older history beyond 300 releases is omitted, add pagination UI when needed. */
 export async function loadUpstreamReleases(

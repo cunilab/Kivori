@@ -1,6 +1,6 @@
 //! Replayable native preview timeline. Only semantic events cross IPC; Rust owns all pose math.
-use kivori_model::mascot::DEFAULT_IDLE_SEED;
-use kivori_model::{
+use solmarin_model::mascot::DEFAULT_IDLE_SEED;
+use solmarin_model::{
     CompanionState, IdleLife, MascotAction, MascotAnimator, MascotPersonality, MascotPose,
 };
 
@@ -32,13 +32,13 @@ pub struct MascotActionEvent {
     pub seed: u32,
 }
 
-/// The buddy's own idle moments, replayed by the same `IdleLife` the firmware runs.
+/// Asa's own idle moments, replayed by the same `IdleLife` the firmware runs.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdleLifeSpec {
     /// Personality token scaling amplitude and cadence.
     pub personality: String,
-    /// Whether the buddy plays reactions on its own (glances run either way).
+    /// Whether Asa plays reactions on its own (glances run either way).
     pub self_play: bool,
 }
 
@@ -50,7 +50,7 @@ pub struct AnimationTimeline {
     pub initial_state: String,
     /// Ordered selections; equal timestamps preserve selection order.
     pub events: Vec<AnimationEvent>,
-    /// Ordered social cues replayed by the same animator as physical Kivori.
+    /// Ordered social cues replayed by the same animator as physical Solmarin.
     #[serde(default)]
     pub action_events: Vec<MascotActionEvent>,
     /// Idle life, polled on the preview frame cadence with the fixed [`DEFAULT_IDLE_SEED`] (a unit

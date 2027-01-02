@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline dependency guard (offline-first rule; docs/architecture.md).
 #
-# Kivori is offline-first: the only link to a device is USB serial. The one way to the network is app
+# Solmarin is offline-first: the only link to a device is USB serial. The one way to the network is app
 # update discovery (ADR-0015): the desktop app's `src/updater/` module may reach the release endpoint
 # through `tauri-plugin-updater`, and nothing else may. Separately, two files carry agent events
 # between processes on this computer, over 127.0.0.1 only (ADR-0020). This guard allows exactly that:
@@ -21,7 +21,7 @@ NET_BANNED=(reqwest ureq isahc surf attohttpc curl hyper hyper-util awc actix-we
 # Tauri plugins that give network access (direct dependencies are refused unless allowed below).
 NET_PLUGINS=(tauri-plugin-updater tauri-plugin-http tauri-plugin-websocket tauri-plugin-upload)
 # "<crate> <plugin>": the only allowed pairs (ADR-0015).
-NET_ALLOWED=("kivori-desktop tauri-plugin-updater")
+NET_ALLOWED=("solmarin-desktop tauri-plugin-updater")
 # Pruned from the transitive check: the allowed plugins themselves.
 NET_PRUNE=(tauri-plugin-updater)
 # Targets the desktop app ships to (and Linux CI, where the guard runs).
@@ -119,7 +119,7 @@ for target in "${TARGETS[@]}"; do
       fail=1
     fi
   done
-  desktop_tree="$(cargo tree -p kivori-desktop -e normal,build --target "$target" --prefix none \
+  desktop_tree="$(cargo tree -p solmarin-desktop -e normal,build --target "$target" --prefix none \
     --format '{p}' | awk '{print $1}' | sort -u)"
   for product_package in "${PRODUCT_PACKAGES[@]}"; do
     if printf '%s\n' "$desktop_tree" | grep -qx "$product_package"; then

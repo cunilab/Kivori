@@ -22,7 +22,7 @@ jobs:
           targets: thumbv6m-none-eabi
           components: rustfmt, clippy, llvm-tools
       - name: Compile the firmware library for thumbv6m (no_std / no-alloc isolation proof)
-        working-directory: firmware/pip
+        working-directory: firmware/capstan
         # Building the library pulls in all five shared crates + the device core; the bin target is
         # skipped here (its `embedded` feature is off) and built in the adapters step below.
         run: cargo build --locked --lib
@@ -33,7 +33,7 @@ jobs:
       # HW-040 rotary adapter, USB CDC) — it must be built here, not just `embedded` (which only reaches
       # main.rs's bare fallback and compiles neither adapter).
       - name: Build the hardware adapters compile-only (no hardware test)
-        working-directory: firmware/pip
+        working-directory: firmware/capstan
         run: |
           cargo build --locked --release --features embedded
           cargo build --locked --release --features embedded,debug-payloads
@@ -48,14 +48,14 @@ jobs:
           bun-version: 1.4.2
       - name: Firmware resource budget (resource-budget.json beside the crate) and v2 virtual device facts
         env:
-          KIVORI_PRODUCT: pip
-          KIVORI_BOARD: rp2040-zero
+          SOLMARIN_PRODUCT: capstan
+          SOLMARIN_BOARD: rp2040-zero
         run: |
           bun scripts/build-firmware.mjs
           bun scripts/firmware-budget.mjs
           bun scripts/virtual-resource-facts.mjs --check
       - name: Firmware format + clippy (thumbv6m, every feature configuration)
-        working-directory: firmware/pip
+        working-directory: firmware/capstan
         run: |
           cargo fmt --all --check
           cargo clippy --locked --lib -- -D warnings
@@ -75,14 +75,14 @@ jobs:
           components: rustfmt, clippy
       - name: Check the shared usage display renderer and both protocol feature configurations
         run: |
-          cargo test --locked -p kivori-protocol --no-default-features
-          cargo test --locked -p kivori-protocol --no-default-features --features usage-display
-          cargo check --locked -p kivori-protocol --target thumbv6m-none-eabi --no-default-features
-          cargo check --locked -p kivori-protocol --target thumbv6m-none-eabi --no-default-features --features usage-display
-          cargo check --locked -p kivori-usage-renderer --target thumbv6m-none-eabi
-          cargo test --locked -p kivori-usage-renderer
+          cargo test --locked -p solmarin-protocol --no-default-features
+          cargo test --locked -p solmarin-protocol --no-default-features --features usage-display
+          cargo check --locked -p solmarin-protocol --target thumbv6m-none-eabi --no-default-features
+          cargo check --locked -p solmarin-protocol --target thumbv6m-none-eabi --no-default-features --features usage-display
+          cargo check --locked -p solmarin-usage-renderer --target thumbv6m-none-eabi
+          cargo test --locked -p solmarin-usage-renderer
       - name: Format, lint and test the usage display firmware
-        working-directory: firmware/buoy
+        working-directory: firmware/bobber
         run: |
           host_target="$(rustc -vV | sed -n 's/^host: //p')"
           cargo fmt --all --check
@@ -95,8 +95,8 @@ jobs:
           bun-version: 1.4.2
       - name: Compile the usage display release firmware
         env:
-          KIVORI_PRODUCT: buoy
-          KIVORI_BOARD: rp2040-zero
+          SOLMARIN_PRODUCT: bobber
+          SOLMARIN_BOARD: rp2040-zero
         run: bun scripts/build-firmware.mjs
 
   # Predicted compose time of the v1 virtual board (ESP32-C3; no hardware): the real renderer compiled
@@ -114,10 +114,10 @@ jobs:
           targets: riscv32imc-unknown-none-elf
           components: rustfmt, clippy
       - name: Simulator tests, native parity and predicted frame cost vs the fixture
-        run: firmware/pip/frame-cost/run.sh check
+        run: firmware/capstan/frame-cost/run.sh check
       - name: Frame-cost format + clippy (simulator and bench)
         run: |
-          cd firmware/pip/frame-cost
+          cd firmware/capstan/frame-cost
           cargo fmt --all --check
           cargo clippy --locked --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
           cd bench
@@ -134,8 +134,8 @@ jobs:
         with:
           components: clippy
       - name: Device-core host simulation tests (handshake, dispatch, render parity)
-        working-directory: firmware/pip
+        working-directory: firmware/capstan
         run: cargo test --locked --features host-sim --target x86_64-unknown-linux-gnu
       - name: Host-sim clippy
-        working-directory: firmware/pip
+        working-directory: firmware/capstan
         run: cargo clippy --locked --features host-sim --target x86_64-unknown-linux-gnu --all-targets -- -D warnings

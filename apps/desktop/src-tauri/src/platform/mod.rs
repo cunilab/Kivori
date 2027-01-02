@@ -1,7 +1,7 @@
 //! Platform capability boundary.
 //!
 //! Three orthogonal concepts, deliberately never collapsed (design spec section 6):
-//!   * BackendAvailability — a fact about THIS Kivori build and its runtime;
+//!   * BackendAvailability — a fact about THIS Solmarin build and its runtime;
 //!   * ConfirmationClass   — how well an executed action's outcome can be observed;
 //!   * ActionAvailability  — the derived value the UI consumes.
 //!
@@ -11,7 +11,7 @@
 
 pub mod agent_process;
 pub mod apps;
-pub mod buoy;
+pub mod bobber;
 pub mod foreground;
 pub mod host_events;
 pub mod launch;
@@ -34,14 +34,14 @@ pub mod windows;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use kivori_model::desk::{ClockTime, MediaStatus, MicState};
+use solmarin_model::desk::{ClockTime, MediaStatus, MicState};
 
 pub use shortcut::{Shortcut, ShortcutKey};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackendAvailability {
     Available,
-    /// Kivori has no backend compiled for this OS. NOT the same as unsupported.
+    /// Solmarin has no backend compiled for this OS. NOT the same as unsupported.
     NotImplemented {
         target: &'static str,
     },
@@ -66,7 +66,7 @@ pub enum ActionAvailability {
     NotImplementedYet {
         target: &'static str,
     },
-    /// This OS cannot do it (a machine fact, not a gap in Kivori): shown disabled with the reason.
+    /// This OS cannot do it (a machine fact, not a gap in Solmarin): shown disabled with the reason.
     Unsupported {
         reason: String,
     },
@@ -88,10 +88,10 @@ pub enum BackendError {
 /// Where an observed audio change came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeOrigin {
-    /// The echo of a write Kivori itself just performed. `set()`/`set_mute()` already confirmed
+    /// The echo of a write Solmarin itself just performed. `set()`/`set_mute()` already confirmed
     /// it synchronously via their own read-back, so this is informational only.
-    Kivori,
-    /// A change Kivori did not originate: the OS flyout, a media key, another app.
+    Solmarin,
+    /// A change Solmarin did not originate: the OS flyout, a media key, another app.
     External,
     /// The default output device changed; these are the new device's freshly read values.
     EndpointRebind,
@@ -137,7 +137,7 @@ pub enum MicMute {
     /// The mute could not be read (the write may or may not have landed).
     Unreadable,
     /// The device has no settable mute at all (macOS: no `kAudioDevicePropertyMute` on the input
-    /// scope, e.g. a phone's Continuity microphone). Kivori never substitutes input volume 0
+    /// scope, e.g. a phone's Continuity microphone). Solmarin never substitutes input volume 0
     /// (invariant 19), so it counts as muted only while it is observed not capturing.
     Unsettable,
 }
@@ -184,7 +184,7 @@ pub fn mics_muted(devices: &[MicDevice]) -> Option<bool> {
 pub struct MicChange {
     pub devices: Vec<MicDevice>,
     /// `External` for a user toggling mute in the OS, `EndpointRebind` when the set of devices
-    /// changed (a device arrived or left), `Kivori` for the echo of its own write.
+    /// changed (a device arrived or left), `Solmarin` for the echo of its own write.
     pub origin: ChangeOrigin,
 }
 
@@ -247,10 +247,10 @@ pub trait AppVolumeBackend: Send + Sync {
 /// (invariant 19).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActionError {
-    /// The OS needs a permission Kivori does not have yet (macOS Accessibility). Not an error
-    /// state of Kivori, and not retried in a loop.
+    /// The OS needs a permission Solmarin does not have yet (macOS Accessibility). Not an error
+    /// state of Solmarin, and not retried in a loop.
     PermissionRequired,
-    /// Kivori has no implementation of this action for this OS.
+    /// Solmarin has no implementation of this action for this OS.
     NotImplemented { target: &'static str },
     /// The OS refused or failed the request.
     Failed(String),
@@ -339,7 +339,7 @@ pub struct NowPlaying {
     pub artist: String,
 }
 
-/// Media playback observation. `None` means this OS gives Kivori no way to observe playback;
+/// Media playback observation. `None` means this OS gives Solmarin no way to observe playback;
 /// it is shown as unknown, never guessed.
 pub trait MediaObserver: Send + Sync {
     fn status(&self) -> Option<MediaStatus>;
@@ -376,7 +376,7 @@ impl DemandMedia {
         let observer = Arc::new(Mutex::new(None));
         let slot = Arc::clone(&observer);
         let _ = std::thread::Builder::new()
-            .name("kivori-media-demand".into())
+            .name("solmarin-media-demand".into())
             .spawn(move || {
                 while let Ok(first) = requests.recv() {
                     let enabled = requests.try_iter().last().unwrap_or(first);
@@ -506,7 +506,7 @@ impl FakeVolumeBackend {
         }
     }
 
-    /// Simulates a change made outside Kivori (the Windows flyout, a media key).
+    /// Simulates a change made outside Solmarin (the Windows flyout, a media key).
     pub fn external_change(&self, percent: u8) {
         *self.state.lock().expect("fake backend mutex") = percent;
     }
@@ -989,7 +989,7 @@ pub type MainThread = std::sync::Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + S
 
 /// Host wall time including the calendar information used by the digital clock.
 #[must_use]
-pub fn local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
+pub fn local_date_time() -> Option<solmarin_protocol::bobber::LocalTime> {
     #[cfg(windows)]
     return windows::local_date_time();
     #[cfg(any(target_os = "macos", target_os = "linux"))]

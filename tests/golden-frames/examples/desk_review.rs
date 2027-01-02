@@ -1,13 +1,13 @@
 //! Export the M1 desk frames as PNGs for review (the same pixels the goldens pin), plus, for
-//! frames that show the Buddy view, `<name>.mascot.png` with the real idle mascot composed in as
+//! frames that show the Asa view, `<name>.mascot.png` with the real idle mascot composed in as
 //! the device draws it. `sheet_N.png` puts up to 12 frames (mascot versions) on one page.
-//! Run: cargo run -p kivori-golden-frames --example desk_review -- <output-dir>
-use kivori_asset_compiler::compile_default_blob;
-use kivori_assets::AssetBlob;
-use kivori_golden_frames::{desk_frames, render_desk, render_desk_with, DeskFrame, DIM};
-use kivori_model::desk::DisplayMode;
-use kivori_model::{CompanionState, Rgb565};
-use kivori_renderer::{frame_hash, render_scene};
+//! Run: cargo run -p solmarin-golden-frames --example desk_review -- <output-dir>
+use solmarin_asset_compiler::compile_default_blob;
+use solmarin_assets::AssetBlob;
+use solmarin_golden_frames::{desk_frames, render_desk, render_desk_with, DeskFrame, DIM};
+use solmarin_model::desk::DisplayMode;
+use solmarin_model::{CompanionState, Rgb565};
+use solmarin_renderer::{frame_hash, render_scene};
 use std::{env, fs, path::Path};
 
 fn crc32(bytes: &[u8]) -> u32 {
@@ -79,9 +79,9 @@ fn main() {
         let pixels = render_desk(&frame);
         println!("{name}=0x{:016X}", frame_hash(&pixels));
         fs::write(dir.join(format!("{name}.png")), png(&pixels, dim)).unwrap();
-        let buddy = matches!(&frame, DeskFrame::View(v, _)
-            if v.status.mode == DisplayMode::Buddy || v.previous_mode == Some(DisplayMode::Buddy));
-        if buddy {
+        let asa = matches!(&frame, DeskFrame::View(v, _)
+            if v.status.mode == DisplayMode::Asa || v.previous_mode == Some(DisplayMode::Asa));
+        if asa {
             let pixels = render_desk_with(&frame, |b| {
                 render_scene(&blob, scene, 0, b).unwrap();
             });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { getBuoySettings as readSettings, setBuoySettings as saveSettings } from '@/lib/ipc';
-import type { BuoySettingsDto as DisplaySettings } from '@/lib/ipc/types';
+import { getBobberSettings as readSettings, setBobberSettings as saveSettings } from '@/lib/ipc';
+import type { BobberSettingsDto as DisplaySettings } from '@/lib/ipc/types';
 import { strings } from '@/lib/i18n/strings';
 
 type Edit = (settings: DisplaySettings) => DisplaySettings;

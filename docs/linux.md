@@ -1,6 +1,6 @@
 # Linux support
 
-Kivori Desktop targets x86_64 Ubuntu (24.04 / 26.04) and compatible Debian desktops.
+Solmarin Desktop targets x86_64 Ubuntu (24.04 / 26.04) and compatible Debian desktops.
 Linux hardware acceptance is pending. Firmware and the wire protocol are shared with Windows
 and macOS; host features depend on the desktop session and available services.
 
@@ -10,22 +10,22 @@ Download the `.deb` or `.AppImage` from the download page when a Linux build is 
 For Ubuntu / Debian, prefer the Debian package: it installs the USB access rule automatically.
 
 ```sh
-sudo apt install ./Kivori_*_amd64.deb
+sudo apt install ./Solmarin_*_amd64.deb
 ```
 
-AppImage users can choose **Grant access** in Kivori and approve the prompt to install the USB
+AppImage users can choose **Grant access** in Solmarin and approve the prompt to install the USB
 rule using the system authorization prompt (`pkexec`). Make the AppImage executable and open it. It also needs WebKitGTK 4.1,
 libayatana-appindicator, libpulse and libudev on the host.
 
 ```sh
-chmod +x Kivori_*_amd64.AppImage
-./Kivori_*_amd64.AppImage
+chmod +x Solmarin_*_amd64.AppImage
+./Solmarin_*_amd64.AppImage
 ```
 
 If FUSE is unavailable, install `libfuse2t64` on Ubuntu 24.04+ (`libfuse2` on 22.04), or run
-`./Kivori_*_amd64.AppImage --appimage-extract-and-run`. Signed AppImages support in-app updates.
+`./Solmarin_*_amd64.AppImage --appimage-extract-and-run`. Signed AppImages support in-app updates.
 In-app updates are unsupported for `.deb` installs: download and install the new `.deb` from the
-website, or use your package manager if it offers Kivori in future.
+website, or use your package manager if it offers Solmarin in future.
 
 ## USB access
 
@@ -64,16 +64,16 @@ bundles omit updater signatures. With a key, the usual Tauri key/password valida
 | Master volume / output mute | libpulse, confirmed by read-back | Same (PipeWire's PulseAudio compatibility service) |
 | Per-app volume / mute | PulseAudio streams | Same |
 | Microphone mute | Every capture device, confirmed by read-back | Same |
-| Media keys / now playing | MPRIS; media-key fallback with no player | MPRIS; authorized Kivori GNOME extension media-key fallback with no player |
-| Keyboard shortcuts | enigo X11 input | Kivori GNOME extension on GNOME 46–50; desktop keyboard portal on other compositors |
-| Automatic foreground-app profiles | X11 foreground window | Works with the Kivori GNOME extension (GNOME 46–50); one-time logout after enabling |
+| Media keys / now playing | MPRIS; media-key fallback with no player | MPRIS; authorized Solmarin GNOME extension media-key fallback with no player |
+| Keyboard shortcuts | enigo X11 input | Solmarin GNOME extension on GNOME 46–50; desktop keyboard portal on other compositors |
+| Automatic foreground-app profiles | X11 foreground window | Works with the Solmarin GNOME extension (GNOME 46–50); one-time logout after enabling |
 | CPU / RAM | `/proc` | Same |
 | Sleep / wake / lock / unlock | systemd-logind D-Bus | Same |
 | App launch | XDG `.desktop` entries | Same |
 | Launch at login | `~/.config/autostart` | Same |
 | Tray | libayatana-appindicator | Same; GNOME requires the AppIndicator extension |
 
-On GNOME Wayland, Controls offers **Enable** or **Update** for Kivori App Profiles. The app installs a small user extension and records the canonical Kivori executable path in `trusted.json`. Reinstall/update refreshes that path and always requires one log-out/in, even if the extension version is unchanged. Log out and back in once to load extension v7, then on first shortcut use approve **Allow Kivori to press keyboard shortcuts?** in GNOME’s own modal dialog, which shows the full executable path and its keyboard capability. Approval is stored privately, bound to the executable path, device/inode, modification time and size; it survives app and session restarts, and a changed executable needs approval again. If the executable moves, use Update in Controls to register its new path. Rejecting the dialog leaves shortcuts unavailable; restart Kivori to request approval again. Only the installed app should run the installer: a diagnostic executable would register its own path.
+On GNOME Wayland, Controls offers **Enable** or **Update** for Solmarin App Profiles. The app installs a small user extension and records the canonical Solmarin executable path in `trusted.json`. Reinstall/update refreshes that path and always requires one log-out/in, even if the extension version is unchanged. Log out and back in once to load extension v7, then on first shortcut use approve **Allow Solmarin to press keyboard shortcuts?** in GNOME’s own modal dialog, which shows the full executable path and its keyboard capability. Approval is stored privately, bound to the executable path, device/inode, modification time and size; it survives app and session restarts, and a changed executable needs approval again. If the executable moves, use Update in Controls to register its new path. Rejecting the dialog leaves shortcuts unavailable; restart Solmarin to request approval again. Only the installed app should run the installer: a diagnostic executable would register its own path.
 
 Focus subscription and keyboard authorization are separate. The extension obtains each caller’s PID from the bus daemon, checks `/proc/<pid>/exe` against the installed path and its executable fingerprint, and rejects sandbox proxies whose actual identity cannot be verified. Unauthenticated callers cannot occupy focus subscription slots; only one approved unique bus peer may inject. Disconnect, executable replacement and disable revoke active injection. The extension shares no window titles or contents and uses no network. Trust and approval files are read once at extension enable and retained in memory for this Shell session; background requests never re-read them or open a consent dialog. Changes to those files during the session cannot silently grant keyboard control. A trusted-file monitor revokes current consent when `trusted.json` changes, and a changed executable fingerprint requires a fresh Shell dialog. A new executable path or on-disk approval takes effect only after re-login; only approval granted by the Shell dialog can be added in memory during this session. The cached path is retained across extension disable/re-enable. This protects against other apps silently pressing keys in this session. Like any GNOME extension, it relies on files in your home folder and does not defend against malware already running as you. The PID/executable checks are not an atomic snapshot, and the executable fingerprint uses metadata rather than a content hash.
 
@@ -83,13 +83,13 @@ The extension fails closed unless screen shield, session lock, modal count and s
 
 Chrome and Brave app windows (for example the Teams web app) follow their own app’s profile, not the browser’s. Other Wayland compositors do not support automatic foreground-app profiles through this GNOME extension.
 
-On other Wayland desktops, open **Controls** or **Settings**, select **Enable keyboard shortcuts**, then approve keyboard control in the system dialog. Kivori requests keyboard access only; permission lasts until the app or session ends, so enable it again after a restart. If access is denied or disconnected, use the same button to retry. Shortcuts are suspended in protected contexts.
+On other Wayland desktops, open **Settings**, select **Enable keyboard shortcuts**, then approve keyboard control in the system dialog. Solmarin requests keyboard access only; permission lasts until the app or session ends, so enable it again after a restart. If access is denied or disconnected, use the same button to retry. Shortcuts are suspended in protected contexts.
 
 Ubuntu normally enables the AppIndicator extension. On other GNOME installations enable it so
-closing the window leaves a reachable tray icon. If profiles remain on General after the one-time logout, open the Extensions app and check that **Kivori App Profiles** is enabled. The Controls card can enable it again.
+closing the window leaves a reachable tray icon. If profiles remain on General after the one-time logout, open the Extensions app and check that **Solmarin App Profiles** is enabled. The Controls card can enable it again.
 
 With no MPRIS player registered, media status is **nothing playing**. Play/pause, next and previous
-fall back to media keys on X11 or through the available, authorized Kivori extension on GNOME
+fall back to media keys on X11 or through the available, authorized Solmarin extension on GNOME
 Wayland, including when the MPRIS bus is unreachable. Dispatch produces a quiet acknowledgement
 (**triggered, unverified**), even with nothing to play; it does not show a failure cross. Without
 the extension or its keyboard approval, GNOME Wayland reports a short failure reason. Other
@@ -108,14 +108,14 @@ open it in Files and check that your user can write to it. Do not use a raw-disk
 
 - **Device not found / permission denied:** reconnect after installing the rule. Without logind,
   add your user to `plugdev` with `sudo usermod -aG plugdev "$USER"`, then log out and back in.
-  If no Kivori rule is installed, the system's `dialout` group may grant serial access instead.
+  If no Solmarin rule is installed, the system's `dialout` group may grant serial access instead.
   For further diagnosis, inspect `ls -l /dev/ttyACM0`, `id` and
   `getfacl /dev/ttyACM0`. Reconnect after installing the rule; log out/in after group changes.
   `udevadm info /dev/ttyACM0` shows the device identity. Check `journalctl -b` for USB/udev errors.
 - **No volume or mic state:** `pactl info`, `pactl list short sources` and `wpctl status` check
   PulseAudio / PipeWire. Inspect `journalctl --user -b -u pipewire -u pipewire-pulse -u wireplumber`.
-- **Profiles stay on General on GNOME Wayland:** enable Kivori App Profiles from Controls, then log out and back in once. In Extensions, check that it is enabled. Other Wayland compositors are not supported.
-- **Shortcuts unavailable:** inspect `echo "$XDG_SESSION_TYPE"`. On GNOME Wayland, enable or update Kivori App Profiles in Controls, then log out and back in once to load version 7 or newer and approve the GNOME keyboard dialog. Other Wayland desktops need keyboard access through the desktop portal.
+- **Profiles stay on General on GNOME Wayland:** enable Solmarin App Profiles from Controls, then log out and back in once. In Extensions, check that it is enabled. Other Wayland compositors are not supported.
+- **Shortcuts unavailable:** inspect `echo "$XDG_SESSION_TYPE"`. On GNOME Wayland, enable or update Solmarin App Profiles in Controls, then log out and back in once to load version 7 or newer and approve the GNOME keyboard dialog. Other Wayland desktops need keyboard access through the desktop portal.
 - **No media info:** start an MPRIS-capable player on the same user session D-Bus.
 - **No tray:** enable GNOME's AppIndicator extension, then restart the app.
 

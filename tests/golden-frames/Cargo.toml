@@ -1,5 +1,5 @@
 [package]
-name = "kivori-golden-frames"
+name = "solmarin-golden-frames"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,13 +7,13 @@ license.workspace = true
 description = "Golden-frame / frame-hash determinism harness (host). Code-defined scene + compiled asset scenes."
 
 [dependencies]
-kivori-model = { path = "../../crates/kivori-model" }
-kivori-framebuffer = { path = "../../crates/kivori-framebuffer" }
-kivori-renderer = { path = "../../crates/kivori-renderer" }
+solmarin-model = { path = "../../crates/solmarin-model" }
+solmarin-framebuffer = { path = "../../crates/solmarin-framebuffer" }
+solmarin-renderer = { path = "../../crates/solmarin-renderer" }
 
 [dev-dependencies]
-kivori-model = { path = "../../crates/kivori-model" }
-kivori-framebuffer = { path = "../../crates/kivori-framebuffer" }
-kivori-renderer = { path = "../../crates/kivori-renderer" }
-kivori-assets = { path = "../../crates/kivori-assets" }
-kivori-asset-compiler = { path = "../../tools/asset-compiler" }
+solmarin-model = { path = "../../crates/solmarin-model" }
+solmarin-framebuffer = { path = "../../crates/solmarin-framebuffer" }
+solmarin-renderer = { path = "../../crates/solmarin-renderer" }
+solmarin-assets = { path = "../../crates/solmarin-assets" }
+solmarin-asset-compiler = { path = "../../tools/asset-compiler" }

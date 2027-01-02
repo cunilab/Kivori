@@ -5,8 +5,8 @@
 //! (design spec section 4.1).
 
 use crate::action::gesture_value::ValueUpdate;
-use kivori_model::presentation::{PrimaryState, ValueDisplay, ValueKind};
-use kivori_protocol::message::Presentation;
+use solmarin_model::presentation::{PrimaryState, ValueDisplay, ValueKind};
+use solmarin_protocol::message::Presentation;
 
 /// How long the full-screen Volume view stays up after the last volume change (each change sends a
 /// new `Presentation`, which restarts the clock on the device). About 1.2 s outlasts the gap between

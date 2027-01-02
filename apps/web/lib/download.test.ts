@@ -22,7 +22,7 @@ function loaded(withInstaller: boolean): () => Promise<ReleasesResult> {
 }
 
 function request(headers: Record<string, string> = {}): Request {
-  return new Request('https://kivori.example/download/windows/latest', { headers });
+  return new Request('https://solmarin.example/download/windows/latest', { headers });
 }
 
 describe('downloadResponse', () => {
@@ -82,7 +82,7 @@ describe('downloadResponse', () => {
         record: vi.fn(),
       });
       expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toBe('https://kivori.example/download');
+      expect(res.headers.get('location')).toBe('https://solmarin.example/download');
     }
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -93,7 +93,7 @@ describe('downloadResponse', () => {
       fetcher: (async () => new Response('x', { status: 404 })) as typeof fetch,
       record: vi.fn(),
     });
-    expect(res.headers.get('location')).toBe('https://kivori.example/download');
+    expect(res.headers.get('location')).toBe('https://solmarin.example/download');
   });
 
   it('404s for unsupported systems and malformed versions', async () => {
@@ -125,7 +125,10 @@ it('streams the Apple Silicon dmg with macOS analytics', async () => {
   const load = async (): Promise<ReleasesResult> => {
     const result = await loaded(true)();
     if (result.status === 'ok')
-      result.releases[0].macInstaller = { size: 4, url: 'https://example.test/mac.dmg' };
+      result.releases[0].macInstaller = {
+        size: 4,
+        url: 'https://example.test/Kivori_0.2.0_aarch64.dmg',
+      };
     return result;
   };
   const fetcher = vi.fn(async () => new Response('data'));
@@ -133,7 +136,7 @@ it('streams the Apple Silicon dmg with macOS analytics', async () => {
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('application/x-apple-diskimage');
   expect(response.headers.get('content-disposition')).toContain('Kivori-0.2.0-aarch64.dmg');
-  expect(fetcher).toHaveBeenCalledWith('https://example.test/mac.dmg', {
+  expect(fetcher).toHaveBeenCalledWith('https://example.test/Kivori_0.2.0_aarch64.dmg', {
     headers: {},
     redirect: 'follow',
   });
@@ -158,13 +161,13 @@ it.each(['deb', 'appimage'])(
   async (format) => {
     const result = await loaded(true)();
     if (result.status !== 'ok') throw new Error('fixture');
-    const url = `https://example.test/linux.${format}`;
+    const url = `https://example.test/Kivori_0.2.0_amd64.${format === 'deb' ? 'deb' : 'AppImage'}`;
     if (format === 'deb') result.releases[0].linuxDeb = { size: 4, url };
     else result.releases[0].linuxAppImage = { size: 4, url };
     const fetcher = vi.fn(async () => new Response('data'));
     const record = vi.fn();
     const response = await downloadResponse(
-      new Request(`https://kivori.example/download/linux/latest?format=${format}`),
+      new Request(`https://solmarin.example/download/linux/latest?format=${format}`),
       'linux',
       'latest',
       { load: async () => result, fetcher, record },
@@ -182,7 +185,7 @@ it('does not substitute another platform or package when Linux is missing', asyn
   const fetcher = vi.fn();
   for (const format of ['deb', 'appimage']) {
     const response = await downloadResponse(
-      new Request(`https://kivori.example/download/linux/latest?format=${format}`),
+      new Request(`https://solmarin.example/download/linux/latest?format=${format}`),
       'linux',
       'latest',
       { load: loaded(true), fetcher },
@@ -195,14 +198,14 @@ it('does not substitute another platform or package when Linux is missing', asyn
 it('refuses unknown Linux formats and does not substitute a different package', async () => {
   const result = await loaded(true)();
   if (result.status !== 'ok') throw new Error('fixture');
-  result.releases[0].linuxDeb = { size: 4, url: 'https://example.test/linux.deb' };
+  result.releases[0].linuxDeb = { size: 4, url: 'https://example.test/Kivori_0.2.0_amd64.deb' };
   const fetcher = vi.fn();
   for (const [format, status] of [
     ['appimage', 302],
     ['rpm', 404],
   ] as const) {
     const response = await downloadResponse(
-      new Request(`https://kivori.example/download/linux/latest?format=${format}`),
+      new Request(`https://solmarin.example/download/linux/latest?format=${format}`),
       'linux',
       'latest',
       { load: async () => result, fetcher },
@@ -210,4 +213,17 @@ it('refuses unknown Linux formats and does not substitute a different package', 
     expect(response.status).toBe(status);
   }
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('names a release made after the rename after the new brand', async () => {
+  const result = await loaded(true)();
+  if (result.status !== 'ok') throw new Error('fixture');
+  result.releases[0].linuxDeb = { size: 4, url: 'https://example.test/Solmarin_0.2.0_amd64.deb' };
+  const response = await downloadResponse(
+    new Request('https://solmarin.example/download/linux/latest?format=deb'),
+    'linux',
+    'latest',
+    { load: async () => result, fetcher: async () => new Response('data'), record: vi.fn() },
+  );
+  expect(response.headers.get('content-disposition')).toContain('Solmarin_0.2.0_amd64.deb');
 });

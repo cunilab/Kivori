@@ -6,7 +6,7 @@ import { splashStatusText } from '../lib/splash';
 describe('splash status line', () => {
   it('maps the native phases to real status text, never a percentage', () => {
     expect(splashStatusText('starting')).toBe('Starting');
-    expect(splashStatusText('looking')).toBe('Looking for your Kivori');
+    expect(splashStatusText('looking')).toBe('Looking for your Solmarin');
     for (const text of [strings.splash.starting, strings.splash.looking]) {
       expect(text).not.toMatch(/%|\d/);
     }
@@ -22,17 +22,17 @@ describe('splash page', () => {
   beforeEach(() => {
     vi.resetModules();
     document.body.innerHTML =
-      '<main id="splash"><img id="buddy" /><p id="version"></p><p id="status"></p></main>';
+      '<main id="splash"><img id="asa" /><p id="version"></p><p id="status"></p></main>';
     window.history.replaceState({}, '', '/splash.html?v=1.2.3&phase=looking');
   });
   afterEach(() => {
     document.body.innerHTML = '';
   });
 
-  it('shows the buddy, the version and the phase from its URL', async () => {
+  it('shows Asa, the version and the phase from its URL', async () => {
     await import('../splash');
     expect(document.getElementById('version')?.textContent).toBe('Version 1.2.3');
-    expect(document.getElementById('status')?.textContent).toBe('Looking for your Kivori');
-    expect(document.getElementById('buddy')?.getAttribute('src')).toBeTruthy();
+    expect(document.getElementById('status')?.textContent).toBe('Looking for your Solmarin');
+    expect(document.getElementById('asa')?.getAttribute('src')).toBeTruthy();
   });
 });

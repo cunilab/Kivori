@@ -20,8 +20,8 @@ use super::apps::DesktopEntry;
 use crate::platform::foreground::classify_linux;
 use crate::platform::{ActionError, Foreground, InputGuard, MediaKey, Shortcut, ShortcutKey};
 
-pub(super) const BUS: &str = "id.cunilab.KivoriFocus";
-const PATH: &str = "/id/cunilab/KivoriFocus";
+pub(super) const BUS: &str = "id.cunilab.SolmarinFocus";
+const PATH: &str = "/id/cunilab/SolmarinFocus";
 /// The extension version this build embeds (`metadata.json` "version", `bridge.js` VERSION).
 /// A running copy at least this new is trusted; an older one is never talked to.
 pub(super) const VERSION: u32 = 7;
@@ -441,7 +441,7 @@ fn shortcut_call_error(error: zbus::Error) -> ActionError {
             "org.freedesktop.DBus.Error.LimitsExceeded" => {
                 "Keyboard shortcuts are arriving too quickly"
             }
-            "id.cunilab.KivoriFocus.Error.ModifiersHeld" => {
+            "id.cunilab.SolmarinFocus.Error.ModifiersHeld" => {
                 "Release Ctrl, Alt, Shift or Super, then try again"
             }
             _ => "GNOME could not send the keyboard shortcut",
@@ -550,7 +550,7 @@ mod tests {
             );
         }
         let error = method_error(
-            "id.cunilab.KivoriFocus.Error.ModifiersHeld",
+            "id.cunilab.SolmarinFocus.Error.ModifiersHeld",
             "Modifier keys are held down",
         );
         assert_eq!(
@@ -755,12 +755,12 @@ mod tests {
     #[test]
     fn the_embedded_extension_declares_the_version_this_build_expects() {
         let metadata: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../linux/gnome-extension/kivori-focus@cunilab.id/metadata.json"
+            "../../../linux/gnome-extension/solmarin-focus@cunilab.id/metadata.json"
         ))
         .unwrap();
         assert_eq!(metadata["version"], VERSION);
         let bridge =
-            include_str!("../../../linux/gnome-extension/kivori-focus@cunilab.id/bridge.js");
+            include_str!("../../../linux/gnome-extension/solmarin-focus@cunilab.id/bridge.js");
         assert!(bridge.contains(&format!("export const VERSION = {VERSION};")));
         assert!(bridge.contains(&format!("export const BUS = '{BUS}';")));
         assert!(
@@ -804,7 +804,7 @@ mod tests {
     }
 
     /// Needs a process named `gnome-shell` serving the bridge on the session bus:
-    /// `cargo test -p kivori-desktop -- --ignored --nocapture live_observer_now`.
+    /// `cargo test -p solmarin-desktop -- --ignored --nocapture live_observer_now`.
     #[test]
     #[ignore = "needs the GNOME extension (or a stand-in bridge) on the session bus"]
     fn live_observer_now() {

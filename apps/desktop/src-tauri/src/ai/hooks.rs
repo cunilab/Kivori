@@ -1,6 +1,6 @@
-//! Adding and removing Kivori's hook lines in a tool's settings file, or its own alert file.
+//! Adding and removing Solmarin's hook lines in a tool's settings file, or its own alert file.
 //!
-//! Only Kivori's own entries are ever touched: everything else, the status line included, is kept in
+//! Only Solmarin's own entries are ever touched: everything else, the status line included, is kept in
 //! its order. Every write keeps a copy of the file beside it with the same access rights, because a
 //! settings file can hold secrets. Those contents never leave this module.
 
@@ -18,13 +18,14 @@ use serde_json::{json, Map, Value};
 use super::model::{HookState, Provider};
 use super::providers::{tool, HookSpec, Version};
 
+pub mod legacy_names;
 mod special;
 
 /// The forwarder's subcommand.
-pub const SUBCOMMAND: &str = "kivori-agent-hook";
+pub const SUBCOMMAND: &str = "solmarin-agent-hook";
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const BOM: &[u8] = b"\xef\xbb\xbf";
-const EMPTY_GROUP: &str = "kivoriEmptyGroup";
+const EMPTY_GROUP: &str = "solmarinEmptyGroup";
 
 /// Where one account's lines go and what they run.
 #[derive(Debug, Clone)]
@@ -33,9 +34,9 @@ pub struct Target {
     pub account_id: String,
     /// The settings file.
     pub file: PathBuf,
-    /// Kivori's own program.
+    /// Solmarin's own program.
     pub program: PathBuf,
-    /// The file that tells the forwarder where Kivori listens.
+    /// The file that tells the forwarder where Solmarin listens.
     pub endpoint: PathBuf,
     /// The installed tool's version, if it is known.
     pub version: Option<Version>,
@@ -157,8 +158,8 @@ pub(super) fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// A shell line that runs the forwarder only while Kivori is still installed, and succeeds either
-/// way, so a moved or removed Kivori is never an error inside the agent.
+/// A shell line that runs the forwarder only while Solmarin is still installed, and succeeds either
+/// way, so a moved or removed Solmarin is never an error inside the agent.
 fn guard(target: &Target) -> String {
     let program = target.program.to_string_lossy();
     let endpoint = target.endpoint.to_string_lossy();
@@ -209,7 +210,7 @@ fn handler(target: &Target, spec: &HookSpec) -> Value {
     handler
 }
 
-/// Kivori's group for one event.
+/// Solmarin's group for one event.
 fn group(target: &Target, spec: &HookSpec) -> Value {
     let mut group = Map::new();
     if let Some(matcher) = spec.matcher {
@@ -262,7 +263,11 @@ fn own_guard(text: &str, provider: Provider) -> Option<(String, &str, String)> {
     let (invoked, rest) = unquote(rest.strip_prefix(middle)?)?;
     let rest = rest
         .strip_prefix(' ')?
-        .strip_prefix(SUBCOMMAND)?
+        .strip_prefix(SUBCOMMAND)
+        .or_else(|| {
+            rest.strip_prefix(' ')?
+                .strip_prefix(legacy_names::SUBCOMMAND)
+        })?
         .strip_prefix(' ')?;
     let rest = rest.strip_prefix(provider.token())?.strip_prefix(' ')?;
     let (account, endpoint) = rest.split_once(' ')?;
@@ -324,7 +329,7 @@ fn own_handler(handler: &Value, provider: Provider) -> Option<(String, String, S
     Some((program, account.to_string(), endpoint))
 }
 
-/// Every one of Kivori's handlers in the document, as `(event, group holding just it)`.
+/// Every one of Solmarin's handlers in the document, as `(event, group holding just it)`.
 fn installed(document: &Value, provider: Provider) -> Vec<(String, Value)> {
     let mut found = Vec::new();
     let Some(hooks) = document["hooks"].as_object() else {
@@ -361,7 +366,7 @@ fn empty_place() -> Value {
 fn is_empty_place(group: &Value) -> bool {
     group.as_object().is_some_and(|fields| {
         fields.len() == 2
-            && group[EMPTY_GROUP] == true
+            && (group[EMPTY_GROUP] == true || group[legacy_names::EMPTY_GROUP] == true)
             && group["hooks"].as_array().is_some_and(Vec::is_empty)
     })
 }
@@ -374,7 +379,7 @@ fn trim_empty_places(groups: &mut Vec<Value>) -> bool {
     groups.len() != before
 }
 
-/// Takes Kivori's handlers out. Codex keys trust by group index, so only trailing empty places go.
+/// Takes Solmarin's handlers out. Codex keys trust by group index, so only trailing empty places go.
 fn strip(document: &mut Value, provider: Provider) {
     let Some(root) = document.as_object_mut() else {
         return;
@@ -422,7 +427,7 @@ fn strip(document: &mut Value, provider: Provider) {
     }
 }
 
-/// Where Kivori's own group stands among each event's groups.
+/// Where Solmarin's own group stands among each event's groups.
 fn places(document: &Value, provider: Provider) -> HashMap<String, usize> {
     let ours = |group: &Value| {
         group["hooks"].as_array().is_some_and(|handlers| {
@@ -440,7 +445,7 @@ fn places(document: &Value, provider: Provider) -> HashMap<String, usize> {
         .collect()
 }
 
-/// Puts the current lines in the place of Kivori's earlier ones. A tool may remember a line by its
+/// Puts the current lines in the place of Solmarin's earlier ones. A tool may remember a line by its
 /// place among an event's lines, so no other line moves.
 fn renew(document: &mut Value, target: &Target, file: &Path) -> Result<(), HookError> {
     if target.provider == Provider::Codex {
@@ -546,7 +551,7 @@ fn event_groups<'a>(
         .ok_or(HookError::SettingsUnreadable)
 }
 
-/// Adds Kivori's lines, each at its place in `places`, or else last.
+/// Adds Solmarin's lines, each at its place in `places`, or else last.
 fn add(
     document: &mut Value,
     target: &Target,
@@ -621,7 +626,7 @@ fn approved(document: &Value, path: PathBuf, target: &Target) -> Option<Approval
     Some(Approval { path, lines })
 }
 
-/// Reads the complete current Kivori lines and the positions Codex uses for trust.
+/// Reads the complete current Solmarin lines and the positions Codex uses for trust.
 pub fn approval(target: &Target) -> Option<Approval> {
     if target.provider.own_alert_entry() {
         return None;
@@ -836,11 +841,11 @@ pub(super) fn plain(path: PathBuf) -> PathBuf {
 /// The first free name for a copy of `path`.
 fn backup_path(path: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let mut candidate = path.with_file_name(format!("{name}.kivori-backup"));
+    let mut candidate = path.with_file_name(format!("{name}.solmarin-backup"));
     let mut n = 1u32;
     while fs::symlink_metadata(&candidate).is_ok() {
         n += 1;
-        candidate = path.with_file_name(format!("{name}.kivori-backup-{n}"));
+        candidate = path.with_file_name(format!("{name}.solmarin-backup-{n}"));
     }
     candidate
 }
@@ -965,7 +970,7 @@ pub fn install(target: &Target, seen: &str) -> Result<Option<Approval>, HookErro
     Ok(approved(&next, loaded.path, target))
 }
 
-/// Removes Kivori's lines and nothing else.
+/// Removes Solmarin's lines and nothing else.
 pub fn remove(target: &Target) -> Result<(), HookError> {
     if target.provider.own_alert_entry() {
         return special::remove(target);
@@ -991,7 +996,7 @@ fn antigravity_keeps_the_persons_named_hooks_and_backs_up_before_install() {
         provider: Provider::from_token("antigravity").expect("Antigravity is supported"),
         account_id: "0123456789abcdef".into(),
         file: dir.path().join("hooks.json"),
-        program: dir.path().join("Kivori desktop"),
+        program: dir.path().join("Solmarin desktop"),
         endpoint: dir.path().join("endpoint.json"),
         version: None,
     };
@@ -1001,7 +1006,10 @@ fn antigravity_keeps_the_persons_named_hooks_and_backs_up_before_install() {
     install(&target, &review.fingerprint).unwrap();
     assert_eq!(fs::read(review.backup.unwrap()).unwrap(), original);
     let after: Value = serde_json::from_slice(&fs::read(&target.file).unwrap()).unwrap();
-    assert_eq!(after["kivori"]["PreToolUse"][0]["matcher"], "ask_question");
+    assert_eq!(
+        after["solmarin"]["PreToolUse"][0]["matcher"],
+        "ask_question"
+    );
     remove(&target).unwrap();
     let after: Value = serde_json::from_slice(&fs::read(&target.file).unwrap()).unwrap();
     assert_eq!(after, serde_json::from_slice::<Value>(original).unwrap());
@@ -1103,7 +1111,7 @@ fn stage(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let (tmp, mut file) = loop {
         let n = STAGED.fetch_add(1, Ordering::Relaxed);
-        let tmp = path.with_file_name(format!("{name}.kivori-new-{}-{n}", std::process::id()));
+        let tmp = path.with_file_name(format!("{name}.solmarin-new-{}-{n}", std::process::id()));
         match create_private(&tmp) {
             Ok(file) => break (tmp, file),
             // Somebody else's, perhaps left by an earlier run.
@@ -1157,7 +1165,7 @@ fn replacing_settings_cannot_overwrite_a_backup_claimed_by_another_writer() {
     let root = tempfile::tempdir().unwrap();
     let live = root.path().join("hooks.json");
     let staged = root.path().join("new");
-    let backup = root.path().join("hooks.json.kivori-backup");
+    let backup = root.path().join("hooks.json.solmarin-backup");
     fs::write(&live, "original").unwrap();
     fs::write(&staged, "updated").unwrap();
     fs::write(&backup, "other writer's backup").unwrap();
@@ -1189,7 +1197,7 @@ fn replace_with_reviewed_backup(
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let directory = loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let directory = backup.with_extension(format!("kivori-copy-{}-{n}", std::process::id()));
+        let directory = backup.with_extension(format!("solmarin-copy-{}-{n}", std::process::id()));
         match fs::create_dir(&directory) {
             Ok(()) => break directory,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -1391,7 +1399,7 @@ mod tests {
             provider,
             account_id: "0123456789abcdef".to_string(),
             file: tool(provider).hook_file(dir),
-            program: dir.join("kivori-desktop.exe"),
+            program: dir.join("solmarin-desktop.exe"),
             endpoint: dir.join("ai-endpoint.json"),
             version: Some(match provider {
                 Provider::Claude => (2, 1, 357),
@@ -1421,7 +1429,7 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|entry| entry.path())
-            .filter(|path| path.to_string_lossy().contains(".kivori-backup"))
+            .filter(|path| path.to_string_lossy().contains(".solmarin-backup"))
             .collect();
         found.sort();
         found
@@ -1437,7 +1445,7 @@ mod tests {
             }
             let mut legacy = serde_json::from_str(&existing()).unwrap();
             let old_target = Target {
-                program: folder.path().join("previous/kivori-desktop.exe"),
+                program: folder.path().join("previous/solmarin-desktop.exe"),
                 ..target.clone()
             };
             add(&mut legacy, &old_target, &HashMap::new()).unwrap();
@@ -1525,7 +1533,7 @@ mod tests {
     }
 
     #[test]
-    fn only_complete_kivori_commands_are_updated_and_removed() {
+    fn only_complete_solmarin_commands_are_updated_and_removed() {
         for provider in [Provider::Claude, Provider::Codex] {
             let dir = tempfile::tempdir().unwrap();
             let target = target(dir.path(), provider);
@@ -1547,7 +1555,7 @@ mod tests {
                     format!("{}; echo extra", extended["command"].as_str().unwrap()).into();
             }
             let foreign = json!({"hooks": [
-                {"type": "command", "command": "echo kivori-agent-hook"},
+                {"type": "command", "command": "echo solmarin-agent-hook"},
                 {"type": "command", "command": "foreign-script", "args": [SUBCOMMAND]},
                 extended
             ]});
@@ -1586,7 +1594,7 @@ mod tests {
         let mut target = target(dir.path(), Provider::Claude);
         add_lines(&target);
         let count = installed(&read(&target.file), target.provider).len();
-        target.program = dir.path().join("moved").join("kivori-desktop.exe");
+        target.program = dir.path().join("moved").join("solmarin-desktop.exe");
         assert_eq!(state(&target), HookState::Outdated);
         add_lines(&target);
         assert_eq!(state(&target), HookState::Installed);
@@ -1616,7 +1624,7 @@ mod tests {
             .unwrap()
             .push(theirs.clone());
         fs::write(&target.file, document.to_string()).unwrap();
-        target.program = dir.path().join("moved").join("kivori-desktop.exe");
+        target.program = dir.path().join("moved").join("solmarin-desktop.exe");
         add_lines(&target);
         assert_eq!(state(&target), HookState::Installed);
         assert_eq!(read(&target.file)["hooks"]["Stop"][1], theirs);
@@ -1638,7 +1646,7 @@ mod tests {
             .unwrap()
             .push(json!({"hooks": [foreign.clone()]}));
         fs::write(&target.file, document.to_string()).unwrap();
-        target.program = dir.path().join("moved").join("kivori-desktop.exe");
+        target.program = dir.path().join("moved").join("solmarin-desktop.exe");
         add_lines(&target);
         let actual = read(&target.file);
         let spec = tool(target.provider)
@@ -1913,9 +1921,9 @@ mod tests {
         assert_eq!(sh_quote("a'b $x"), "'a'\\''b $x'");
     }
 
-    /// The real shell runs the real line with Kivori's program gone.
+    /// The real shell runs the real line with Solmarin's program gone.
     #[test]
-    fn the_line_is_silent_and_succeeds_when_kivori_is_gone() {
+    fn the_line_is_silent_and_succeeds_when_solmarin_is_gone() {
         let dir = tempfile::tempdir().unwrap();
         let odd = dir.path().join("Kïvori d'Ö \u{2019}q\u{2018} $x (1) [2]");
         fs::create_dir_all(&odd).unwrap();
@@ -2050,7 +2058,7 @@ mod tests {
         let staged = dir.path().join("new");
         let backup = dir.path().join("backup");
         fs::write(&target, "old").unwrap();
-        fs::write(&staged, "Kivori's version").unwrap();
+        fs::write(&staged, "Solmarin's version").unwrap();
         let replace = |target: &Path, new: &Path, backup: &Path| {
             fs::write(target, "other program's version")?;
             replace_keeping_backup(target, new, backup)
@@ -2177,7 +2185,7 @@ mod tests {
     fn a_unix_save_after_linking_the_backup_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("settings.json");
-        let staged = stage(&target, b"Kivori's version").unwrap();
+        let staged = stage(&target, b"Solmarin's version").unwrap();
         let other = stage(&target, b"other program's version").unwrap();
         let backup = dir.path().join("backup");
         fs::write(&target, b"old").unwrap();
@@ -2356,7 +2364,7 @@ mod tests {
     fn a_staged_file_is_new_and_a_file_of_another_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
         let target = target(dir.path(), Provider::Claude);
-        let theirs = dir.path().join("settings.json.kivori-new");
+        let theirs = dir.path().join("settings.json.solmarin-new");
         fs::write(&theirs, "theirs").unwrap();
         add_lines(&target);
         assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");

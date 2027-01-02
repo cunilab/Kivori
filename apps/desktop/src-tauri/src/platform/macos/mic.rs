@@ -12,7 +12,7 @@
 //! sub-devices are listed on their own) and hidden ones. A device that arrives while mic mute is
 //! on is muted and read back too; if that fails it reads live, so the state says live.
 //!
-//! IN USE: any process object other than Kivori's own (`kAudioHardwarePropertyProcessObjectList`)
+//! IN USE: any process object other than Solmarin's own (`kAudioHardwarePropertyProcessObjectList`)
 //! with `kAudioProcessPropertyIsRunningInput` set. A headset that is only PLAYING audio does not
 //! count. PER-DEVICE CAPTURE (`MicDevice::capturing`): the devices a running-input process lists
 //! on `kAudioProcessPropertyDevices` with the input scope (an aggregate expands to its active
@@ -22,7 +22,7 @@
 //! Capture start is not pushed: the desk re-reads `devices()` on its 1 s tick, which is prompt
 //! enough and avoids a listener per process object that must follow processes coming and going.
 //!
-//! THREADING and LISTENER LIFETIME mirror `audio.rs`: one `kivori-mic` thread owns all state and
+//! THREADING and LISTENER LIFETIME mirror `audio.rs`: one `solmarin-mic` thread owns all state and
 //! makes every CoreAudio call; HAL listeners only post a command, with an opaque token that is
 //! looked up in [`LISTENERS`] and never dereferenced; Drop removes every listener before the
 //! token.
@@ -174,9 +174,9 @@ impl MacMicBackend {
 
         let thread_available = Arc::clone(&available);
         let thread = std::thread::Builder::new()
-            .name("kivori-mic".to_string())
+            .name("solmarin-mic".to_string())
             .spawn(move || mic_thread(token, command_rx, change_tx, thread_available, ready_tx))
-            .expect("spawn kivori-mic thread");
+            .expect("spawn solmarin-mic thread");
         let _ = ready_rx.recv();
 
         Self {
@@ -210,7 +210,7 @@ impl Drop for MacMicBackend {
 }
 
 fn gone() -> BackendError {
-    BackendError::Os("kivori-mic thread is gone".to_string())
+    BackendError::Os("solmarin-mic thread is gone".to_string())
 }
 
 impl MicBackend for MacMicBackend {
@@ -430,7 +430,7 @@ fn write_mute(
     Ok(read_mute(device))
 }
 
-/// The devices some process other than Kivori is recording from, and whether any is: `None` when
+/// The devices some process other than Solmarin is recording from, and whether any is: `None` when
 /// the process objects cannot be read (the API is missing, or a process vanished mid-read), which
 /// is unknown, never "idle".
 struct Capture {
@@ -553,7 +553,7 @@ fn reconcile_listeners(
     }
 }
 
-/// State owned by the `kivori-mic` thread.
+/// State owned by the `solmarin-mic` thread.
 struct Mic {
     token: usize,
     /// Capture devices that carry a successfully registered mute listener.
@@ -691,7 +691,7 @@ impl Mic {
                     .last_write
                     .is_some_and(|at| at.elapsed() <= ECHO_WINDOW) =>
             {
-                ChangeOrigin::Kivori
+                ChangeOrigin::Solmarin
             }
             other => other,
         };
@@ -934,7 +934,7 @@ mod tests {
         assert_eq!(PROCESS_INPUT_DEVICES.scope, 0x696E_7074);
     }
 
-    /// READ-ONLY real OS calls (never mutes): `cargo test -p kivori-desktop -- --ignored
+    /// READ-ONLY real OS calls (never mutes): `cargo test -p solmarin-desktop -- --ignored
     /// --nocapture mac_mics_now`.
     #[test]
     #[ignore = "reads the live capture devices, their mute and who is recording"]

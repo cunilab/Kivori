@@ -1,13 +1,13 @@
-# Kivori
+# Solmarin
 
 > **Control the desktop physically. Understand the desktop visually.**
 
-Kivori is a desk buddy you control your computer with: the buddy is why you want one, the physical
+Solmarin is a desk companion you control your computer with: Asa is why you want one, the physical
 knob and buttons are why you keep using it, and the display shows important desktop and system
-state around the buddy.
+state around Asa.
 
-The first product is **Kivori Pip** (model KV-P1): a knob with a push switch, three buttons and a
-240×240 screen where the keycap buddy lives, on a Waveshare RP2040-Zero. A desktop app, Kivori
+The first product is **Solmarin Capstan** (model SLM-CP): a knob with a push switch, three buttons and a
+240×240 screen where the keycap Asa lives, on a Waveshare RP2040-Zero. A desktop app, Solmarin
 Desktop, drives it and is where you configure it. Windows is the beta platform; macOS is the daily
 test bed. Linux (Ubuntu) support is in validation; see [Linux setup](docs/linux.md).
 Beta users start with the [user guide](docs/user-guide.md).
@@ -17,9 +17,9 @@ Beta users start with the [user guide](docs/user-guide.md).
 Two pillars carry equal weight, with monitoring in support. Everything below is built and
 host-tested; the hardware checks are still open (see [Status](#status)).
 
-**The buddy**
+**Asa**
 
-- The buddy is the home screen. Clock, indicators and the labels of every control sit around it,
+- Asa is the home screen. Clock, indicators and the labels of every control sit around it,
   and its face follows what is really happening: muted, mic muted, high load, media playing, an
   error, offline or asleep.
 - It stays alive on its own when nothing happens: the idle life runs in the firmware, so it keeps
@@ -44,19 +44,19 @@ host-tested; the hardware checks are still open (see [Status](#status)).
 
 **Monitoring and the app**
 
-- Views: Buddy, Clock, Volume, Media and CPU / RAM.
+- Views: Asa, Clock, Volume, Media and CPU / RAM.
 - **Updates:** the app updates itself from GitHub Releases (signed, with "Install & restart",
-  "Later" and "Skip this version") on Windows and Linux AppImage, and offers a firmware update when an older Kivori connects. Linux `.deb` installs update by downloading and installing a newer package from the website, or via a package manager if available.
+  "Later" and "Skip this version") on Windows and Linux AppImage, and offers a firmware update when an older Solmarin connects. Linux `.deb` installs update by downloading and installing a newer package from the website, or via a package manager if available.
 - **Identity:** every device reports its product, board and revision, and the app never flashes
   firmware made for another product or board.
 - Device internals (flash, RAM, CPU, frame times, link counters) in developer mode, a splash on
   start, launch at login, a tray icon, first-run onboarding, flashing and recovery of the bundled
   firmware.
-- **AI accounts and the Buoy preview:** off until you open its page. Finds your signed-in Claude
-  Code and Codex accounts, shows their usage left and when an agent finishes or needs you; Buoy, the
-  round desk device it previews, is not available yet. See the [user
-  guide](docs/user-guide.md#ai-accounts-and-the-buoy-preview).
-- Core features work offline. Kivori's own network use is the update check; if usage reading is on,
+- **Bobber's page, with your AI accounts:** off until you open it from Settings. Finds your signed-in
+  Claude Code and Codex accounts, shows their usage left and when an agent finishes or needs you;
+  Bobber, the round desk device it previews, is not available yet. See the [user
+  guide](docs/user-guide.md#bobber-and-your-ai-accounts).
+- Core features work offline. Solmarin's own network use is the update check; if usage reading is on,
   the official Claude Code, Codex, Antigravity CLI, OpenCode and GitHub Copilot CLI programs may contact their own services.
 
 ## Status
@@ -96,8 +96,8 @@ bun install
 just desktop                   # UI dev server + native app with the bundled firmware, one command
 ```
 
-Desktop recipes embed firmware for every active catalog pair. Single-target `KIVORI_PRODUCT` /
-`KIVORI_BOARD` selection applies to `fw-build`, not desktop packages.
+Desktop recipes embed firmware for every active catalog pair. Single-target `SOLMARIN_PRODUCT` /
+`SOLMARIN_BOARD` selection applies to `fw-build`, not desktop packages.
 
 The native core owns the serial link; the webview receives only typed IPC commands. Device
 discovery is automatic: there is no COM-port picker by design.
@@ -105,7 +105,7 @@ discovery is automatic: there is no COM-port picker by design.
 ### Flash the device
 
 ```bash
-just fw-build                  # builds catalog-selected firmware (currently Pip physical-st7789)
+just fw-build                  # builds catalog-selected firmware (currently Capstan physical-st7789)
 just fw-flash                  # flash + monitor over USB
 ```
 
@@ -127,7 +127,7 @@ result is never promoted to physical proof. Hardware results are recorded in
 
 ## Hardware and pin map
 
-Kivori Pip (KV-P1) is one Waveshare RP2040-Zero, one ST7789 240×240 panel, one HW-040 rotary
+Solmarin Capstan (SLM-CP) is one Waveshare RP2040-Zero, one ST7789 240×240 panel, one HW-040 rotary
 encoder, three momentary push buttons. USB provides power, flashing and the product
 data link (USB CDC, `2E8A:000A`), with no external UART bridge. The first beta units used an
 ESP32-C3 SuperMini; the board changed with the v7 enclosure ([ADR-0019](docs/adr/0019-rp2040-zero-replaces-esp32-c3.md)).
@@ -153,12 +153,12 @@ your HW-040 board populates its own pull-ups.
 
 ### Two things worth knowing about these pins
 
-**BOOT is the RP2040-Zero's own button, not a Kivori control.** Holding **BOOT** while plugging in
+**BOOT is the RP2040-Zero's own button, not a Solmarin control.** Holding **BOOT** while plugging in
 the USB cable starts the ROM's UF2 bootloader (a drive named `RPI-RP2`), which is the recovery path
 when the firmware cannot start; the app, or `just fw-flash`, copies the firmware onto that drive. A
-running Kivori also reboots into the bootloader when the app opens its serial port at 1200 baud
+running Solmarin also reboots into the bootloader when the app opens its serial port at 1200 baud
 (the "1200-baud touch"), which is how the app updates a working unit. The encoder switch stays the
-user's recovery control and holding it at power-on boots Kivori normally: no Pip input is a
+user's recovery control and holding it at power-on boots Solmarin normally: no Capstan input is a
 boot-critical pin.
 
 **The panel parameters are measured evidence; the pin map is not.** The display profile (offset,
@@ -167,7 +167,7 @@ colour order, inversion, SPI mode) was physically verified on 2026-08-11 and is 
 carrier (#179) and is a *specification* until rows 3.15, 5.1 and 5.2 of the same checklist are
 ticked on a board wired into the v7 enclosure.
 
-Both live in one place, [`firmware/pip/src/profile.rs`](firmware/pip/src/profile.rs), so a
+Both live in one place, [`firmware/capstan/src/profile.rs`](firmware/capstan/src/profile.rs), so a
 rewire is a single constant change. The case and its printed carrier plate are in
 [`hardware/enclosure-v7/`](hardware/enclosure-v7/README.md); building a unit is in
 [`docs/assembly.md`](docs/assembly.md).
@@ -178,19 +178,19 @@ rewire is a single constant change. The case and its printed carrier plate are i
   permanent machine ids and wire numbers; each product has a catalog entry,
   `products/<id>/product.toml` (customer name, short name, model code, boards, bundled firmware,
   required capabilities), compiled into the app ([ADR-0014](docs/adr/0014-versions-product-identity-and-product-catalog.md)).
-- **Product ids.** A product's id is its short name in lowercase: `pip` is Kivori Pip, so its
-  firmware lives in `firmware/pip` and its catalog entry in
-  [`products/pip/product.toml`](products/pip/product.toml). It was the codename `pala` until
-  2026-10-30; devices identify themselves by number, so the rename did not affect shipped units.
+- **Product ids.** A product's id is its short name in lowercase: `capstan` is Solmarin Capstan, so its
+  firmware lives in `firmware/capstan` and its catalog entry in
+  [`products/capstan/product.toml`](products/capstan/product.toml). It started as the codename
+  `pala`; devices identify themselves by number, so renaming it did not affect shipped units.
 - **Version numbers.** The app has one version (the `vX.Y.Z` tag, the only thing users install).
   Each product's firmware has its own version (tag `fw-<product>-vA.B.C`). Every bundled product's inputs are guarded before release.
   Compatibility is decided by the protocol version and capabilities alone, never by pairing app
-  and firmware numbers. Before the first release the app and the Kivori Pip firmware are 0.1.0 and
+  and firmware numbers. Before the first release the app and the Solmarin Capstan firmware are 0.1.0 and
   the protocol is 0.1.
 - **Releasing.** Actions, **Release**, Run workflow on `main`: pick the app bump and, if the
   firmware changed, a firmware bump (try a dry run first; app bump `none` ships the current version,
   as the first release does). It builds a **draft** titled
-  `Kivori X.Y.Z · Pip firmware A.B.C` for today's catalog, adding every further product/version.
+  `Solmarin X.Y.Z · Capstan firmware A.B.C` for today's catalog, adding every further product/version.
   Per-product override maps support different firmware bumps in one run; every product is guarded.
   Notes come from conventional commits; check the draft and
   publish it. Full steps in [`docs/release.md`](docs/release.md).
@@ -198,13 +198,13 @@ rewire is a single constant change. The case and its printed carrier plate are i
 ## Repository layout
 
 ```text
-Kivori/
+Solmarin/
 ├── apps/
-│   ├── desktop/     Kivori Desktop: Tauri native core (src-tauri) + webview UI
+│   ├── desktop/     Solmarin Desktop: Tauri native core (src-tauri) + webview UI
 │   └── web/         the website (Next.js on Cloudflare)
 ├── packages/ui/     shared UI components for the desktop app and the website
 ├── crates/          shared no_std crates: model, protocol, renderer, assets, framebuffer
-├── firmware/pip/   Kivori Pip firmware (RP2040-Zero, its own Cargo workspace)
+├── firmware/capstan/   Solmarin Capstan firmware (RP2040-Zero, its own Cargo workspace)
 ├── products/        product registry and catalog (registry.toml, <id>/product.toml)
 ├── hardware/        3D-printable enclosure and printed carrier plate (FreeCAD, parametric)
 ├── tests/           golden frames and cross-crate tests
@@ -219,7 +219,7 @@ One file per topic:
 
 | File | What it answers |
 |---|---|
-| [`docs/product.md`](docs/product.md) | What Kivori must do: scope, behavior rules, numbered invariants, acceptance gates |
+| [`docs/product.md`](docs/product.md) | What Solmarin must do: scope, behavior rules, numbered invariants, acceptance gates |
 | [`docs/architecture.md`](docs/architecture.md) | How it works: components, wire protocol, IPC, rendering, rotary loop, decisions, principles |
 | [`docs/adr/`](docs/adr/README.md) | Architecture decision records: one file per decision, with context and rejected options |
 | [`docs/roadmap.md`](docs/roadmap.md) | What gets built next, milestone by milestone (M0 to paid beta to v1) |
@@ -245,7 +245,7 @@ just test              # host workspace + frontend tests
 just build             # host workspace + frontend build
 just fw-check          # shared no_std crates compiled for thumbv6m (isolation proof)
 just fw-test           # firmware core against host-sim adapters
-just fw-build          # build catalog-selected firmware (currently Pip physical-st7789)
+just fw-build          # build catalog-selected firmware (currently Capstan physical-st7789)
 just fw-flash          # flash the product firmware (board in BOOT mode, see Hardware)
 just bundle-windows    # build the unsigned Windows installer (docs/release.md)
 just bundle-macos      # build the macOS .app/.dmg (docs/release.md)
@@ -300,6 +300,6 @@ just web-dev           # website dev server on :3000
 
 ## License and notices
 
-Kivori is not published under an open-source license (`license = "UNLICENSED"` in `Cargo.toml`).
+Solmarin is not published under an open-source license (`license = "UNLICENSED"` in `Cargo.toml`).
 Third-party software bundled in the installers, beyond the dependencies in `Cargo.lock` and
 `bun.lock`, is listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

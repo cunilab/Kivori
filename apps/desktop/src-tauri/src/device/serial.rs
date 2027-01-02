@@ -71,6 +71,13 @@ impl SerialPortLink {
         })
     }
 
+    /// Samples queued input without consuming it. Used only by the opt-in link trace.
+    pub(crate) fn queued_input_bytes(&self) -> serialport::Result<usize> {
+        self.port
+            .bytes_to_read()
+            .map(|count| count as usize + self.pending.len())
+    }
+
     /// Blocks until bytes arrive or `timeout` passes, so the device thread reacts to input as it
     /// lands instead of on its next fixed tick (validation row 3.14). Received bytes are kept for
     /// the next `read`; reads themselves stay non-blocking.

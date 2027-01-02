@@ -1,10 +1,10 @@
 //! Export reviewable canonical device pixels, not a second renderer.
-//! Run: cargo run -p kivori-golden-frames --example mascot_review
-use kivori_asset_compiler::compile_default_blob;
-use kivori_assets::AssetBlob;
-use kivori_framebuffer::TileBand;
-use kivori_model::{CompanionState, MascotAnimator, MascotExpression, MascotPose, Rect, Rgb565};
-use kivori_renderer::{frame_hash, render_pose, render_scene};
+//! Run: cargo run -p solmarin-golden-frames --example mascot_review
+use solmarin_asset_compiler::compile_default_blob;
+use solmarin_assets::AssetBlob;
+use solmarin_framebuffer::TileBand;
+use solmarin_model::{CompanionState, MascotAnimator, MascotExpression, MascotPose, Rect, Rgb565};
+use solmarin_renderer::{frame_hash, render_pose, render_scene};
 use std::{fs, io::Write, path::Path};
 
 fn ppm(path: &Path, pixels: &[Rgb565]) {
@@ -25,7 +25,7 @@ fn main() {
         "blob_bytes={} animator_bytes={} pose_bytes={}",
         bytes.len(),
         std::mem::size_of::<MascotAnimator>(),
-        std::mem::size_of::<kivori_model::MascotPose>()
+        std::mem::size_of::<solmarin_model::MascotPose>()
     );
     for state in CompanionState::ALL {
         for ms in [0, 300, 600, 1200, 2400, 3600] {

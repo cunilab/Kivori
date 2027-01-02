@@ -12,11 +12,11 @@ import {
   AI_USAGE_PROBLEMS,
   AI_WINDOW_KINDS,
   BRIGHTNESS_STEPS,
-  BUOY_CLOCK_FACES,
-  BUOY_CLOCK_FORMATS,
-  BUOY_DISPLAYS,
-  BUOY_HOLD_ACTIONS,
-  BUOY_USAGE_FACES,
+  BOBBER_CLOCK_FACES,
+  BOBBER_CLOCK_FORMATS,
+  BOBBER_DISPLAYS,
+  BOBBER_HOLD_ACTIONS,
+  BOBBER_USAGE_FACES,
   CAPABILITY_NAMES,
   CONTROL_LAYOUTS,
   DESKTOP_FEATURES,
@@ -76,12 +76,13 @@ import type {
   ActionSpec,
   ActivityEventDto,
   ButtonDto,
-  BuoySettingsDto,
+  BobberSettingsDto,
   ConfigDto,
   DeviceInternalsDto,
   DiagnosticsDto,
   FirmwareStatusDto,
   AccessibilityState,
+  CarryOverDto,
   OnboardingDto,
   SerialAccessDto,
   StartupSettingsDto,
@@ -101,7 +102,7 @@ import type {
 function oneOf<T extends string>(name: string, allowed: readonly T[], value: unknown): T {
   if (typeof value === 'string' && (allowed as readonly string[]).includes(value))
     return value as T;
-  throw new Error(`Kivori: unexpected ${name} token.`);
+  throw new Error(`Solmarin: unexpected ${name} token.`);
 }
 
 function brightness(value: unknown): number {
@@ -113,7 +114,7 @@ function brightness(value: unknown): number {
   ) {
     return value;
   }
-  throw new Error('Kivori: invalid brightness.');
+  throw new Error('Solmarin: invalid brightness.');
 }
 
 function percentOrNull(name: string, value: unknown): number | null {
@@ -121,46 +122,46 @@ function percentOrNull(name: string, value: unknown): number | null {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100) {
     return value;
   }
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
 function bool(name: string, value: unknown): boolean {
   if (typeof value === 'boolean') return value;
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
 function boolOrNull(name: string, value: unknown): boolean | null {
   if (value === null || typeof value === 'boolean') return value;
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
-export function parseBuoySettings(input: unknown): BuoySettingsDto {
-  if (!input || typeof input !== 'object') throw new Error('Kivori: invalid Buoy settings.');
+export function parseBobberSettings(input: unknown): BobberSettingsDto {
+  if (!input || typeof input !== 'object') throw new Error('Solmarin: invalid Bobber settings.');
   const raw = input as Record<string, unknown>;
   const { order, enabled } = raw;
   if (
     !Array.isArray(order) ||
-    order.length !== BUOY_DISPLAYS.length ||
+    order.length !== BOBBER_DISPLAYS.length ||
     !Array.isArray(enabled) ||
-    enabled.length !== BUOY_DISPLAYS.length
+    enabled.length !== BOBBER_DISPLAYS.length
   )
-    throw new Error('Kivori: invalid Buoy display list.');
-  const displays = order.map((value) => oneOf('Buoy display', BUOY_DISPLAYS, value));
-  const visible = enabled.map((value) => bool('Buoy display enabled', value));
-  if (new Set(displays).size !== BUOY_DISPLAYS.length || !visible.includes(true)) {
-    throw new Error('Kivori: invalid Buoy display list.');
+    throw new Error('Solmarin: invalid Bobber display list.');
+  const displays = order.map((value) => oneOf('Bobber display', BOBBER_DISPLAYS, value));
+  const visible = enabled.map((value) => bool('Bobber display enabled', value));
+  if (new Set(displays).size !== BOBBER_DISPLAYS.length || !visible.includes(true)) {
+    throw new Error('Solmarin: invalid Bobber display list.');
   }
-  const volume = percentOrNull('Buoy volume', raw.volume);
-  if (volume === null) throw new Error('Kivori: invalid Buoy volume.');
+  const volume = percentOrNull('Bobber volume', raw.volume);
+  if (volume === null) throw new Error('Solmarin: invalid Bobber volume.');
   return {
-    order: displays as BuoySettingsDto['order'],
-    enabled: visible as BuoySettingsDto['enabled'],
-    usageFace: oneOf('Buoy usage face', BUOY_USAGE_FACES, raw.usageFace),
-    clockFace: oneOf('Buoy clock face', BUOY_CLOCK_FACES, raw.clockFace),
-    hold: oneOf('Buoy hold action', BUOY_HOLD_ACTIONS, raw.hold),
-    byItself: bool('Buoy automatic display selection', raw.byItself),
-    welcome: bool('Buoy welcome', raw.welcome),
-    clockFormat: oneOf('Buoy clock format', BUOY_CLOCK_FORMATS, raw.clockFormat),
+    order: displays as BobberSettingsDto['order'],
+    enabled: visible as BobberSettingsDto['enabled'],
+    usageFace: oneOf('Bobber usage face', BOBBER_USAGE_FACES, raw.usageFace),
+    clockFace: oneOf('Bobber clock face', BOBBER_CLOCK_FACES, raw.clockFace),
+    hold: oneOf('Bobber hold action', BOBBER_HOLD_ACTIONS, raw.hold),
+    byItself: bool('Bobber automatic display selection', raw.byItself),
+    welcome: bool('Bobber welcome', raw.welcome),
+    clockFormat: oneOf('Bobber clock format', BOBBER_CLOCK_FORMATS, raw.clockFormat),
     brightness: brightness(raw.brightness),
     volume,
   };
@@ -173,11 +174,11 @@ export const MAX_MEDIA_TEXT = 200;
 function textOrNull(name: string, value: unknown): string | null {
   if (value === null) return null;
   if (typeof value === 'string') return [...value].slice(0, MAX_MEDIA_TEXT).join('');
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
 function buttonActions(name: string, value: unknown): DeskStatusDto['buttonActions'] {
-  if (!Array.isArray(value) || value.length !== 3) throw new Error(`Kivori: invalid ${name}.`);
+  if (!Array.isArray(value) || value.length !== 3) throw new Error(`Solmarin: invalid ${name}.`);
   const one = (v: unknown) => (v === null ? null : oneOf('desk action', DESK_ACTIONS, v));
   return [one(value[0]), one(value[1]), one(value[2])];
 }
@@ -189,12 +190,13 @@ function actionOrNull(value: unknown): DeskStatusDto['holdAction'] {
 // Labels Desktop derives from its own profiles; clamped like media text, never trusted to be short.
 function label(name: string, value: unknown): string {
   const text = textOrNull(name, value);
-  if (text === null) throw new Error(`Kivori: invalid ${name}.`);
+  if (text === null) throw new Error(`Solmarin: invalid ${name}.`);
   return text;
 }
 
 function buttonLabels(value: unknown): DeskStatusDto['buttonLabels'] {
-  if (!Array.isArray(value) || value.length !== 3) throw new Error('Kivori: invalid buttonLabels.');
+  if (!Array.isArray(value) || value.length !== 3)
+    throw new Error('Solmarin: invalid buttonLabels.');
   return [
     label('buttonLabels', value[0]),
     label('buttonLabels', value[1]),
@@ -212,7 +214,7 @@ const CONNECTION_STATES = [
 
 function count(name: string, value: unknown): number {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
 function countOrNull(name: string, value: unknown): number | null {
@@ -226,7 +228,7 @@ export function parseConnectionStatus(raw: unknown): ConnectionStatusDto {
   const r = record('connection status', raw);
   const status = r as unknown as ConnectionStatusDto;
   const capabilities = r.capabilities === undefined ? [] : r.capabilities;
-  if (!Array.isArray(capabilities)) throw new Error('Kivori: invalid capabilities.');
+  if (!Array.isArray(capabilities)) throw new Error('Solmarin: invalid capabilities.');
   return {
     ...status,
     device: status.device
@@ -247,7 +249,7 @@ function parsePresentation(raw: unknown): ProductPresentationDto | null {
   const r = record('product presentation', raw);
   const art = r.art === undefined || r.art === null ? null : text('product art key', r.art, 96);
   if (art !== null && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(art)) {
-    throw new Error('Kivori: invalid product art key.');
+    throw new Error('Solmarin: invalid product art key.');
   }
   return {
     art,
@@ -273,17 +275,17 @@ function parsePresentation(raw: unknown): ProductPresentationDto | null {
 
 function productFeatures(raw: unknown): DesktopFeature[] {
   if (!Array.isArray(raw) || new Set(raw).size !== raw.length) {
-    throw new Error('Kivori: invalid desktop features.');
+    throw new Error('Solmarin: invalid desktop features.');
   }
   return raw.map((feature) => oneOf('desktop feature', DESKTOP_FEATURES, feature));
 }
 
 export function parseDeviceCatalog(raw: unknown): DeviceCatalogDto {
   const r = record('device catalog', raw);
-  if (!Array.isArray(r.announced)) throw new Error('Kivori: invalid device catalog.');
+  if (!Array.isArray(r.announced)) throw new Error('Solmarin: invalid device catalog.');
   const announced = r.announced.map((entry) => {
     const product = parsePresentation(entry);
-    if (!product) throw new Error('Kivori: invalid announced product.');
+    if (!product) throw new Error('Solmarin: invalid announced product.');
     return product;
   });
   return { remembered: parsePresentation(r.remembered), announced };
@@ -305,7 +307,7 @@ function parseIdentity(raw: unknown): DeviceIdentityDto | null {
 /** Validates a `StartupSettingsDto`: an unknown platform token is rejected. */
 export function parseStartupSettings(raw: unknown): StartupSettingsDto {
   const r = record('startup settings', raw);
-  if (typeof r.launchAtLogin !== 'boolean') throw new Error('Kivori: invalid launchAtLogin.');
+  if (typeof r.launchAtLogin !== 'boolean') throw new Error('Solmarin: invalid launchAtLogin.');
   return {
     launchAtLogin: r.launchAtLogin,
     platform: oneOf('startup platform', STARTUP_PLATFORMS, r.platform),
@@ -318,11 +320,11 @@ const MAX_MANUAL_COMMAND = 2048;
 /** Validates a `SerialAccessDto`; the manual command is only meaningful while access is denied. */
 export function parseSerialAccess(raw: unknown): SerialAccessDto {
   const r = record('serial access', raw);
-  if (typeof r.denied !== 'boolean') throw new Error('Kivori: invalid denied.');
-  if (typeof r.canFix !== 'boolean') throw new Error('Kivori: invalid canFix.');
+  if (typeof r.denied !== 'boolean') throw new Error('Solmarin: invalid denied.');
+  if (typeof r.canFix !== 'boolean') throw new Error('Solmarin: invalid canFix.');
   const manual = r.manualCommand ?? null;
   if (manual !== null && (typeof manual !== 'string' || manual.length > MAX_MANUAL_COMMAND)) {
-    throw new Error('Kivori: invalid manualCommand.');
+    throw new Error('Solmarin: invalid manualCommand.');
   }
   return { denied: r.denied, canFix: r.canFix, manualCommand: r.denied ? manual : null };
 }
@@ -339,7 +341,7 @@ export function parseUpdateStatus(raw: unknown): UpdateStatusDto {
   const state = oneOf('update state', UPDATE_STATES, r.state);
   const release = r.update === null || r.update === undefined ? null : record('update', r.update);
   const needsRelease = ['available', 'downloading', 'readyToRestart', 'failed'].includes(state);
-  if (needsRelease !== (release !== null)) throw new Error('Kivori: invalid update.');
+  if (needsRelease !== (release !== null)) throw new Error('Solmarin: invalid update.');
   const progress =
     r.progress === null || r.progress === undefined ? null : record('progress', r.progress);
   return {
@@ -397,11 +399,43 @@ export function parseFirmwareOffer(raw: unknown): FirmwareOfferDto {
   };
 }
 
+const isTextList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+
+/** Validates a `CarryOverDto`. */
+export function parseCarryOver(raw: unknown): CarryOverDto {
+  const r = record('carry-over', raw);
+  if (
+    typeof r.oldName !== 'string' ||
+    !(
+      r.settings === null ||
+      r.settings === 'pending' ||
+      r.settings === 'unmarked' ||
+      r.settings === 'ask' ||
+      r.settings === 'switching'
+    ) ||
+    typeof r.keptFolder !== 'string' ||
+    !isTextList(r.missingCopies) ||
+    !isTextList(r.missingSettings) ||
+    typeof r.oldAppInstalled !== 'boolean'
+  ) {
+    throw new Error('Solmarin: invalid carry-over state.');
+  }
+  return {
+    oldName: r.oldName,
+    settings: r.settings,
+    keptFolder: r.keptFolder,
+    missingCopies: r.missingCopies,
+    missingSettings: r.missingSettings,
+    oldAppInstalled: r.oldAppInstalled,
+  };
+}
+
 /** Validates an `OnboardingDto`. */
 export function parseOnboarding(raw: unknown): OnboardingDto {
   const r = record('onboarding', raw);
   if (typeof r.completed !== 'boolean' || typeof r.accessibilityAsked !== 'boolean') {
-    throw new Error('Kivori: invalid onboarding state.');
+    throw new Error('Solmarin: invalid onboarding state.');
   }
   return { completed: r.completed, accessibilityAsked: r.accessibilityAsked };
 }
@@ -485,7 +519,7 @@ export function parseDiagnostics(raw: unknown): DiagnosticsDto {
   const health = record('device health', r.health);
   const host = record('host services', r.host);
   const config = record('config summary', r.config);
-  if (!Array.isArray(versions.capabilities)) throw new Error('Kivori: invalid capabilities.');
+  if (!Array.isArray(versions.capabilities)) throw new Error('Solmarin: invalid capabilities.');
   return {
     versions: {
       app: text('app version', versions.app, 64),
@@ -535,7 +569,7 @@ export function parseDiagnostics(raw: unknown): DiagnosticsDto {
 export function parseDeviceInternals(raw: unknown): DeviceInternalsDto {
   const r = record('device internals', raw);
   if (typeof r.connected !== 'boolean' || typeof r.supported !== 'boolean') {
-    throw new Error('Kivori: invalid device internals.');
+    throw new Error('Solmarin: invalid device internals.');
   }
   const metadata = {
     connected: r.connected,
@@ -553,7 +587,7 @@ export function parseDeviceInternals(raw: unknown): DeviceInternalsDto {
   }
   const temperature = s.temperatureDeciCelsius;
   if (temperature !== null && !Number.isInteger(temperature)) {
-    throw new Error('Kivori: invalid temperatureDeciCelsius.');
+    throw new Error('Solmarin: invalid temperatureDeciCelsius.');
   }
   return {
     ...metadata,
@@ -591,7 +625,7 @@ export function parseDeviceInternals(raw: unknown): DeviceInternalsDto {
 export function parseDeskAction(raw: unknown): DeskActionDto {
   const last = record('desk action', raw);
   if (typeof last.permissionRequired !== 'boolean') {
-    throw new Error('Kivori: invalid desk action.');
+    throw new Error('Solmarin: invalid desk action.');
   }
   return {
     action: oneOf('desk action', DESK_ACTIONS, last.action),
@@ -602,11 +636,11 @@ export function parseDeskAction(raw: unknown): DeskActionDto {
 
 /** Validates a `DeskStatusDto`, throwing on any unknown token or malformed value. */
 export function parseDeskStatus(raw: unknown): DeskStatusDto {
-  if (typeof raw !== 'object' || raw === null) throw new Error('Kivori: invalid desk status.');
+  if (typeof raw !== 'object' || raw === null) throw new Error('Solmarin: invalid desk status.');
   const r = raw as Record<string, unknown>;
   const lastAction = r.lastAction === null ? null : parseDeskAction(r.lastAction);
-  if (typeof r.highLoad !== 'boolean') throw new Error('Kivori: invalid highLoad.');
-  if (typeof r.pinned !== 'boolean') throw new Error('Kivori: invalid pinned.');
+  if (typeof r.highLoad !== 'boolean') throw new Error('Solmarin: invalid highLoad.');
+  if (typeof r.pinned !== 'boolean') throw new Error('Solmarin: invalid pinned.');
   return {
     mode: oneOf('display mode', DISPLAY_MODES, r.mode),
     volumePercent: percentOrNull('volumePercent', r.volumePercent),
@@ -635,9 +669,9 @@ export function parseDeskStatus(raw: unknown): DeskStatusDto {
 
 function parseMic(raw: unknown): MicDto {
   const r = record('mic', raw);
-  if (r.inUse !== null && typeof r.inUse !== 'boolean') throw new Error('Kivori: invalid mic.');
+  if (r.inUse !== null && typeof r.inUse !== 'boolean') throw new Error('Solmarin: invalid mic.');
   if (typeof r.live !== 'boolean' || !Array.isArray(r.devices))
-    throw new Error('Kivori: invalid mic.');
+    throw new Error('Solmarin: invalid mic.');
   return {
     muted: oneOf('mic muted', MIC_MUTED_STATES, r.muted),
     inUse: r.inUse,
@@ -665,13 +699,13 @@ export function appRef(raw: unknown): AppRefDto {
 }
 
 function record(name: string, value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) throw new Error(`Kivori: invalid ${name}.`);
+  if (typeof value !== 'object' || value === null) throw new Error(`Solmarin: invalid ${name}.`);
   return value as Record<string, unknown>;
 }
 
 function text(name: string, value: unknown, max = 1024): string {
   if (typeof value === 'string' && value.length <= max) return value;
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
 /** The longest app id the native side accepts. */
@@ -701,21 +735,21 @@ function stepSpec(raw: unknown): StepSpec {
   if (oneOf('step kind', STEP_SPEC_KINDS, r.kind) === 'delay') {
     const { ms } = r;
     if (typeof ms !== 'number' || !Number.isInteger(ms) || ms < 50 || ms > 2000) {
-      throw new Error('Kivori: invalid delay.');
+      throw new Error('Solmarin: invalid delay.');
     }
     return { kind: 'delay', ms };
   }
   const action = actionSpec(r.action);
   // A step is never a macro, and a view switch runs on the desk, not in a macro.
   if (action.kind === 'macro' || action.kind === 'switchView') {
-    throw new Error('Kivori: invalid step.');
+    throw new Error('Solmarin: invalid step.');
   }
   return { kind: 'action', action };
 }
 
 function macroSpec(raw: unknown): MacroSpec {
   const r = record('macro', raw);
-  if (!Array.isArray(r.steps) || r.steps.length > 8) throw new Error('Kivori: invalid steps.');
+  if (!Array.isArray(r.steps) || r.steps.length > 8) throw new Error('Solmarin: invalid steps.');
   return {
     id: text('macro id', r.id, MAX_MACRO_ID),
     name: text('macro name', r.name),
@@ -748,7 +782,7 @@ function rotateSpec(raw: unknown): RotateSpec {
 
 function slotDto(raw: unknown): SlotDto {
   const r = record('slot', raw);
-  if (typeof r.overridden !== 'boolean') throw new Error('Kivori: invalid overridden.');
+  if (typeof r.overridden !== 'boolean') throw new Error('Solmarin: invalid overridden.');
   return {
     action: r.action === null ? null : actionSpec(r.action),
     label: r.label === null ? null : text('label', r.label),
@@ -765,10 +799,10 @@ function buttonDto(raw: unknown): ButtonDto {
 function profileDto(raw: unknown): ProfileConfigDto {
   const r = record('profile', raw);
   const rotate = record('rotate', r.rotate);
-  if (typeof rotate.overridden !== 'boolean') throw new Error('Kivori: invalid overridden.');
-  if (!Array.isArray(r.apps)) throw new Error('Kivori: invalid apps.');
+  if (typeof rotate.overridden !== 'boolean') throw new Error('Solmarin: invalid overridden.');
+  if (!Array.isArray(r.apps)) throw new Error('Solmarin: invalid apps.');
   if (!Array.isArray(r.buttons) || r.buttons.length !== 3) {
-    throw new Error('Kivori: invalid buttons.');
+    throw new Error('Solmarin: invalid buttons.');
   }
   return {
     id: profileId(r.id),
@@ -783,7 +817,7 @@ function profileDto(raw: unknown): ProfileConfigDto {
     },
     heldRotate: (() => {
       const held = record('held rotate', r.heldRotate);
-      if (typeof held.overridden !== 'boolean') throw new Error('Kivori: invalid overridden.');
+      if (typeof held.overridden !== 'boolean') throw new Error('Solmarin: invalid overridden.');
       return {
         spec: rotateSpec(held.spec),
         deviceLabel: text('device label', held.deviceLabel),
@@ -799,15 +833,15 @@ function profileDto(raw: unknown): ProfileConfigDto {
 
 /** Validates the action catalog, throwing on any unknown token or malformed value. */
 export function parseCatalog(raw: unknown): ActionCatalogEntryDto[] {
-  if (!Array.isArray(raw)) throw new Error('Kivori: invalid action catalog.');
+  if (!Array.isArray(raw)) throw new Error('Solmarin: invalid action catalog.');
   return raw.map((item: unknown) => {
     const r = record('catalog entry', item);
-    if (typeof r.id !== 'string' || r.id === '') throw new Error('Kivori: invalid catalog id.');
+    if (typeof r.id !== 'string' || r.id === '') throw new Error('Solmarin: invalid catalog id.');
     if (typeof r.runsWhenProtected !== 'boolean') {
-      throw new Error('Kivori: invalid runsWhenProtected.');
+      throw new Error('Solmarin: invalid runsWhenProtected.');
     }
     if (r.reason !== null && typeof r.reason !== 'string') {
-      throw new Error('Kivori: invalid catalog reason.');
+      throw new Error('Solmarin: invalid catalog reason.');
     }
     return {
       id: r.id,
@@ -826,16 +860,16 @@ export function parseCatalog(raw: unknown): ActionCatalogEntryDto[] {
 export function parseConfig(raw: unknown): ConfigDto {
   const r = record('config', raw);
   const display = record('display settings', r.display);
-  const buddy = record('buddy settings', r.buddy);
+  const asa = record('asa settings', r.asa);
   if (typeof r.version !== 'number' || !Number.isInteger(r.version)) {
-    throw new Error('Kivori: invalid config version.');
+    throw new Error('Solmarin: invalid config version.');
   }
   if (typeof r.revision !== 'number' || !Number.isInteger(r.revision) || r.revision < 0) {
-    throw new Error('Kivori: invalid config revision.');
+    throw new Error('Solmarin: invalid config revision.');
   }
-  if (typeof buddy.reactions !== 'boolean') throw new Error('Kivori: invalid reactions.');
-  if (!Array.isArray(r.profiles)) throw new Error('Kivori: invalid profiles.');
-  if (!Array.isArray(r.macros)) throw new Error('Kivori: invalid macros.');
+  if (typeof asa.reactions !== 'boolean') throw new Error('Solmarin: invalid reactions.');
+  if (!Array.isArray(r.profiles)) throw new Error('Solmarin: invalid profiles.');
+  if (!Array.isArray(r.macros)) throw new Error('Solmarin: invalid macros.');
   return {
     version: r.version,
     revision: r.revision,
@@ -847,9 +881,9 @@ export function parseConfig(raw: unknown): ConfigDto {
       secondaryView: oneOf('display mode', [...DISPLAY_MODES, 'cycle'], display.secondaryView),
       brightness: brightness(display.brightness),
     },
-    buddy: {
-      reactions: buddy.reactions,
-      intensity: oneOf('intensity', INTENSITIES, buddy.intensity),
+    asa: {
+      reactions: asa.reactions,
+      intensity: oneOf('intensity', INTENSITIES, asa.intensity),
     },
   };
 }
@@ -876,7 +910,7 @@ export function parseAiTestAlertResult(value: unknown): AiTestAlertResult {
 /** A Unix time in milliseconds. */
 function time(name: string, value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
 function timeOrNull(name: string, value: unknown): number | null {
@@ -885,14 +919,14 @@ function timeOrNull(name: string, value: unknown): number | null {
 
 function list(name: string, value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
-  throw new Error(`Kivori: invalid ${name}.`);
+  throw new Error(`Solmarin: invalid ${name}.`);
 }
 
 function aiWindow(raw: unknown): AiWindowDto {
   const r = record('usage window', raw);
   const used = r.usedPercent;
   if (typeof used !== 'number' || !Number.isFinite(used) || used < 0) {
-    throw new Error('Kivori: invalid used percent.');
+    throw new Error('Solmarin: invalid used percent.');
   }
   return {
     kind: oneOf('usage window', AI_WINDOW_KINDS, r.kind),

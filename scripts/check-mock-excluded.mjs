@@ -9,12 +9,12 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SENTINELS = [
-  'kivori-ipc-browser-mock-must-not-ship',
-  'kivori-virtual-device-must-not-ship',
+  'solmarin-ipc-browser-mock-must-not-ship',
+  'solmarin-virtual-device-must-not-ship',
   'virtual_snapshot',
   'virtual_input',
   'virtual_connection',
-  'KIVORI-VIRTUAL-DEVICE',
+  'SOLMARIN-VIRTUAL-DEVICE',
   'fnv1a64-rgb565-le',
   'PASS S5.4',
   'PASS S5.5',

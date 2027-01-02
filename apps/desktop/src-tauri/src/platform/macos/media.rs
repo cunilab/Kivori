@@ -12,7 +12,7 @@
 //!    playing there is unknown, not Stopped.
 //! 3. Otherwise unknown (`None`).
 //!
-//! THREADING: a `kivori-media` thread owns every child process and writes the cached view the
+//! THREADING: a `solmarin-media` thread owns every child process and writes the cached view the
 //! (Sync) public API reads; a short-lived reader thread turns the adapter's stdout into lines.
 //! Children get SIGTERM then SIGKILL and are reaped on every exit path; the thread stops within
 //! about a second of drop.
@@ -28,8 +28,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use kivori_model::desk::MediaStatus;
 use serde_json::Value;
+use solmarin_model::desk::MediaStatus;
 
 use crate::platform::{MediaObserver, NowPlaying};
 
@@ -54,10 +54,10 @@ const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// A stream that lasted this long was healthy: its exit restarts the backoff from the minimum.
 const HEALTHY_RUN: Duration = Duration::from_secs(60);
 
-/// Runs the adapter script (first argument) behind a watcher fork: when Kivori dies without
+/// Runs the adapter script (first argument) behind a watcher fork: when Solmarin dies without
 /// dropping the observer (SIGTERM, Force Quit, crash), the kernel closes the stdin pipe and the
 /// watcher terminates the adapter, which otherwise only notices at its next write. The watcher
-/// closes its stdout copy so the adapter's own exit still reaches Kivori as EOF, and signals only
+/// closes its stdout copy so the adapter's own exit still reaches Solmarin as EOF, and signals only
 /// while the adapter is still its parent (a reaped pid may be reused). No fork: no watcher.
 const PARENT_WATCH: &str = r#"my $adapter = $$;
 my $watcher = fork;
@@ -138,7 +138,7 @@ impl MacMediaObserver {
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_shared, thread_stop) = (Arc::clone(&shared), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
-            .name("kivori-media".to_string())
+            .name("solmarin-media".to_string())
             .spawn(move || media_thread(&thread_shared, &thread_stop))
             .ok();
         // A failed spawn leaves everything unknown, not a panic.
@@ -230,7 +230,7 @@ pub(super) fn adapter_dir() -> Option<PathBuf> {
     let bundled = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join("../Resources/mediaremote-adapter")));
-    let built = option_env!("KIVORI_MEDIAREMOTE_ADAPTER_DIR").map(PathBuf::from);
+    let built = option_env!("SOLMARIN_MEDIAREMOTE_ADAPTER_DIR").map(PathBuf::from);
     [bundled, built]
         .into_iter()
         .flatten()
@@ -282,7 +282,7 @@ fn run_adapter(dir: &Path, shared: &Shared, stop: &AtomicBool) -> Duration {
     };
     let (tx, rx) = mpsc::channel();
     let Ok(reader) = std::thread::Builder::new()
-        .name("kivori-media-reader".to_string())
+        .name("solmarin-media-reader".to_string())
         .spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 if tx.send(line).is_err() {
@@ -499,7 +499,7 @@ mod tests {
         }
         assert!(script.contains("application id b is running"));
         assert!(script.contains("tell application id"));
-        if let Ok(path) = std::env::var("KIVORI_WRITE_PLAYER_SCRIPT") {
+        if let Ok(path) = std::env::var("SOLMARIN_WRITE_PLAYER_SCRIPT") {
             std::fs::write(path, players_script(&[PLAYERS[1]])).unwrap();
         }
     }
@@ -507,7 +507,7 @@ mod tests {
 
     /// `PARENT_WATCH` around a stand-in adapter script (no MediaRemote entitlement needed).
     fn watched(name: &str, script: &str) -> Child {
-        let path = std::env::temp_dir().join(format!("kivori-{name}-{}.pl", std::process::id()));
+        let path = std::env::temp_dir().join(format!("solmarin-{name}-{}.pl", std::process::id()));
         std::fs::write(&path, script).expect("write stand-in adapter");
         Command::new(PERL)
             .args(["-e", PARENT_WATCH])
@@ -538,7 +538,7 @@ mod tests {
             .read_line(&mut line)
             .expect("ready line");
         assert_eq!(line, "ready\n");
-        // What the kernel does when Kivori dies without reaping the adapter.
+        // What the kernel does when Solmarin dies without reaping the adapter.
         drop(child.stdin.take());
         let status = wait_within(&mut child, Duration::from_secs(2));
         assert_eq!(status.signal(), Some(libc::SIGTERM));

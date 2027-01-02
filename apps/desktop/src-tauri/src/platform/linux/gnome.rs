@@ -31,17 +31,17 @@ pub fn shortcut_policy(keys: &str) -> Option<String> {
     })
 }
 
-pub const UUID: &str = "kivori-focus@cunilab.id";
+pub const UUID: &str = "solmarin-focus@cunilab.id";
 const METADATA: &str =
-    include_str!("../../../linux/gnome-extension/kivori-focus@cunilab.id/metadata.json");
+    include_str!("../../../linux/gnome-extension/solmarin-focus@cunilab.id/metadata.json");
 const EXTENSION: &str =
-    include_str!("../../../linux/gnome-extension/kivori-focus@cunilab.id/extension.js");
+    include_str!("../../../linux/gnome-extension/solmarin-focus@cunilab.id/extension.js");
 const BRIDGE: &str =
-    include_str!("../../../linux/gnome-extension/kivori-focus@cunilab.id/bridge.js");
+    include_str!("../../../linux/gnome-extension/solmarin-focus@cunilab.id/bridge.js");
 const SECURITY: &str =
-    include_str!("../../../linux/gnome-extension/kivori-focus@cunilab.id/security.js");
+    include_str!("../../../linux/gnome-extension/solmarin-focus@cunilab.id/security.js");
 const KEYBOARD: &str =
-    include_str!("../../../linux/gnome-extension/kivori-focus@cunilab.id/keyboard.js");
+    include_str!("../../../linux/gnome-extension/solmarin-focus@cunilab.id/keyboard.js");
 const FILES: [(&str, &str); 5] = [
     ("metadata.json", METADATA),
     ("extension.js", EXTENSION),
@@ -114,6 +114,20 @@ fn supported(version: &str) -> bool {
 fn extension_dir() -> Result<PathBuf, String> {
     let data = super::apps::data_home().ok_or("Your home folder could not be found.")?;
     Ok(data.join("gnome-shell/extensions").join(UUID))
+}
+
+/// Removes the extension the app installed under its earlier name. On its own thread: the start
+/// must not wait for `gnome-extensions`.
+pub fn remove_earlier_extension() {
+    let Some(data) = super::apps::data_home() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        crate::runtime::legacy_names::remove_old_extension(&data, |uuid| {
+            // Fails when GNOME Shell never loaded it; the files go either way.
+            let _ = output("gnome-extensions", &["disable", uuid]);
+        });
+    });
 }
 
 /// The unescaped text after a backslash in a GVariant string: `\\ \' \" \n \t \r \a \b \f \v`
@@ -383,7 +397,7 @@ fn write_extension(dir: &Path) -> Result<(), String> {
     // Record a canonical executable, never a caller-provided path or a sandbox proxy identity.
     let executable = std::env::current_exe()
         .and_then(std::fs::canonicalize)
-        .map_err(|e| format!("Could not identify Kivori executable: {e}"))?;
+        .map_err(|e| format!("Could not identify Solmarin executable: {e}"))?;
     let trusted = serde_json::to_vec(&serde_json::json!({ "executable": executable }))
         .map_err(|e| e.to_string())?;
     use std::io::Write;
@@ -442,7 +456,8 @@ fn install_extension() -> Result<FocusStatus, String> {
         }
         FocusStatus::Unsupported => {
             return Err(
-                "This extension supports GNOME 46–50. Update Kivori for your GNOME version.".into(),
+                "This extension supports GNOME 46–50. Update Solmarin for your GNOME version."
+                    .into(),
             )
         }
 
@@ -473,7 +488,7 @@ fn install_extension() -> Result<FocusStatus, String> {
     let state = status();
     if state == FocusStatus::Unavailable {
         return Err(enable_result.err().unwrap_or_else(|| {
-            "GNOME could not start the extension. Open Extensions to check Kivori App Profiles."
+            "GNOME could not start the extension. Open Extensions to check Solmarin App Profiles."
                 .into()
         }));
     }

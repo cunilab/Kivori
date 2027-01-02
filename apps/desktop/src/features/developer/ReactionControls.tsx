@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { toast } from 'sonner';
-import { Button } from '@kivori/ui/components/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@kivori/ui/components/card';
+import { Button } from '@solmarin/ui/components/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@solmarin/ui/components/card';
 import { hasCapability } from '@/lib/device-support';
 import { useDevMode } from '@/lib/dev-mode';
 import { playMascotAction } from '@/lib/ipc';

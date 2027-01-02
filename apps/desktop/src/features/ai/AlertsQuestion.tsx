@@ -9,9 +9,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@kivori/ui/components/alert-dialog';
-import { Button } from '@kivori/ui/components/button';
-import { Card, CardContent } from '@kivori/ui/components/card';
+} from '@solmarin/ui/components/alert-dialog';
+import { Act } from '@/components/solmarin/parts';
 import { format, strings } from '@/lib/i18n/strings';
 import { installAiHooks, previewAiHooks } from '@/lib/ipc';
 import type { AiAccountDto, AiHookPreviewDto } from '@/lib/ipc/types';
@@ -47,6 +46,7 @@ export function AlertsQuestion({
   onCloseRefusal,
   onWarning,
   updating = false,
+  onLater,
 }: {
   accounts: AiAccountDto[];
   problems: { account: AiAccountDto; problem: string }[];
@@ -54,6 +54,8 @@ export function AlertsQuestion({
   onCloseRefusal: (id: string) => void;
   onWarning?: ((error: unknown) => boolean) | undefined;
   updating?: boolean;
+  /** Puts the question away until the page is opened again. */
+  onLater?: () => void;
 }): ReactElement | null {
   const [review, setReview] = useState<{ steps: Step[]; detailsOpen: boolean } | null>(null);
   const steps = review?.steps;
@@ -114,24 +116,12 @@ export function AlertsQuestion({
     format(t.accountTitle, { tool: t.tool[provider], name });
 
   return (
-    <Card size="sm" data-testid={updating ? 'ai-alerts-update' : 'ai-alerts-question'}>
-      <CardContent className="flex flex-col gap-2">
+    <div className="note" data-testid={updating ? 'ai-alerts-update' : 'ai-alerts-question'}>
+      <div className="note__copy">
         {accounts.length ? (
           <>
-            <p className="font-medium">{updating ? t.updateAlerts.title : t.ask.question}</p>
-            <p className="text-sm text-muted-foreground">
-              {updating ? t.updateAlerts.body : format(t.ask.accounts, { names })}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" disabled={busy} onClick={() => see(false)}>
-                {button}
-              </Button>
-              {updating ? (
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => see(true)}>
-                  {t.turnOn.details}
-                </Button>
-              ) : null}
-            </div>
+            <b>{updating ? t.updateAlerts.title : t.ask.question}</b>
+            {updating ? t.updateAlerts.body : format(t.ask.accounts, { names })}
           </>
         ) : null}
         {problems.map(({ account, problem }) => (
@@ -142,7 +132,20 @@ export function AlertsQuestion({
             onClose={() => onCloseRefusal(account.id)}
           />
         ))}
-      </CardContent>
+      </div>
+      {accounts.length ? (
+        <div className="note__acts">
+          <Act main disabled={busy} onClick={() => see(false)}>
+            {button}
+          </Act>
+          {updating ? (
+            <Act disabled={busy} onClick={() => see(true)}>
+              {t.turnOn.details}
+            </Act>
+          ) : null}
+          {onLater ? <Act onClick={onLater}>{strings.desk.notice.later}</Act> : null}
+        </div>
+      ) : null}
 
       <AlertDialog open={review !== null} onOpenChange={(open) => !open && setReview(null)}>
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto data-[size=default]:sm:max-w-lg">
@@ -213,6 +216,6 @@ export function AlertsQuestion({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </div>
   );
 }

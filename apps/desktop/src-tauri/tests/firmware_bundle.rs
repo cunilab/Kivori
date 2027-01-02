@@ -1,5 +1,5 @@
 //! Synthetic image sets; no files under products/ and no device I/O.
-use kivori_desktop::firmware_bundle::{FirmwareBundle, FirmwareImage};
+use solmarin_desktop::firmware_bundle::{FirmwareBundle, FirmwareImage};
 
 fn elf(markers: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0; 52];
@@ -98,13 +98,14 @@ fn malformed_marker_copies_do_not_hide_or_duplicate_the_real_record() {
 
 #[test]
 fn compiled_index_entries_match_their_lookup_keys() {
-    let bundle = kivori_desktop::firmware::bundled_images();
+    let bundle = solmarin_desktop::firmware::bundled_images();
     for image in bundle.images() {
         let identity = image.identity();
-        let found = kivori_desktop::firmware::image_for(identity.product, identity.board).unwrap();
+        let found =
+            solmarin_desktop::firmware::image_for(identity.product, identity.board).unwrap();
         assert_eq!(found.bytes(), image.bytes());
     }
-    let status = kivori_desktop::firmware::initial_status();
+    let status = solmarin_desktop::firmware::initial_status();
     assert_eq!(status.available, !bundle.images().is_empty());
     assert_eq!(status.image_size, 0);
     assert_eq!(status.bundled_version, None);
@@ -112,7 +113,7 @@ fn compiled_index_entries_match_their_lookup_keys() {
 
 #[test]
 fn status_follows_exact_device_images_and_retains_an_active_target() {
-    use kivori_desktop::firmware::{FlashWorkflow, UpdateAdvice};
+    use solmarin_desktop::firmware::{FlashWorkflow, UpdateAdvice};
     let a = image(41, 9, "0.1.0", "0.1");
     let b = image(42, 10, "0.3.0", "0.1");
     let bundle = FirmwareBundle::parse(&[&b, &a]).unwrap();

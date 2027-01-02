@@ -1,5 +1,5 @@
-//! Which kind of desktop session Kivori runs in. Key synthesis and focus reading depend on it:
-//! X11 allows both, Wayland allows neither without a portal Kivori does not use.
+//! Which kind of desktop session Solmarin runs in. Key synthesis and focus reading depend on it:
+//! X11 allows both, Wayland allows neither without a portal Solmarin does not use.
 
 /// The graphical session this process belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

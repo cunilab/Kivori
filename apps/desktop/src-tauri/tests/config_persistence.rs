@@ -1,11 +1,11 @@
 //! Bindings survive a restart: rebind, drop the store, reopen, resolve, and the binding is there.
 
-use kivori_desktop::config::resolve::{resolve, Control};
-use kivori_desktop::config::{
+use solmarin_desktop::config::resolve::{resolve, Control};
+use solmarin_desktop::config::{
     ActionSpec, ConfigNotice, ConfigStore, ProfileId, RotateSpec, SlotSpec,
 };
-use kivori_desktop::desk::profile::builtins_for;
-use kivori_desktop::desk::{Action, Slot};
+use solmarin_desktop::desk::profile::builtins_for;
+use solmarin_desktop::desk::{Action, Slot};
 
 #[test]
 fn a_rebind_survives_dropping_the_store_and_reopening() {

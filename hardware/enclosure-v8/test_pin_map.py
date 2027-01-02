@@ -1,7 +1,7 @@
 """Check the CAD wiring against firmware without importing FreeCAD.
 
 The v7 carrier's `RP_NETS` maps each RP2040-Zero pin (`IOn` is GPn) to the net the carrier wires
-to it; `firmware/pip/src/profile.rs` declares the same pins. Both must agree.
+to it; `firmware/capstan/src/profile.rs` declares the same pins. Both must agree.
 """
 
 import ast
@@ -15,7 +15,7 @@ class PinMapTest(unittest.TestCase):
 
     def test_generator_nets_match_firmware(self):
         root = Path(__file__).resolve().parents[2]
-        firmware = (root / "firmware/pip/src/profile.rs").read_text()
+        firmware = (root / "firmware/capstan/src/profile.rs").read_text()
         tree = ast.parse((root / "hardware/enclosure-v8/build_case.py").read_text())
         assignments = {
             node.targets[0].id: node.value

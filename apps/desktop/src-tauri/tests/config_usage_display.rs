@@ -4,8 +4,8 @@
 use std::fs;
 use std::path::Path;
 
-use kivori_desktop::config::{ConfigError, ConfigFile, ConfigNotice, ConfigStore, Intensity};
-use kivori_protocol::buoy::displays::{ClockFace, Display, DisplaySettings, Hold, UsageFace};
+use solmarin_desktop::config::{ConfigError, ConfigFile, ConfigNotice, ConfigStore, Intensity};
+use solmarin_protocol::bobber::displays::{ClockFace, Display, DisplaySettings, Hold, UsageFace};
 
 const FILE: &str = "usage-display.json";
 
@@ -39,7 +39,7 @@ fn preferences() -> DisplaySettings {
         hold: Hold::Lock,
         by_itself: false,
         welcome: false,
-        clock_format: kivori_protocol::buoy::displays::ClockFormat::TwentyFourHour,
+        clock_format: solmarin_protocol::bobber::displays::ClockFormat::TwentyFourHour,
         brightness: 2,
         volume: 30,
     }
@@ -49,12 +49,12 @@ fn preferences() -> DisplaySettings {
 fn test_build_file(section: serde_json::Value) -> Vec<u8> {
     serde_json::to_vec_pretty(&serde_json::json!({
         "version": 4,
-        "buddy": {"reactions": false, "intensity": "low"},
+        "asa": {"reactions": false, "intensity": "low"},
         "customProfiles": [
             {"id": "custom-1", "name": "Notes", "apps": ["notepad.exe"], "bindings": {}}
         ],
         "onboarding": {"completed": true},
-        "buoy": section,
+        "bobber": section,
     }))
     .unwrap()
 }
@@ -75,13 +75,13 @@ fn preferences_live_in_their_own_file_and_survive_a_restart() {
 
     // Saving the shared settings touches neither the other file nor the preferences in use.
     let bytes = fs::read(dir.path().join(FILE)).unwrap();
-    let next = store.edited(|file| file.buddy.intensity = Intensity::High);
+    let next = store.edited(|file| file.asa.intensity = Intensity::High);
     store.save(next).unwrap();
     assert_eq!(fs::read(dir.path().join(FILE)).unwrap(), bytes);
     assert_eq!(store.resolved().usage_display, preferences());
     assert!(!fs::read_to_string(dir.path().join("config.json"))
         .unwrap()
-        .contains("buoy"));
+        .contains("bobber"));
 
     let reopened = ConfigStore::open(dir.path());
     assert_eq!(reopened.usage_display(), preferences());
@@ -187,12 +187,12 @@ fn a_test_build_file_moves_its_display_section_and_returns_to_version_3() {
     assert_eq!(store.usage_display(), preferences());
     assert_eq!(store.resolved().usage_display, preferences());
     assert_eq!(store.file().custom_profiles[0].apps, ["notepad.exe"]);
-    assert_eq!(store.file().buddy.intensity, Intensity::Low);
+    assert_eq!(store.file().asa.intensity, Intensity::Low);
     assert!(store.file().onboarding.completed);
     assert_eq!(store.notice(), Some(ConfigNotice::Migrated));
     let shared = json(dir.path(), "config.json");
     assert_eq!(shared["version"], 3);
-    assert!(shared.get("buoy").is_none(), "{shared}");
+    assert!(shared.get("bobber").is_none(), "{shared}");
     assert_eq!(
         fs::read(dir.path().join("config.v4.bak")).unwrap(),
         original
@@ -248,7 +248,7 @@ fn the_shared_file_keeps_the_display_section_until_the_new_file_is_written() {
     assert_eq!(store.usage_display(), preferences());
     assert_eq!(fs::read(dir.path().join("config.json")).unwrap(), original);
     // A save of anything else would drop the section, so it is refused too.
-    let next = store.edited(|file| file.buddy.reactions = true);
+    let next = store.edited(|file| file.asa.reactions = true);
     assert_eq!(store.save(next.clone()), Err(ConfigError::Io));
     assert_eq!(fs::read(dir.path().join("config.json")).unwrap(), original);
 
@@ -256,14 +256,14 @@ fn the_shared_file_keeps_the_display_section_until_the_new_file_is_written() {
     store.save(next).unwrap();
     let reopened = ConfigStore::open(dir.path());
     assert_eq!(reopened.usage_display(), preferences());
-    assert!(reopened.file().buddy.reactions);
+    assert!(reopened.file().asa.reactions);
 }
 
 #[test]
 fn a_version_4_file_that_is_not_the_test_builds_is_left_for_the_newer_app() {
     for original in [
         br#"{"version":4}"#.as_slice(),
-        br#"{"version":4,"somethingNew":true,"buoy":{}}"#.as_slice(),
+        br#"{"version":4,"somethingNew":true,"bobber":{}}"#.as_slice(),
     ] {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("config.json"), original).unwrap();
@@ -283,7 +283,7 @@ fn a_version_4_file_that_is_not_the_test_builds_is_left_for_the_newer_app() {
 fn resetting_controls_preserves_the_usage_display_and_its_next_save() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = ConfigStore::open(dir.path());
-    let next = store.edited(|file| file.buddy.intensity = Intensity::High);
+    let next = store.edited(|file| file.asa.intensity = Intensity::High);
     store.save(next).unwrap();
     store.save_usage_display(preferences()).unwrap();
     let path = dir.path().join("usage-display.json");
@@ -296,13 +296,13 @@ fn resetting_controls_preserves_the_usage_display_and_its_next_save() {
     assert!(!dir.path().join("usage-display.before-reset.json").exists());
     let mut reopened = ConfigStore::open(dir.path());
     assert_eq!(reopened.usage_display(), preferences());
-    assert_eq!(reopened.file().buddy.intensity, Intensity::Normal);
+    assert_eq!(reopened.file().asa.intensity, Intensity::Normal);
     let mut changed = reopened.usage_display();
     changed.volume = 45;
     reopened.save_usage_display(changed).unwrap();
     assert_eq!(ConfigStore::open(dir.path()).usage_display(), changed);
     assert_eq!(
-        json(dir.path(), "config.before-reset.json")["buddy"]["intensity"],
+        json(dir.path(), "config.before-reset.json")["asa"]["intensity"],
         "high"
     );
 }

@@ -1,6 +1,6 @@
 import type { ActionSpec, ConfigDto, MacroSpec } from '@/lib/ipc/types';
 
-/** Whether running `action` makes Kivori press keys (a shortcut, or a macro with one). */
+/** Whether running `action` makes Solmarin press keys (a shortcut, or a macro with one). */
 function pressesKeys(action: ActionSpec | null, macros: readonly MacroSpec[]): boolean {
   if (!action) return false;
   if (action.kind === 'shortcut') return true;
@@ -10,7 +10,7 @@ function pressesKeys(action: ActionSpec | null, macros: readonly MacroSpec[]): b
 }
 
 /**
- * Whether the user has chosen bindings that make Kivori press keys: a shortcut in their own
+ * Whether the user has chosen bindings that make Solmarin press keys: a shortcut in their own
  * profile or in a slot they changed, a shortcut knob, or a macro that sends one. The built-in
  * profiles' own shortcuts (Browser, Code, Zoom, ...) do not count: they only matter while that
  * app is in front, and a failed one asks on the spot instead.

@@ -3,9 +3,9 @@
 //
 // 1. Produce the frames (needs Rust; roughly 1 GB of build output, delete target/ afterwards):
 //      export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-//      cargo run -p kivori-golden-frames --example desk_review -- <frames-dir>
-//      cargo run -p kivori-golden-frames --example mascot_review -- <frames-dir>/mascot   (also writes
-//      assets/compiled/review/*.ppm, which this script reads for the buddy moods)
+//      cargo run -p solmarin-golden-frames --example desk_review -- <frames-dir>
+//      cargo run -p solmarin-golden-frames --example mascot_review -- <frames-dir>/mascot   (also writes
+//      assets/compiled/review/*.ppm, which this script reads for Asa moods)
 // 2. bun apps/web/tools/export-screens.mjs <frames-dir> [<review-ppm-dir>]
 //
 // Each frame is scaled x4 with nearest-neighbour (960x960, pixels stay crisp) and saved as lossless WebP.
@@ -20,14 +20,14 @@ const SCALE = 4;
 
 // The five display views, one frame each.
 const VIEWS = {
-  buddy: 'buddy_controls.mascot.png',
+  asa: 'asa_controls.mascot.png',
   clock: 'clock_0941_30s.png',
   volume: 'volume_42.png',
   media: 'media_playing_info.png',
   system: 'system_history.png',
 };
 
-// Buddy moods, from the mascot review PPMs (P6, 240x240).
+// Asa moods, from the mascot review PPMs (P6, 240x240).
 const MOODS = {
   'mood-idle': 'idle-0',
   'mood-happy': 'happy-1200',

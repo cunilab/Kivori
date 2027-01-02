@@ -6,20 +6,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kivori_desktop::activity::SessionActivity;
-use kivori_desktop::desk::DeskRuntime;
-use kivori_desktop::input::Freshness;
-use kivori_desktop::platform::system::NoSystemProbe;
-use kivori_desktop::platform::{
+use solmarin_desktop::activity::SessionActivity;
+use solmarin_desktop::desk::DeskRuntime;
+use solmarin_desktop::input::Freshness;
+use solmarin_desktop::platform::system::NoSystemProbe;
+use solmarin_desktop::platform::{
     ActionAvailability, BackendError, FakeAppVolumeBackend, FakeForeground, FakeInputSynth,
     FakeMediaObserver, FakeVolumeBackend, Foreground, OsServices, VolumeBackend,
 };
-use kivori_desktop::runtime::device_task::RotaryPipeline;
-use kivori_model::input::Direction;
-use kivori_model::presentation::ValueConfidence;
-use kivori_model::ConnectionState;
-use kivori_protocol::message::{ControlId, InputEvent, InputKind};
-use kivori_protocol::Presentation;
+use solmarin_desktop::runtime::device_task::RotaryPipeline;
+use solmarin_model::input::Direction;
+use solmarin_model::presentation::ValueConfidence;
+use solmarin_model::ConnectionState;
+use solmarin_protocol::message::{ControlId, InputEvent, InputKind};
+use solmarin_protocol::Presentation;
 
 const SESSION: u32 = 0xBA7C;
 /// Stand-in for a blocking Core Audio set + read-back.
@@ -235,7 +235,7 @@ fn shortcut_detents_are_never_batched() {
     let mut desk = DeskRuntime::new(OsServices {
         volume: Arc::new(FakeVolumeBackend::new(20)),
         app_volume: Arc::new(FakeAppVolumeBackend::new()),
-        mic: Arc::new(kivori_desktop::platform::FakeMicBackend::new()),
+        mic: Arc::new(solmarin_desktop::platform::FakeMicBackend::new()),
         synth: synth.clone(),
         media: Arc::new(FakeMediaObserver::default()),
         system: Box::new(NoSystemProbe),
@@ -245,18 +245,20 @@ fn shortcut_detents_are_never_batched() {
     desk.on_session_begin();
     let _ = desk.tick(Duration::ZERO, &mut |_| {});
     // An explicit saved customization opts Browser into tab shortcuts; built-ins use volume.
-    let mut file = kivori_desktop::config::ConfigFile::default();
+    let mut file = solmarin_desktop::config::ConfigFile::default();
     file.profiles
-        .entry(kivori_desktop::config::ProfileId::Browser)
+        .entry(solmarin_desktop::config::ProfileId::Browser)
         .or_default()
-        .rotate = Some(kivori_desktop::config::RotateSpec::Shortcuts {
+        .rotate = Some(solmarin_desktop::config::RotateSpec::Shortcuts {
         cw: "Ctrl+Tab".into(),
         ccw: "Ctrl+Shift+Tab".into(),
         label: "Tabs".into(),
     });
-    let config =
-        kivori_desktop::config::resolve::resolve(kivori_desktop::desk::profile::builtins(), &file)
-            .unwrap();
+    let config = solmarin_desktop::config::resolve::resolve(
+        solmarin_desktop::desk::profile::builtins(),
+        &file,
+    )
+    .unwrap();
     desk.apply_config(&config, &mut |_| {});
     *fg.0.lock().unwrap() = Foreground::App {
         id: "chrome.exe".into(),

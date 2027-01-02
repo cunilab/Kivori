@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import type { ReactElement } from 'react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kivori/ui/components/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@solmarin/ui/components/tabs';
 import { screens, type MediaImage } from '@/lib/media';
 
 interface View {
@@ -15,10 +15,10 @@ interface View {
 
 const VIEWS: readonly View[] = [
   {
-    value: 'buddy',
-    label: 'Buddy',
-    image: screens.buddy,
-    title: 'Your buddy, always there.',
+    value: 'asa',
+    label: 'Asa',
+    image: screens.asa,
+    title: 'Asa, always there.',
     body: 'A friendly face, the name of the profile you are in and what each control does right now.',
   },
   {
@@ -54,7 +54,7 @@ const VIEWS: readonly View[] = [
 /** The five real display views as Tabs: each frame large, crisp and pixel-sharp on the stage. */
 export function ScreensShowcase(): ReactElement {
   return (
-    <Tabs defaultValue="buddy" className="items-center gap-10">
+    <Tabs defaultValue="asa" className="items-center gap-10">
       <TabsList className="h-auto! max-w-full flex-wrap justify-center gap-1 rounded-lg border border-border bg-card p-1.5">
         {VIEWS.map((view) => (
           <TabsTrigger
@@ -70,7 +70,7 @@ export function ScreensShowcase(): ReactElement {
         <TabsContent key={view.value} value={view.value} className="w-full">
           <div className="grid items-center gap-8 md:grid-cols-2 md:gap-16">
             <div className="relative isolate mx-auto w-full max-w-[420px] md:justify-self-end">
-              <div className="rounded-[2rem] bg-linear-to-b from-[#222a40] to-[#0a0d17] p-3 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.7)] ring-1 ring-white/10 sm:p-4">
+              <div className="rounded-[2rem] bg-linear-to-b from-[#1c2c40] to-[#0b1220] p-3 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.7)] ring-1 ring-white/10 sm:p-4">
                 <Image
                   src={view.image.src}
                   alt={view.image.alt}

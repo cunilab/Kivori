@@ -6,7 +6,7 @@
 //!   window, and covers Modern Standby. On `PBT_APMSUSPEND` the callback sends `Suspending` with
 //!   an ack channel and waits at most [`SUSPEND_ACK_BUDGET`], so the device's `Bye` is written
 //!   before the machine suspends. The OS never waits for us beyond that.
-//! - A `kivori-session` thread that owns a message-only window registered with
+//! - A `solmarin-session` thread that owns a message-only window registered with
 //!   `WTSRegisterSessionNotification(NOTIFY_FOR_THIS_SESSION)`; `WM_WTSSESSION_CHANGE` becomes
 //!   lock/unlock and console disconnect/connect (fast user switching).
 //!
@@ -78,7 +78,7 @@ impl WindowsHostEvents {
         let (ready_tx, ready_rx) = mpsc::channel();
         let session_tx = tx.clone();
         let thread = std::thread::Builder::new()
-            .name("kivori-session".to_string())
+            .name("solmarin-session".to_string())
             .spawn(move || session_thread(session_tx, &ready_tx))
             .map_err(|error| HostEventsError::Unavailable(error.to_string()))?;
         let hwnd = match ready_rx.recv() {
@@ -204,7 +204,7 @@ pub const fn session_event(code: u32) -> Option<HostEvent> {
 }
 
 thread_local! {
-    /// The window procedure runs on the `kivori-session` thread, which owns this sender.
+    /// The window procedure runs on the `solmarin-session` thread, which owns this sender.
     static SINK: RefCell<Option<Sender<HostSignal>>> = const { RefCell::new(None) };
 }
 
@@ -237,7 +237,7 @@ unsafe extern "system" fn session_proc(
 /// window is closed. Reports the window (or why there is none) on `ready` exactly once.
 fn session_thread(tx: Sender<HostSignal>, ready: &Sender<Result<isize, String>>) {
     SINK.with(|sink| *sink.borrow_mut() = Some(tx));
-    let class: PCWSTR = w!("KivoriHostEvents");
+    let class: PCWSTR = w!("SolmarinHostEvents");
     // SAFETY: plain Win32 window lifecycle on this thread; every handle created here is
     // released here, and `ready` is answered on every path.
     unsafe {
@@ -259,7 +259,7 @@ fn session_thread(tx: Sender<HostSignal>, ready: &Sender<Result<isize, String>>)
         let hwnd = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Kivori host events"),
+            w!("Solmarin host events"),
             WINDOW_STYLE(0),
             0,
             0,

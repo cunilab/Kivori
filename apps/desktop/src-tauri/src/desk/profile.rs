@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use kivori_model::desk::{ContextMood, ControlLabels, MediaText};
-use kivori_model::picker::{HoldActions, PICKER_PINNED_MAX};
+use solmarin_model::desk::{ContextMood, ControlLabels, MediaText};
+use solmarin_model::picker::{HoldActions, PICKER_PINNED_MAX};
 
 use super::actions::{Action, Bindings, ButtonSlots, Slot};
 use crate::config::{ProfileId, ProfileRef};
@@ -67,7 +67,7 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// Whether this profile makes Kivori press keys (a shortcut on a button or on the knob).
+    /// Whether this profile makes Solmarin press keys (a shortcut on a button or on the knob).
     #[must_use]
     pub fn needs_key_events(&self) -> bool {
         matches!(self.rotate, RotateBinding::Shortcuts { .. })
@@ -376,8 +376,9 @@ pub struct Context {
     /// The profile of the last committed app (or General for Unknown); kept under Protected.
     app_profile: usize,
     pinned: Option<usize>,
-    /// The last app that held focus long enough to commit and is not Kivori itself: what "add the
-    /// app in front of me" means while the user is clicking in Kivori's own window.
+    /// The last app that held focus long enough to commit and is not Solmarin itself: what "add the
+    /// app in front of me" means while the user is clicking in Solmarin's own window, and whose
+    /// profile stays in use there.
     recent_app: Option<Foreground>,
 }
 
@@ -428,10 +429,10 @@ impl Context {
     fn commit(&mut self, foreground: Foreground) {
         match &foreground {
             Foreground::App { id, .. } => {
-                self.app_profile = match_profile(&self.profiles, id);
                 if !is_own_app(id) {
                     self.recent_app = Some(foreground.clone());
                 }
+                self.app_profile = self.profile_for(id);
             }
             Foreground::Unknown => self.app_profile = 0,
             Foreground::Protected => {}
@@ -443,6 +444,17 @@ impl Context {
         tracing::info!(app_id, profile = ?self.profile().id, pinned = self.pinned(), protected = foreground == Foreground::Protected, "foreground profile resolved");
         self.committed = foreground;
         self.pending = None;
+    }
+
+    /// The profile an app in front selects. Solmarin's own window is not an app to control: it keeps
+    /// the profile of the app the user came from, so opening the settings never changes what the
+    /// device does (General until an app has been in front).
+    fn profile_for(&self, id: &str) -> usize {
+        let id = match &self.recent_app {
+            Some(Foreground::App { id: recent, .. }) if is_own_app(id) => recent,
+            _ => id,
+        };
+        match_profile(&self.profiles, id)
     }
 
     /// Swaps in re-resolved profiles (custom ones may have come or gone). The pin and the
@@ -457,7 +469,7 @@ impl Context {
         self.profiles = profiles;
         self.pinned = pinned.and_then(|id| find(&self.profiles, &id));
         self.app_profile = match &self.committed {
-            Foreground::App { id, .. } => match_profile(&self.profiles, id),
+            Foreground::App { id, .. } => self.profile_for(id),
             Foreground::Unknown => 0,
             // Protected keeps the last app's profile.
             Foreground::Protected => find(&self.profiles, &kept).unwrap_or(0),
@@ -548,7 +560,7 @@ impl Context {
         }
     }
 
-    /// The last non-Kivori app that held focus, as `(id, display name)`; `None` until one has.
+    /// The last non-Solmarin app that held focus, as `(id, display name)`; `None` until one has.
     #[must_use]
     pub fn recent_app(&self) -> Option<(&str, &str)> {
         match &self.recent_app {
@@ -1252,16 +1264,20 @@ mod tests {
     }
 
     #[test]
-    fn the_app_in_front_is_the_last_committed_app_that_is_not_kivori() {
+    fn the_app_in_front_is_the_last_committed_app_that_is_not_solmarin() {
         let mut ctx = Context::new(builtins());
         assert_eq!(ctx.recent_app(), None);
+        ctx.observe(app("id.cunilab.solmarin"), ms(0));
+        ctx.commit_pending();
+        assert_eq!(ctx.recent_app(), None);
+        assert_eq!(name(&ctx), "General", "no app has been in front yet");
         ctx.observe(app("figma.exe"), ms(0));
         assert_eq!(ctx.recent_app(), None, "not stable yet");
         ctx.observe(app("figma.exe"), ms(400));
         assert_eq!(ctx.recent_app(), Some(("figma.exe", "figma.exe")));
-        // The user clicks into Kivori's own window: it commits, and the answer stays Figma.
-        ctx.observe(app("id.cunilab.kivori"), ms(500));
-        ctx.observe(app("id.cunilab.kivori"), ms(900));
+        // The user clicks into Solmarin's own window: it commits, and the answer stays Figma.
+        ctx.observe(app("id.cunilab.solmarin"), ms(500));
+        ctx.observe(app("id.cunilab.solmarin"), ms(900));
         assert_eq!(name(&ctx), "General");
         assert_eq!(ctx.recent_app(), Some(("figma.exe", "figma.exe")));
         // Protected and Unknown never replace it.
@@ -1273,5 +1289,35 @@ mod tests {
         ctx.observe(app("obs64.exe"), ms(1_700));
         ctx.commit_pending();
         assert_eq!(ctx.recent_app(), Some(("obs64.exe", "obs64.exe")));
+    }
+
+    #[test]
+    fn solmarins_own_window_keeps_the_profile_of_the_app_before_it() {
+        let mut ctx = Context::new(builtins());
+        ctx.observe(app("chrome.exe"), ms(0));
+        ctx.commit_pending();
+        ctx.observe(app("id.cunilab.solmarin"), ms(100));
+        ctx.observe(app("id.cunilab.solmarin"), ms(600));
+        assert_eq!(name(&ctx), "Browser");
+        // Saving a change while the window is open keeps it too.
+        ctx.set_profiles(builtins());
+        assert_eq!(name(&ctx), "Browser");
+        // Giving that app a profile of its own, from the window, takes effect at once.
+        let mut file = crate::config::ConfigFile::default();
+        crate::config::profiles::add_custom_profile(
+            &mut file,
+            "chrome.exe",
+            "Web",
+            crate::config::ProfileOverride::default(),
+        )
+        .unwrap();
+        ctx.set_profiles(resolved(&file));
+        assert_eq!(name(&ctx), "Web");
+        // An app without a profile still means General, and so does an unknown one.
+        ctx.observe(app("figma.exe"), ms(700));
+        ctx.commit_pending();
+        ctx.observe(app("id.cunilab.solmarin"), ms(800));
+        ctx.commit_pending();
+        assert_eq!(name(&ctx), "General");
     }
 }

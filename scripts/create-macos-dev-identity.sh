@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Creates the self-signed code-signing identity "Kivori Dev" in your login keychain, once, so local
+# Creates the self-signed code-signing identity "Solmarin Dev" in your login keychain, once, so local
 # builds (`just bundle-macos`) are signed the same way every time and keep their Accessibility
 # approval. Safe to rerun: it does nothing when the identity already exists.
 #
 #   scripts/create-macos-dev-identity.sh
 #
 # The certificate is local to your Mac and trusted by nobody else; it is not a release identity.
-# Env: KIVORI_DEV_IDENTITY_NAME (default "Kivori Dev"), KIVORI_DEV_IDENTITY_KEYCHAIN (default: the
+# Env: SOLMARIN_DEV_IDENTITY_NAME (default "Solmarin Dev"), SOLMARIN_DEV_IDENTITY_KEYCHAIN (default: the
 # login keychain; used by tests). Nothing secret is printed, and the temporary files are removed.
 set -euo pipefail
 
 [ "$(uname -s)" = Darwin ] || { echo "Run this on a Mac." >&2; exit 1; }
-name="${KIVORI_DEV_IDENTITY_NAME:-Kivori Dev}"
-keychain="${KIVORI_DEV_IDENTITY_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+name="${SOLMARIN_DEV_IDENTITY_NAME:-Solmarin Dev}"
+keychain="${SOLMARIN_DEV_IDENTITY_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 
 has_identity() {
   local found

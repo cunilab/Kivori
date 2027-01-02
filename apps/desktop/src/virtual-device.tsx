@@ -4,6 +4,6 @@ import './index.css';
 
 const root = document.getElementById('root');
 if (root && import.meta.env.DEV) {
-  root.dataset.developmentSurface = 'kivori-virtual-device-must-not-ship';
+  root.dataset.developmentSurface = 'solmarin-virtual-device-must-not-ship';
   createRoot(root).render(<VirtualDevice />);
 }

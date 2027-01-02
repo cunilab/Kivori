@@ -67,7 +67,7 @@ impl Input {
     }
 }
 
-/// The events of Kivori's hooks file. Copilot goes on when a line on one of them fails.
+/// The events of Solmarin's hooks file. Copilot goes on when a line on one of them fails.
 const EVENTS: [&str; 8] = [
     "UserPromptSubmit",
     "Notification",
@@ -81,7 +81,7 @@ const EVENTS: [&str; 8] = [
 /// Seconds after which Copilot ends a line and goes on.
 const TIMEOUT_S: u32 = 5;
 
-/// The whole of `hooks/kivori.json`: Kivori's program, run without a shell, on each event.
+/// The whole of `hooks/solmarin.json`: Solmarin's program, run without a shell, on each event.
 pub fn hook_document(target: &Target) -> Result<Value, HookError> {
     let program = target.program.to_str().ok_or(HookError::Failed)?;
     let endpoint = target.endpoint.to_str().ok_or(HookError::Failed)?;
@@ -98,7 +98,7 @@ pub fn hook_document(target: &Target) -> Result<Value, HookError> {
     Ok(json!({"version": 1, "hooks": hooks}))
 }
 
-/// Whether the document is a hooks file Kivori wrote for this account, whatever program and
+/// Whether the document is a hooks file Solmarin wrote for this account, whatever program and
 /// endpoint it names.
 pub fn own_document(document: &Value, target: &Target) -> bool {
     let line = &document["hooks"]["Stop"][0];
@@ -115,7 +115,7 @@ pub fn own_document(document: &Value, target: &Target) -> bool {
 
 /// Variables that would make the read use something other than the folder's own sign-in.
 const CREDENTIALS: [&str; 3] = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
-/// Where the runs of the server write their logs, inside Kivori's own work folder.
+/// Where the runs of the server write their logs, inside Solmarin's own work folder.
 const LOGS: &str = "copilot-logs";
 
 /// A log folder for one run, so that a read never removes the log of another one.
@@ -285,7 +285,7 @@ impl Tool for Copilot {
     }
 
     fn hook_file(&self, config_dir: &Path) -> PathBuf {
-        config_dir.join("hooks/kivori.json")
+        config_dir.join("hooks/solmarin.json")
     }
 
     fn hooks(&self) -> &'static [HookSpec] {

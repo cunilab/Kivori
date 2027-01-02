@@ -39,7 +39,7 @@ pub const MAX_IN_FLIGHT: usize = 2;
 ///
 /// `(step * 1000 + fps/2) / fps` is round-to-nearest with no floating point and no accumulation, so
 /// frame *n* always has the same timestamp however long the stream has run. At the canonical 30 fps
-/// this matches `kivori_model::frame_step_ms`.
+/// this matches `solmarin_model::frame_step_ms`.
 #[must_use]
 pub fn step_ms(step: u64, fps: u16) -> u32 {
     let fps = u64::from(fps.clamp(MIN_FPS, MAX_FPS));
@@ -217,7 +217,7 @@ pub fn open_preview_stream(
     let frame_interval = Duration::from_millis(1000 / u64::from(fps));
 
     std::thread::Builder::new()
-        .name(format!("kivori-preview-{id}"))
+        .name(format!("solmarin-preview-{id}"))
         .spawn(move || {
             let mut step: u64 = 0;
             while !control.is_cancelled() {

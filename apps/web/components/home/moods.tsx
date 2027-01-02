@@ -20,7 +20,7 @@ export function Moods(): ReactElement {
     >
       <div className="mx-auto max-w-[1180px]">
         <h2 id="moods-title" className="home-display text-[clamp(2.5rem,6vw,4.5rem)] text-home-ink">
-          It has moods.
+          Asa has moods.
         </h2>
         <p className="mt-5 max-w-[52ch] text-lg text-home-graphite">
           Strained under heavy load, muted when you are muted, happy after a confirmed action. Turn
@@ -29,7 +29,7 @@ export function Moods(): ReactElement {
         <ul className="mt-12 grid grid-cols-3 gap-3 sm:gap-5 lg:grid-cols-6">
           {ROW.map(([label, image]) => (
             <li key={label}>
-              <div className="flex aspect-square items-center justify-center rounded-[20px] bg-[#080c18]">
+              <div className="flex aspect-square items-center justify-center rounded-[20px] bg-[#0b1220]">
                 <Image
                   src={image.src}
                   alt={image.alt}

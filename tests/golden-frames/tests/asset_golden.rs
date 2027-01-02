@@ -3,21 +3,21 @@
 //!
 //! Regenerate the committed hashes deliberately if the scene art or renderer changes (Principle III).
 
-use kivori_asset_compiler::compile_default_blob;
-use kivori_assets::AssetBlob;
-use kivori_framebuffer::TileBand;
-use kivori_model::{CompanionState, Rect, Rgb565};
-use kivori_renderer::{frame_hash, render_scene};
+use solmarin_asset_compiler::compile_default_blob;
+use solmarin_assets::AssetBlob;
+use solmarin_framebuffer::TileBand;
+use solmarin_model::{CompanionState, Rect, Rgb565};
+use solmarin_renderer::{frame_hash, render_scene};
 
 const DIM: u16 = 240;
 
 // Committed golden frame-hashes (FNV-1a over RGB565 LE bytes); see manifest.toml.
-const H_BOOTING: u64 = 0x7586_05BD_FD48_D067;
-const H_IDLE: u64 = 0xA0A8_C44E_2033_06C5;
-const H_HAPPY: u64 = 0xF27A_470A_3F4D_6B85;
-const H_BUSY: u64 = 0xCBA3_80BE_F9D4_5608;
-const H_SLEEPING: u64 = 0x68E0_9265_B830_94EE;
-const H_OFFLINE: u64 = 0xE477_FC3D_27A8_F331;
+const H_BOOTING: u64 = 0x1005_BDC9_634F_8FF9;
+const H_IDLE: u64 = 0x4CE5_74F3_5181_8BE1;
+const H_HAPPY: u64 = 0xBF17_82BD_7ADA_122C;
+const H_BUSY: u64 = 0x3B6C_0290_322F_C20A;
+const H_SLEEPING: u64 = 0x73FA_0910_F16D_ADA2;
+const H_OFFLINE: u64 = 0xD25B_06E2_1E58_2B11;
 
 fn render_state_hash(state: CompanionState) -> u64 {
     let blob = compile_default_blob();
@@ -56,22 +56,22 @@ fn distinct_scenes_have_distinct_hashes() {
 
 #[test]
 fn motion_and_interrupted_transitions_match_reviewed_pixels() {
-    use kivori_model::MascotAnimator;
+    use solmarin_model::MascotAnimator;
     let bytes = compile_default_blob();
     let blob = AssetBlob::parse(&bytes).unwrap();
     let mut animator = MascotAnimator::new(CompanionState::Idle, 0);
     animator.set_state(CompanionState::Happy, 100);
     animator.set_state(CompanionState::Sleeping, 250);
     for (ms, expected) in [
-        (250, 0xDCE9F882CA4EBCC1),
-        (400, 0x26273749268AFA21),
-        (600, 0xCC35D89C26FA9E52),
-        (849, 0xC6AC5A8F22161766),
-        (850, 0x68E09265B83094EE),
+        (250, 0x50308A90E52B07AD),
+        (400, 0x5AF423C3827F61D5),
+        (600, 0xC2AC528DF5E4E4AB),
+        (849, 0xCDDDFB59983ADE6F),
+        (850, 0x73FA0910F16DADA2),
     ] {
         let mut pixels = vec![Rgb565::from_raw(0); 240 * 240];
         let mut band = TileBand::new(Rect::new(0, 0, 240, 240), &mut pixels).unwrap();
-        kivori_renderer::render_pose(
+        solmarin_renderer::render_pose(
             &blob,
             blob.scene(animator.target()).unwrap(),
             &animator.pose_at(ms),
@@ -85,14 +85,14 @@ fn motion_and_interrupted_transitions_match_reviewed_pixels() {
         );
     }
     for (state, ms, expected) in [
-        (CompanionState::Idle, 600, 0xA0A8C44E203306C5),
-        (CompanionState::Idle, 3600, 0xA0A8C44E203306C5),
-        (CompanionState::Idle, 21227, 0x6580E82CF5F68E95),
-        (CompanionState::Idle, 21377, 0x3EF05F2AD8CC4C61),
-        (CompanionState::Idle, 21457, 0x7826FE1AEBE5AE29),
-        (CompanionState::Idle, 22277, 0x493D01D3130E3E8D),
-        (CompanionState::Happy, 300, 0xAA41555CA2E59DC6),
-        (CompanionState::Sleeping, 1200, 0x68E09265B83094EE),
+        (CompanionState::Idle, 600, 0x4CE574F351818BE1),
+        (CompanionState::Idle, 3600, 0x4CE574F351818BE1),
+        (CompanionState::Idle, 21227, 0x5811D21412992B21),
+        (CompanionState::Idle, 21377, 0x542C8F870BEF4875),
+        (CompanionState::Idle, 21457, 0x14B0FCECBA4A82B5),
+        (CompanionState::Idle, 22277, 0xD4C2266D6C0946E1),
+        (CompanionState::Happy, 300, 0x630210123A7CC379),
+        (CompanionState::Sleeping, 1200, 0x73FA0910F16DADA2),
     ] {
         let mut pixels = vec![Rgb565::from_raw(0); 240 * 240];
         let mut band = TileBand::new(Rect::new(0, 0, 240, 240), &mut pixels).unwrap();
@@ -103,7 +103,7 @@ fn motion_and_interrupted_transitions_match_reviewed_pixels() {
 
 #[test]
 fn social_reactions_render_distinct_faces_from_the_same_semantic_state() {
-    use kivori_model::{MascotExpression, MascotPose};
+    use solmarin_model::{MascotExpression, MascotPose};
 
     let bytes = compile_default_blob();
     let blob = AssetBlob::parse(&bytes).unwrap();
@@ -111,7 +111,7 @@ fn social_reactions_render_distinct_faces_from_the_same_semantic_state() {
     let render = |pose| {
         let mut pixels = vec![Rgb565::from_raw(0); 240 * 240];
         let mut band = TileBand::new(Rect::new(0, 0, 240, 240), &mut pixels).unwrap();
-        kivori_renderer::render_pose(&blob, scene, &pose, &mut band).unwrap();
+        solmarin_renderer::render_pose(&blob, scene, &pose, &mut band).unwrap();
         frame_hash(&pixels)
     };
 

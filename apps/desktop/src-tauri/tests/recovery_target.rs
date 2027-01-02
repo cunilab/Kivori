@@ -1,13 +1,13 @@
 //! Recovery target fixtures never enter shipping discovery or perform device I/O.
-use kivori_desktop::catalog::Catalog;
-use kivori_desktop::device::discovery::PortCandidate;
-use kivori_desktop::firmware_bundle::FirmwareBundle;
-use kivori_desktop::identity::{
+use solmarin_desktop::catalog::Catalog;
+use solmarin_desktop::device::discovery::PortCandidate;
+use solmarin_desktop::firmware_bundle::FirmwareBundle;
+use solmarin_desktop::identity::{
     decide_recovery, decide_recovery_for_port, DeviceIdentity, IdentitySource, RecoveryDecision,
     RecoveryRefusal, RestoreOption,
 };
 
-use kivori_model::ConnectionState;
+use solmarin_model::ConnectionState;
 
 const USB_A: (u16, u16) = (0x1234, 1);
 const USB_B: (u16, u16) = (0x1234, 2);
@@ -17,7 +17,7 @@ fn board(id: &str, usb: &str) -> String {
 }
 
 fn product(name: &str, boards: &str) -> String {
-    format!("display_name = '{name}'\nshort_name = '{name}'\nmodel = 'KV-T1'\nrequired_capabilities = []\n{boards}")
+    format!("display_name = '{name}'\nshort_name = '{name}'\nmodel = 'SLM-T1'\nrequired_capabilities = []\n{boards}")
 }
 
 fn catalog(first_boards: &str, second_usb: &str) -> Catalog {

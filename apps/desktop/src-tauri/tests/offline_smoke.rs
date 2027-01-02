@@ -19,21 +19,21 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kivori_desktop::activity::{ActivityEventKind, ActivityLog, ActivityMetadata};
-use kivori_desktop::device::fsm::{ConnectionManager, ManagerEvent};
-use kivori_desktop::device::session::{Session, SessionConfig};
-use kivori_desktop::device::transport::SerialLink;
-use kivori_desktop::ipc::dto;
-use kivori_desktop::orchestrator::Orchestrator;
+use solmarin_desktop::activity::{ActivityEventKind, ActivityLog, ActivityMetadata};
+use solmarin_desktop::device::fsm::{ConnectionManager, ManagerEvent};
+use solmarin_desktop::device::session::{Session, SessionConfig};
+use solmarin_desktop::device::transport::SerialLink;
+use solmarin_desktop::ipc::dto;
+use solmarin_desktop::orchestrator::Orchestrator;
 // The preview renderer ships only with Device Studio; the release feature set skips step 2 below.
 #[cfg(feature = "device-studio")]
-use kivori_desktop::render::render_preview_bundled;
-use kivori_desktop::runtime::state::{AppState, DeviceCommand};
-use kivori_desktop::updater::policy::{availability, Availability, DisabledReason, Machine};
+use solmarin_desktop::render::render_preview_bundled;
+use solmarin_desktop::runtime::state::{AppState, DeviceCommand};
+use solmarin_desktop::updater::policy::{availability, Availability, DisabledReason, Machine};
 #[cfg(feature = "device-studio")]
-use kivori_model::CompanionState;
-use kivori_model::{Capabilities, ConnectionState, ProtocolVersion, SendableState};
-use kivori_protocol::{
+use solmarin_model::CompanionState;
+use solmarin_model::{Capabilities, ConnectionState, ProtocolVersion, SendableState};
+use solmarin_protocol::{
     decode_message, encode_message, FirmwareVersion, HelloAck, Message, MAX_FRAME, MAX_WIRE,
     PROTOCOL_MAJOR, PROTOCOL_MINOR,
 };

@@ -6,7 +6,7 @@
 //! `main.rs` binds it to Tauri window/tray/single-instance events. Device-task survival is a property
 //! of this policy, not of the webview — the runtime owns the task (window ≠ device).
 
-/// The argument the OS launcher passes when it starts Kivori at login (see `lib.rs`).
+/// The argument the OS launcher passes when it starts Solmarin at login (see `lib.rs`).
 pub const AUTOSTART_ARG: &str = "--autostart";
 
 /// Whether the process was started by the login launcher, so the window stays hidden.

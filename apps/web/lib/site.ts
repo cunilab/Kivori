@@ -48,10 +48,10 @@ export function requireProductionSiteUrl(raw: string | undefined): string {
   return url.origin;
 }
 
-export const SITE_NAME = 'Kivori';
+export const SITE_NAME = 'Solmarin';
 export const TAGLINE = 'Control the desktop physically. Understand the desktop visually.';
 export const DESCRIPTION =
-  'Kivori is a desk buddy you control your computer with: the buddy is why you want one, the physical knob and button are why you keep using it, and the display shows important desktop and system state around the buddy.';
+  'Solmarin is a desk companion you control your computer with: Asa is why you want one, the physical knob and button are why you keep using it, and the display shows important desktop and system state around Asa.';
 
 /** Resolves a path (`/products`) against the public site origin into an absolute URL. */
 export function absoluteUrl(

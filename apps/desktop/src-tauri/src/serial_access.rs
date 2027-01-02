@@ -1,9 +1,9 @@
-//! Permission to open the Kivori USB serial port, which only Linux can refuse.
+//! Permission to open the Solmarin USB serial port, which only Linux can refuse.
 //!
 //! A fresh Linux install (or an AppImage, which cannot install files outside itself) has no udev
 //! rule granting the logged-in user access to the device, so opening it fails with "permission
 //! denied". That is a known, fixable state, not a generic error: the device thread records it here,
-//! the webview shows "Kivori needs permission to use the USB device", and one button installs the
+//! the webview shows "Solmarin needs permission to use the USB device", and one button installs the
 //! rule through `pkexec` (polkit's graphical password prompt). Where `pkexec` is missing, the same
 //! rule is shown as one command to copy.
 //!
@@ -13,7 +13,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Whether the last attempt to open a Kivori port was refused for lack of permission.
+/// Whether the last attempt to open a Solmarin port was refused for lack of permission.
 static DENIED: AtomicBool = AtomicBool::new(false);
 
 /// Records whether opening the port was refused for permission. Returns whether that changed, so
@@ -28,15 +28,15 @@ pub fn denied() -> bool {
     DENIED.load(Ordering::SeqCst)
 }
 
-/// The udev rule the packaging ships (`apps/desktop/src-tauri/linux/60-kivori.rules`).
-pub const UDEV_RULE: &str = include_str!("../linux/60-kivori.rules");
+/// The udev rule the packaging ships (`apps/desktop/src-tauri/linux/60-solmarin.rules`).
+pub const UDEV_RULE: &str = include_str!("../linux/60-solmarin.rules");
 
 /// Where the rule belongs.
-pub const RULE_PATH: &str = "/etc/udev/rules.d/60-kivori.rules";
+pub const RULE_PATH: &str = "/etc/udev/rules.d/60-solmarin.rules";
 
 /// The one script `pkexec` runs as root. It reads the rule from stdin, installs it, then makes udev
 /// apply it to the device that is already plugged in. A constant: nothing is interpolated into it.
-const INSTALL_SCRIPT: &str = "umask 022 && tee /etc/udev/rules.d/60-kivori.rules >/dev/null \
+const INSTALL_SCRIPT: &str = "umask 022 && tee /etc/udev/rules.d/60-solmarin.rules >/dev/null \
      && udevadm control --reload-rules && udevadm trigger --subsystem-match=tty";
 
 /// The absolute path `pkexec` is run from (never searched on `PATH`).
@@ -143,7 +143,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_embedded_rule_grants_the_kivori_port_to_the_logged_in_user() {
+    fn the_embedded_rule_grants_the_solmarin_port_to_the_logged_in_user() {
         assert!(UDEV_RULE.contains("2e8a") && UDEV_RULE.contains("000a"));
         assert!(UDEV_RULE.contains("uaccess"));
         assert!(!UDEV_RULE.contains("0666"), "never world-writable");
@@ -194,7 +194,7 @@ mod tests {
     fn the_manual_command_writes_the_active_rule_lines_with_sudo() {
         let command = manual_command().expect("Linux has one");
         assert!(command.starts_with("printf '%s\\n' "));
-        assert!(command.contains("sudo tee /etc/udev/rules.d/60-kivori.rules"));
+        assert!(command.contains("sudo tee /etc/udev/rules.d/60-solmarin.rules"));
         assert!(command.contains("sudo udevadm control --reload-rules"));
         assert!(command.contains("ATTRS{idVendor}==\"2e8a\""));
         // Comment lines are not part of the pasted rule.

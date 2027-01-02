@@ -5,7 +5,7 @@
 //
 //   bun scripts/firmware-budget.mjs [--elf PATH] [--budget PATH] [--json] [--disasm FILE]
 //
-// Without --elf/--budget the catalog-selected firmware is used (KIVORI_PRODUCT + KIVORI_BOARD when
+// Without --elf/--budget the catalog-selected firmware is used (SOLMARIN_PRODUCT + SOLMARIN_BOARD when
 // several exist, as for `just fw-build`): its release artifact and `resource-budget.json` beside it.
 // Build first with `just fw-build`, or run `just fw-budget`.
 //
@@ -788,7 +788,7 @@ export async function main(argv) {
   let crate = null;
   if (!opt.elf || !opt.budget) {
     const { resolveFirmware } = await import('./build-firmware.mjs');
-    const plan = resolveFirmware(repo, process.env.KIVORI_PRODUCT, process.env.KIVORI_BOARD);
+    const plan = resolveFirmware(repo, process.env.SOLMARIN_PRODUCT, process.env.SOLMARIN_BOARD);
     crate = plan.cwd;
     opt.elf ??= plan.artifact;
     opt.budget ??= join(plan.cwd, 'resource-budget.json');
