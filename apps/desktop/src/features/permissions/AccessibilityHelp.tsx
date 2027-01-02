@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { ShieldAlert } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@kivori/ui/components/alert';
+import { Alert, AlertDescription, AlertTitle } from '@solmarin/ui/components/alert';
 import { strings } from '@/lib/i18n/strings';
 import { AccessibilityButtons, StaleNote, useAccessibilityActions } from './AccessibilityActions';
 import { useAccessibility } from './use-accessibility';

@@ -37,8 +37,8 @@ function manifestLocation(directory, manifest) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  if (process.env.KIVORI_FIRMWARE_PATH !== undefined)
-    throw new Error('Unset KIVORI_FIRMWARE_PATH before preparing a complete firmware set.');
+  if (process.env.SOLMARIN_FIRMWARE_PATH !== undefined)
+    throw new Error('Unset SOLMARIN_FIRMWARE_PATH before preparing a complete firmware set.');
 }
 
 /** Validates transported filenames; native embedding checks their identities, versions and exact set. */

@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use super::model::{Account, Provider, NAME_MAX};
 use super::now_ms;
 
+mod set_aside;
+
 const FILE: &str = "ai-accounts.json";
 const EXTRA: &str = "ai-accounts-extra.json";
 /// A longer file is set aside as unreadable, so none is written. It holds thousands of removed
@@ -207,6 +209,23 @@ fn clean_name(name: &str) -> Result<String, AccountError> {
     Ok(name.to_string())
 }
 
+/// Puts a number at the end of `name` when another account has it, and notes it as taken.
+fn make_unique(name: &mut String, taken: &mut HashSet<String>) {
+    let original = name.trim();
+    if taken.insert(original.to_ascii_lowercase()) {
+        return;
+    }
+    for number in 2.. {
+        let suffix = format!(" {number}");
+        let base: String = original.chars().take(NAME_MAX - suffix.len()).collect();
+        let numbered = format!("{base}{suffix}");
+        if taken.insert(numbered.to_ascii_lowercase()) {
+            *name = numbered;
+            break;
+        }
+    }
+}
+
 fn new_id() -> Result<String, AccountError> {
     let mut bytes = [0u8; ID_BYTES];
     getrandom::fill(&mut bytes).map_err(|_| AccountError::Failed)?;
@@ -255,23 +274,13 @@ impl AccountStore {
             {
                 return false;
             }
-            let original = account.name.trim();
-            if names.insert(original.to_ascii_lowercase()) {
-                return true;
-            }
-            for number in 2.. {
-                let suffix = format!(" {number}");
-                let base: String = original.chars().take(NAME_MAX - suffix.len()).collect();
-                let name = format!("{base}{suffix}");
-                if names.insert(name.to_ascii_lowercase()) {
-                    account.name = name;
-                    break;
-                }
-            }
+            make_unique(&mut account.name, &mut names);
             true
         });
+        store.file = legacy;
+        let back = store.bring_back(&mut ids, &mut names);
         if !extra.order.is_empty() {
-            legacy.accounts.sort_by_key(|account| {
+            store.file.accounts.sort_by_key(|account| {
                 extra
                     .order
                     .iter()
@@ -279,8 +288,7 @@ impl AccountStore {
                     .unwrap_or(usize::MAX)
             });
         }
-        store.file = legacy;
-        if migrate && store.save_pending().is_err() {
+        if (migrate || back) && store.save_pending().is_err() {
             store.unsaved = true;
         }
         store
@@ -1145,7 +1153,7 @@ mod tests {
         );
     }
 
-    fn folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    pub(super) fn folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
         let home = root.path().join("home");
@@ -1184,7 +1192,7 @@ mod tests {
         let path = data.join(FILE);
         let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         old["hook_upgrades"][&account.id] = serde_json::json!({
-            "Writing": { "file": "hooks.json", "backup": "hooks.json.kivori-backup", "before": 42, "staged": 43 }
+            "Writing": { "file": "hooks.json", "backup": "hooks.json.solmarin-backup", "before": 42, "staged": 43 }
         });
         fs::write(&path, old.to_string()).unwrap();
         let mut reopened = AccountStore::open(Some(&data), &home);

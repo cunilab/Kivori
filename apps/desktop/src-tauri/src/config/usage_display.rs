@@ -6,11 +6,11 @@
 //! A damaged value recovers alone and takes its default. Adding a field needs a new [`VERSION`], or
 //! an older app would drop it on its next save.
 
-use kivori_model::desk::BRIGHTNESS_STEPS;
-use kivori_protocol::buoy::displays::{Display, DisplaySettings};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
+use solmarin_model::desk::BRIGHTNESS_STEPS;
+use solmarin_protocol::bobber::displays::{Display, DisplaySettings};
 
 use super::migrate::LoadError;
 

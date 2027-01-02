@@ -6,7 +6,7 @@ import { firmwareInputs } from './firmware-release-guard.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
-/** `firmware/pip/build-inputs.txt`: what the firmware source id (BuildInfo) hashes. */
+/** `firmware/capstan/build-inputs.txt`: what the firmware source id (BuildInfo) hashes. */
 const listed = (product) =>
   readFileSync(new URL(`../firmware/${product}/build-inputs.txt`, import.meta.url), 'utf8')
     .split('\n')
@@ -17,12 +17,12 @@ const listed = (product) =>
 // Both read the same notion of "firmware input"; this fails when they drift apart, so a new
 // dependency or build script cannot be left out of the id.
 test('the firmware source id hashes exactly the release guard firmware inputs', () => {
-  const { paths } = firmwareInputs(root, 'pip');
-  assert.deepEqual(listed('pip').sort(), [...paths].sort());
+  const { paths } = firmwareInputs(root, 'capstan');
+  assert.deepEqual(listed('capstan').sort(), [...paths].sort());
 });
 
 test('the input list names no duplicate and no absolute or parent path', () => {
-  const paths = listed('pip');
+  const paths = listed('capstan');
   assert.equal(new Set(paths).size, paths.length);
   for (const path of paths) assert.doesNotMatch(path, /^\/|\.\.|\\/, path);
 });

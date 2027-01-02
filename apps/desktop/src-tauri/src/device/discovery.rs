@@ -1,6 +1,6 @@
 //! Candidate serial-port discovery (FR-001, FR-036).
 //!
-//! Kivori devices are found by USB VID/PID, never a fixed COM port. Port enumeration itself lives in
+//! Solmarin devices are found by USB VID/PID, never a fixed COM port. Port enumeration itself lives in
 //! the serial adapter; this module holds the pure, testable filter over enumerated ports and the
 //! [`CandidateRotator`] that decides which candidate to try next. A VID/PID match only nominates a
 //! port: a stock ESP32-C3 reports the same ids, so only a successful handshake makes a port the
@@ -234,45 +234,45 @@ mod tests {
     }
 
     #[test]
-    fn silent_board_ahead_of_kivori_is_rotated_past() {
+    fn silent_board_ahead_of_solmarin_is_rotated_past() {
         let mut r = CandidateRotator::new();
-        let ports = ["silent", "kivori"];
+        let ports = ["silent", "solmarin"];
         let mut now = MS(0);
         let first = next(&mut r, &ports, now).unwrap();
         assert_eq!(first, "silent");
         r.record_handshake_timeout(&first, now);
         now += MS(10);
         // The silent board is backing off, so the next pick is the other board.
-        assert_eq!(next(&mut r, &ports, now).as_deref(), Some("kivori"));
+        assert_eq!(next(&mut r, &ports, now).as_deref(), Some("solmarin"));
     }
 
     #[test]
     fn repeated_timeouts_demote_a_port_while_another_exists() {
         let mut r = CandidateRotator::new();
-        let ports = ["silent", "kivori"];
+        let ports = ["silent", "solmarin"];
         let mut now = MS(0);
         let _ = next(&mut r, &ports, now);
         for _ in 0..TIMEOUTS_BEFORE_DEMOTION {
             r.record_handshake_timeout("silent", now);
             now += MS(10_000);
         }
-        r.record_failure("kivori", now);
-        // Kivori is backing off; the demoted silent board must still not be picked.
+        r.record_failure("solmarin", now);
+        // Solmarin is backing off; the demoted silent board must still not be picked.
         assert_eq!(next(&mut r, &ports, now), None);
         now += MS(10_000);
-        assert_eq!(next(&mut r, &ports, now).as_deref(), Some("kivori"));
+        assert_eq!(next(&mut r, &ports, now).as_deref(), Some("solmarin"));
         // Alone, a demoted port is tried again.
         assert_eq!(next(&mut r, &["silent"], now).as_deref(), Some("silent"));
     }
 
     #[test]
-    fn failed_open_ahead_of_kivori_is_rotated_past() {
+    fn failed_open_ahead_of_solmarin_is_rotated_past() {
         let mut r = CandidateRotator::new();
-        let ports = ["busy", "kivori"];
+        let ports = ["busy", "solmarin"];
         let first = next(&mut r, &ports, MS(0)).unwrap();
         assert_eq!(first, "busy");
         r.record_failure(&first, MS(0));
-        assert_eq!(next(&mut r, &ports, MS(1)).as_deref(), Some("kivori"));
+        assert_eq!(next(&mut r, &ports, MS(1)).as_deref(), Some("solmarin"));
         // The first failure consumed the 250 ms step; the next one backs off longer.
         assert_eq!(r.next_delay_ms("busy"), Some(500));
     }
@@ -280,13 +280,13 @@ mod tests {
     #[test]
     fn wrong_major_port_is_skipped_until_unplugged_and_replugged() {
         let mut r = CandidateRotator::new();
-        let ports = ["old", "kivori"];
+        let ports = ["old", "solmarin"];
         let first = next(&mut r, &ports, MS(0)).unwrap();
         assert_eq!(first, "old");
         r.mark_skipped(&first);
         assert!(r.any_skipped());
         for t in [1, 100_000] {
-            assert_eq!(next(&mut r, &ports, MS(t)).as_deref(), Some("kivori"));
+            assert_eq!(next(&mut r, &ports, MS(t)).as_deref(), Some("solmarin"));
         }
         // Only the incompatible board plugged in: nothing eligible, no attempt.
         assert_eq!(next(&mut r, &["old"], MS(200_000)), None);
@@ -315,6 +315,25 @@ mod tests {
         r.record_handshake_timeout("A", MS(0));
         r.record_success("A");
         assert_eq!(next(&mut r, &["A"], MS(1)).as_deref(), Some("A"));
+    }
+
+    /// Devices flashed before the rename keep working: only their USB name changed with Solmarin.
+    /// The app goes by the USB and wire numbers, which must not move.
+    #[test]
+    fn devices_flashed_before_the_rename_are_still_recognised() {
+        for (vid, pid) in [(0x2E8A, 0x000A), (0x303A, 0x1001)] {
+            let old = PortCandidate::new("COM9", Some(vid), Some(pid));
+            assert!(
+                is_candidate(&old, default_allowlist()),
+                "{vid:04X}:{pid:04X}"
+            );
+        }
+        // What their identity reports carry: product 1 is the first device, 2 the second; board 2 is the RP2040-Zero.
+        let catalog = Catalog::embedded();
+        for (product, board, now) in [(1, 1, "capstan"), (1, 2, "capstan"), (2, 2, "bobber")] {
+            let (found, _) = catalog.by_wire(product, board).expect("a known device");
+            assert_eq!(found.id, now);
+        }
     }
 
     #[test]

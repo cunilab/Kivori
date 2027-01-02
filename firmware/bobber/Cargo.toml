@@ -1,0 +1,68 @@
+# The board firmware has its own workspace, separate from the desktop toolchain and features.
+[workspace]
+resolver = "2"
+
+[package]
+name = "solmarin-bobber"
+version = "0.1.6"
+edition = "2021"
+rust-version = "1.90"
+license = "UNLICENSED"
+publish = false
+description = "Solmarin Bobber firmware for the RP2040-Zero."
+
+# Everything that needs no hardware lives in the library, so it is tested on the PC.
+[lib]
+name = "solmarin_bobber"
+path = "src/lib.rs"
+
+[[bin]]
+name = "solmarin-bobber"
+path = "src/main.rs"
+required-features = ["embedded"]
+
+[features]
+default = []
+frame-timing = ["solmarin-usage-renderer/part-timing"]
+# The flashable binary. Without this feature the same logic runs on the PC.
+embedded = [
+  "dep:rp2040-hal",
+  "dep:rp2040-boot2",
+  "dep:cortex-m",
+  "dep:cortex-m-rt",
+  "dep:critical-section",
+  "dep:mipidsi",
+  "dep:embedded-hal",
+  "dep:embedded-graphics-core",
+  "dep:usb-device",
+  "dep:usbd-serial",
+  "dep:rp2040-flash",
+  "dep:sha2",
+  "dep:static_cell",
+  "dep:portable-atomic",
+]
+
+# The same hardware crates and versions as firmware/capstan.
+[dependencies]
+solmarin-protocol = { path = "../../crates/solmarin-protocol", features = ["usage-display"] }
+solmarin-model = { path = "../../crates/solmarin-model" }
+solmarin-usage-renderer = { path = "../../crates/solmarin-usage-renderer" }
+heapless = "0.9"
+rp2040-hal = { version = "0.11", default-features = false, features = ["rt", "critical-section-impl"], optional = true }
+rp2040-boot2 = { version = "0.3", optional = true }
+cortex-m = { version = "0.7", optional = true }
+cortex-m-rt = { version = "0.7", optional = true }
+critical-section = { version = "1", optional = true }
+mipidsi = { version = "0.10", default-features = false, optional = true }
+embedded-hal = { version = "1.0", optional = true }
+embedded-graphics-core = { version = "0.4", optional = true }
+usb-device = { version = "0.3", optional = true }
+usbd-serial = { version = "0.2", optional = true }
+rp2040-flash = { version = "0.6", optional = true }
+sha2 = { version = "0.10", default-features = false, optional = true }
+static_cell = { version = "2.1", optional = true }
+portable-atomic = { version = "1", features = ["critical-section"], optional = true }
+
+[profile.release]
+opt-level = 3
+lto = true

@@ -422,8 +422,8 @@ test('parseElf rejects a file that is not ELF32 little-endian', () => {
 
 // ---- the committed budget and the real firmware ----
 
-const FIRMWARE = join(repo, 'firmware/pip');
-const ELF = join(FIRMWARE, 'target/thumbv6m-none-eabi/release/kivori-firmware');
+const FIRMWARE = join(repo, 'firmware/capstan');
+const ELF = join(FIRMWARE, 'target/thumbv6m-none-eabi/release/solmarin-firmware');
 const committed = () => JSON.parse(readFileSync(join(FIRMWARE, 'resource-budget.json'), 'utf8'));
 
 test('the committed budget names the RP2040 interrupt handlers and sets every limit the check reads', () => {

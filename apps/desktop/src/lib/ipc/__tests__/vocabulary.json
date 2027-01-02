@@ -51,11 +51,12 @@
     "holdRingV1",
     "knobHoldV1",
     "heldTurnModeV1",
-    "buoyLinkV1",
-    "buoyDisplaysV1",
+    "bobberLinkV1",
+    "bobberDisplaysV1",
     "usageTokensV1",
     "usageLimitStatusV1",
-    "usageScreenV1"
+    "usageScreenV1",
+    "usageStepV1"
   ],
   "chipModels": ["esp32c3", "rp2040"],
   "controlLayouts": ["rotary-three-button"],

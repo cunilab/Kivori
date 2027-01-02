@@ -6,11 +6,11 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use kivori_desktop::platform::macos::{
+use solmarin_desktop::platform::macos::{
     local_time, MacMediaObserver, MacMicBackend, MacSystemProbe, MacVolumeBackend,
 };
-use kivori_desktop::platform::system::{cpu_percent, SystemProbe};
-use kivori_desktop::platform::{
+use solmarin_desktop::platform::system::{cpu_percent, SystemProbe};
+use solmarin_desktop::platform::{
     mics_muted, ActionAvailability, ChangeOrigin, ConfirmationClass, MediaObserver, MicBackend,
     VolumeBackend, VolumeChange,
 };
@@ -50,7 +50,8 @@ fn mic_backend_lists_capture_devices_and_never_claims_muted_without_reading_it()
     if devices.iter().any(|d| {
         matches!(
             d.mute,
-            kivori_desktop::platform::MicMute::Live | kivori_desktop::platform::MicMute::Unsettable
+            solmarin_desktop::platform::MicMute::Live
+                | solmarin_desktop::platform::MicMute::Unsettable
         )
     }) {
         assert_eq!(mics_muted(&devices), Some(false));
@@ -230,8 +231,8 @@ fn write_round_trips_and_classifies_echo_versus_external() {
     let echo = collect(&backend, Duration::from_millis(500), |s| !s.is_empty());
     eprintln!("after own set({t}): {echo:?}");
     assert!(
-        echo.iter().all(|c| c.origin == ChangeOrigin::Kivori),
-        "own write must echo as Kivori or not at all: {echo:?}"
+        echo.iter().all(|c| c.origin == ChangeOrigin::Solmarin),
+        "own write must echo as Solmarin or not at all: {echo:?}"
     );
 
     // External change via AppleScript.
@@ -285,7 +286,7 @@ fn write_round_trips_and_classifies_echo_versus_external() {
         "mute-only notification must contain the observed toggled state: {echo:?}"
     );
     assert!(
-        echo.iter().all(|c| c.origin == ChangeOrigin::Kivori),
+        echo.iter().all(|c| c.origin == ChangeOrigin::Solmarin),
         "{echo:?}"
     );
     assert_eq!(backend.set_mute(muted_before), Ok(muted_before));

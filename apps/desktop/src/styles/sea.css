@@ -1,0 +1,106 @@
+.app-body[data-page='desk'],
+.setup__picture {
+  --desk: #d5eef1;
+  --desk-ink: #0b252c;
+  --desk-mute: #102c35;
+  --desk-water: #69b9c2;
+  --desk-wave: #387e8a;
+}
+.dark .app-body[data-page='desk'],
+.dark .setup__picture {
+  --desk: #112d33;
+  --desk-ink: #eff8f7;
+  --desk-mute: #b3d6d6;
+  --desk-water: #06444a;
+  --desk-wave: #438c88;
+}
+.app-body[data-page='bobber'],
+.setup__picture[data-device='bobber'] {
+  --desk: #d5effc;
+  --desk-water: #86d0f4;
+  --desk-wave: #3484b5;
+}
+.dark .app-body[data-page='bobber'],
+.dark .setup__picture[data-device='bobber'] {
+  --desk: #161e39;
+  --desk-water: #1e3666;
+  --desk-wave: #4d6eae;
+}
+
+.desk,
+.setup__picture {
+  isolation: isolate;
+}
+.desk-sea {
+  position: absolute;
+  top: calc(72% - 24px);
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  height: 48px;
+  overflow: visible;
+  /* The water runs on below, but never out to the sides. */
+  clip-path: inset(-60px 0 -3000px 0);
+  pointer-events: none;
+}
+.desk-sea__water {
+  transform-box: fill-box;
+  /* The middle of the line, so a swell rises as far as it falls. */
+  transform-origin: 50% 7px;
+}
+
+.setup__brand {
+  width: 156px;
+  margin-block-end: 19px;
+}
+.asa-notice {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+/* The drawing has a wide margin of its own, so it may reach into the bar's padding. */
+.note .asa-notice {
+  width: 76px;
+  height: 76px;
+  margin: -10px;
+}
+.desk-head .asa-notice {
+  width: 80px;
+  height: 80px;
+}
+
+/* The water line stays clear of the small words: just above the key words where they stand under
+   the figure, and at the figure where the list flows below it. Without anchor positioning it keeps
+   its usual level. */
+.desk:not([data-compact='true']) .live-device:not([data-flat]) .words__screen + .words__key {
+  anchor-name: --keys;
+}
+.desk[data-compact='true'] > .live-device {
+  anchor-name: --figure;
+}
+/* Nor through the line that says what the device shows. Messages can push that line up to the water,
+   which then rises above it. A line already wholly above the water stays there: the clamp lifts the
+   sum out of reach of min(). */
+.desk:not([data-compact='true']) > .device-line {
+  anchor-name: --device-line;
+}
+@supports (top: anchor(--figure top)) {
+  .desk:not([data-compact='true']) > .desk-sea {
+    top: calc(anchor(--keys top, calc(72% + 15px)) - 39px);
+  }
+  .desk:not([data-compact='true']):has(> .device-line) > .desk-sea {
+    top: min(
+      72% - 24px,
+      anchor(--device-line top, 100%) - 32px +
+        clamp(0px, (72% - 9px - anchor(--device-line bottom, 100%)) * 1000, 100%)
+    );
+  }
+  .desk[data-compact='true'] > .desk-sea {
+    top: calc(anchor(--figure top) + 149px);
+  }
+}
+.desk[data-compact='true'] .desk-head .asa-notice {
+  width: 64px;
+  height: 64px;
+}

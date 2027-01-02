@@ -37,7 +37,7 @@ macro_rules! tokens {
 }
 
 tokens! {
-    /// An AI tool Kivori can follow.
+    /// An AI tool Solmarin can follow.
     Provider {
         Claude => "claude",
         Codex => "codex",
@@ -70,7 +70,7 @@ tokens! {
         NoAnswer => "noAnswer",
         BadFormat => "badFormat",
         NoLimits => "noLimits",
-        /// The read was billed, or could not be confirmed free. Kivori stops reading that account.
+        /// The read was billed, or could not be confirmed free. Solmarin stops reading that account.
         CostReported => "costReported",
         Failed => "failed",
     }
@@ -81,7 +81,7 @@ tokens! {
     HookState {
         NotInstalled => "notInstalled",
         Installed => "installed",
-        /// Kivori's lines are there but no longer match, for example after Kivori moved.
+        /// Solmarin's lines are there but no longer match, for example after Solmarin moved.
         Outdated => "outdated",
         /// The settings file cannot be parsed, so it is left alone.
         Unreadable => "unreadable",
@@ -157,12 +157,12 @@ pub struct TokensToday {
 }
 
 impl Provider {
-    /// The tool has one sign-in on a computer, so Kivori keeps one account of it.
+    /// The tool has one sign-in on a computer, so Solmarin keeps one account of it.
     pub const fn single_account(self) -> bool {
         matches!(self, Self::Antigravity | Self::OpenCode)
     }
 
-    /// Its alerts are an entry or a file of Kivori's own, not lines among the person's hook groups.
+    /// Its alerts are an entry or a file of Solmarin's own, not lines among the person's hook groups.
     pub const fn own_alert_entry(self) -> bool {
         matches!(self, Self::Antigravity | Self::OpenCode | Self::Copilot)
     }

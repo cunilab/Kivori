@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "seeds": {
+    "17": {
+      "mixed-rotary": "a9d293282ced0a11",
+      "invalid-bounce-then-detent": "a9d293282ced0a11",
+      "buffered-switches": "f4a2aa50d7afae31",
+      "recovery-cancel": "d25b06e21e582b11"
+    },
+    "29": {
+      "mixed-rotary": "a9d293282ced0a11",
+      "invalid-bounce-then-detent": "a9d293282ced0a11",
+      "buffered-switches": "f4a2aa50d7afae31",
+      "recovery-cancel": "d25b06e21e582b11"
+    }
+  }
+}

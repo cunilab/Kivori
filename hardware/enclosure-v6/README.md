@@ -1,4 +1,4 @@
-# Kivori enclosure v6 — RP2040-Zero
+# Solmarin enclosure v6 — RP2040-Zero
 
 V6 adapts [v5's Visor Dashboard](../enclosure-v5/README.md) to the **Waveshare RP2040-Zero**, with the **whole HW-040 encoder module rotated 180° around its stationary shaft**. The five-pin encoder header faces the left wall. The knob, display, buttons, shell size and center clamp retain v5's positions; the larger YD-RP2040 layout has been replaced.
 
@@ -38,6 +38,6 @@ The channels use 0.3 mm enamelled wire and insulated crossings as in v5. `Dummy_
 /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd hardware/enclosure-v6/build_case.py
 ```
 
-The script checks interference, wire ridges, underside/overhangs, valid printed shapes, board clearances and left-button travel before exporting `kivori-case-v6.FCStd`, nine print-oriented STLs and `export/pcb-outline.dxf`. Exterior and internal previews are `preview-exterior.png` and `preview-interior.png`.
+The script checks interference, wire ridges, underside/overhangs, valid printed shapes, board clearances and left-button travel before exporting `solmarin-case-v6.FCStd`, nine print-oriented STLs and `export/pcb-outline.dxf`. Exterior and internal previews are `preview-exterior.png` and `preview-interior.png`.
 
 This is an unprinted prototype. Fit-test the actual board, header spacing, USB/cable seating, reset alignment and encoder clearances before a full case print. Firmware and physical fit have not been tested.

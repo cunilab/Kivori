@@ -26,7 +26,7 @@ const contextKey = Symbol.for('__cloudflare-context__');
 const context = { env: {} as Record<string, unknown> };
 
 describe('local waitlist rehearsal (local D1, mocked Turnstile and Worker context)', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'kivori-waitlist-test-'));
+  const directory = mkdtempSync(join(tmpdir(), 'solmarin-waitlist-test-'));
   let platform: PlatformProxy<{ WAITLIST_DB: LocalDb }> | undefined;
   let db: LocalDb;
   const verify = vi.fn<typeof fetch>(async () => Response.json({ success: true }));
@@ -38,7 +38,7 @@ describe('local waitlist rehearsal (local D1, mocked Turnstile and Worker contex
     writeFileSync(
       configPath,
       JSON.stringify({
-        name: 'kivori-waitlist-local-test',
+        name: 'solmarin-waitlist-local-test',
         compatibility_date: '2026-09-01',
         d1_databases: [
           { binding: 'WAITLIST_DB', database_name: 'local-test', database_id: 'local-test' },
@@ -92,7 +92,7 @@ describe('local waitlist rehearsal (local D1, mocked Turnstile and Worker contex
         headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' },
         body: JSON.stringify({
           email: ' Rehearsal@Example.COM ',
-          product: 'kivori',
+          product: 'solmarin',
           turnstileToken: 'local-mock-token',
           utm_campaign: 'x'.repeat(101),
           ...overrides,
@@ -109,7 +109,7 @@ describe('local waitlist rehearsal (local D1, mocked Turnstile and Worker contex
     expect(await duplicate.json()).toEqual(await first.json());
     expect(
       (await db.prepare('SELECT email, product, utm_campaign FROM waitlist').all()).results,
-    ).toEqual([{ email: 'rehearsal@example.com', product: 'kivori', utm_campaign: null }]);
+    ).toEqual([{ email: 'rehearsal@example.com', product: 'solmarin', utm_campaign: null }]);
     expect((await signup({ product: 'general' })).status).toBe(200);
     expect((await signup({ email: 'keep@example.com' })).status).toBe(200);
 
@@ -140,10 +140,10 @@ describe('local waitlist rehearsal (local D1, mocked Turnstile and Worker contex
     expect(columns).not.toContain('turnstileToken');
   });
 
-  it('accepts the canonical KV-P1 choice alongside the historic product alias', async () => {
-    expect((await signup({ product: 'kv-p1' })).status).toBe(200);
+  it('accepts the canonical SLM-CP choice alongside the historic product alias', async () => {
+    expect((await signup({ product: 'slm-cp' })).status).toBe(200);
     expect((await db.prepare('SELECT product FROM waitlist').all()).results).toEqual([
-      { product: 'kv-p1' },
+      { product: 'slm-cp' },
     ]);
   });
 

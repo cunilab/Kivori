@@ -4,7 +4,6 @@
 // paths, so no font is needed at rasterise time) and rasterised with sharp. Rendering these at
 // request time with ImageResponse bloats the Worker with the resvg wasm and 500s on prerender.
 import { mkdir, readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import satori from 'satori';
@@ -14,10 +13,17 @@ import { PRODUCT_STATUS_LABEL } from '../lib/product-labels.ts';
 const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const OUT = `${WEB_ROOT}public/generated`;
-const require = createRequire(import.meta.url);
 
-const NAVY = '#0c101c';
-const GREEN = '#7df2c4';
+const NAVY = '#0b1220';
+const FOAM = '#f9f7f2';
+const SEA = '#55b4e4';
+const DEEP_SEA = '#04383d';
+const SEA_EDGE = '#47b9b5';
+// The brand's sea along the bottom of every share picture: water under one wave line.
+const WAVE = 'M0 30 Q100 8 200 30 T400 30 T600 30 T800 30 T1000 30 T1200 30';
+const SEA_URI = `data:image/svg+xml;base64,${Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="110" viewBox="0 0 1200 110"><path d="${WAVE} V110 H0 Z" fill="${DEEP_SEA}"/><path d="${WAVE}" fill="none" stroke="${SEA_EDGE}" stroke-width="4"/></svg>`,
+).toString('base64')}`;
 
 function el(type, style, children) {
   return { type, props: { style: { display: 'flex', ...style }, children } };
@@ -30,20 +36,29 @@ function card({ title, line, status, mascotUri }) {
       width: 1200,
       height: 630,
       background: NAVY,
-      color: '#e8ecf5',
-      fontFamily: 'Space Grotesk',
+      color: FOAM,
+      fontFamily: 'Gabarito',
       padding: 72,
       position: 'relative',
     },
     [
+      {
+        type: 'img',
+        props: {
+          src: SEA_URI,
+          width: 1200,
+          height: 110,
+          style: { position: 'absolute', left: 0, top: 520 },
+        },
+      },
       el(
         'div',
-        { flexDirection: 'column', justifyContent: 'space-between', width: 700, height: 486 },
+        { flexDirection: 'column', justifyContent: 'space-between', width: 700, height: 440 },
         [
           el(
             'div',
-            { alignItems: 'center', fontSize: 28, color: GREEN, fontWeight: 700 },
-            'A desk buddy with a knob',
+            { alignItems: 'center', fontSize: 28, color: SEA, fontWeight: 700 },
+            'A desk companion with a knob',
           ),
           el('div', { flexDirection: 'column' }, [
             el(
@@ -55,7 +70,7 @@ function card({ title, line, status, mascotUri }) {
               },
               title,
             ),
-            el('div', { fontSize: 34, color: '#a9b3c9', marginTop: 24, lineHeight: 1.25 }, line),
+            el('div', { fontSize: 34, color: '#adbdd0', marginTop: 24, lineHeight: 1.25 }, line),
           ]),
           el(
             'div',
@@ -67,7 +82,7 @@ function card({ title, line, status, mascotUri }) {
                     {
                       fontSize: 24,
                       color: NAVY,
-                      background: GREEN,
+                      background: SEA,
                       borderRadius: 999,
                       padding: '6px 22px',
                       fontWeight: 700,
@@ -85,7 +100,7 @@ function card({ title, line, status, mascotUri }) {
           src: mascotUri,
           width: 420,
           height: 420,
-          style: { position: 'absolute', left: 724, top: 105 },
+          style: { position: 'absolute', left: 736, top: 92 },
         },
       },
     ],
@@ -94,13 +109,11 @@ function card({ title, line, status, mascotUri }) {
 
 async function buildShareImages() {
   await mkdir(`${OUT}/og`, { recursive: true });
-  const fontFile = (weight) =>
-    readFile(
-      require.resolve(`@fontsource/space-grotesk/files/space-grotesk-latin-${weight}-normal.woff`),
-    );
+  // Gabarito is the brand's lettering; the website serves the same file.
+  const data = await readFile(`${WEB_ROOT}app/fonts/gabarito-latin-700.ttf`);
   const fonts = [
-    { name: 'Space Grotesk', data: await fontFile(700), weight: 700, style: 'normal' },
-    { name: 'Space Grotesk', data: await fontFile(400), weight: 400, style: 'normal' },
+    { name: 'Gabarito', data, weight: 700, style: 'normal' },
+    { name: 'Gabarito', data, weight: 400, style: 'normal' },
   ];
   const mascotPng = await sharp(`${REPO_ROOT}assets/mascot.svg`, { density: 288 })
     .resize(420, 420)
@@ -111,8 +124,8 @@ async function buildShareImages() {
   const cards = [
     {
       slug: 'default',
-      title: "Say hi to your desk's new roommate.",
-      line: 'A big knob, three keys and a tiny friend. No account, no cloud.',
+      title: 'A little sea on your desk.',
+      line: 'A big knob, three keys and Asa the starfish. No account, no cloud.',
     },
     ...getProducts().map((p) => ({
       slug: p.slug,

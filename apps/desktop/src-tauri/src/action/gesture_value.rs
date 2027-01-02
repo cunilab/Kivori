@@ -9,8 +9,8 @@ use super::volume::apply_step;
 use super::{execute_volume, Outcome};
 use crate::input::LogicalInput;
 use crate::platform::VolumeBackend;
-use kivori_model::input::Direction;
-use kivori_model::presentation::ValueConfidence;
+use solmarin_model::input::Direction;
+use solmarin_model::presentation::ValueConfidence;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ValueUpdate {
@@ -146,7 +146,7 @@ impl GestureValue {
         self.abandoned = false;
     }
 
-    /// A change Kivori did not originate. Ignored while a gesture owns the preview.
+    /// A change Solmarin did not originate. Ignored while a gesture owns the preview.
     pub fn on_external_change(&mut self, percent: u8) -> Option<ValueUpdate> {
         if self.active.is_some() {
             return None;

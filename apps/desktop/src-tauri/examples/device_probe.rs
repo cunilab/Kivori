@@ -4,8 +4,8 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use kivori_model::{Capabilities, ProtocolVersion};
-use kivori_protocol::{
+use solmarin_model::{Capabilities, ProtocolVersion};
+use solmarin_protocol::{
     decode_message, encode_message, FirmwareVersion, Hello, Message, MAX_FRAME, MAX_WIRE,
     PROTOCOL_MAJOR, PROTOCOL_MINOR,
 };
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(2).as_deref() == Some("desk") {
         return probe_desk(&port_name, Forward::StatusOnly);
     }
-    // Everything the app sends after connecting (labels, mic, media, buddy settings), like the
+    // Everything the app sends after connecting (labels, mic, media, asa settings), like the
     // device thread; `desk-no-labels` leaves the control labels out to isolate them.
     if std::env::args().nth(2).as_deref() == Some("desk-full") {
         return probe_desk(&port_name, Forward::All);
@@ -28,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(2).as_deref() == Some("desk-no-labels") {
         return probe_desk(&port_name, Forward::AllButLabels);
     }
-    // Prints every input event the device sends for 20 s, or KIVORI_PROBE_SECS (turn right, then left).
+    // Prints every input event the device sends for 20 s, or SOLMARIN_PROBE_SECS (turn right, then left).
     if std::env::args().nth(2).as_deref() == Some("inputs") {
         return probe_inputs(&port_name);
     }
@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(2).as_deref() == Some("internals") {
         return probe_internals(&port_name);
     }
-    // The device thread's connect burst in one instant (state, status, media, labels, mic, buddy).
+    // The device thread's connect burst in one instant (state, status, media, labels, mic, asa).
     if std::env::args().nth(2).as_deref() == Some("desk-burst") {
         return probe_desk(&port_name, Forward::Burst);
     }
@@ -123,7 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             Message::ControlLabels(_) => "ControlLabels",
                             Message::InternalsRequest(_) => "InternalsRequest",
                             Message::Internals(_) => "Internals",
-                            Message::BuddySettings(_) => "BuddySettings",
+                            Message::AsaSettings(_) => "AsaSettings",
                             Message::MicState(_) => "MicState",
                             Message::Identity(_) => "Identity",
                             Message::BuildInfo(_) => "BuildInfo",
@@ -131,22 +131,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             Message::ProfilePick(_) => "ProfilePick",
                             Message::HoldActions(_) => "HoldActions",
                             Message::HeldTurnMode(_) => "HeldTurnMode",
-                            Message::BuoyUsage(_)
-                            | Message::BuoyAgents(_)
-                            | Message::BuoyTime(_) => {
+                            Message::BobberUsage(_)
+                            | Message::BobberAgents(_)
+                            | Message::BobberTime(_) => {
                                 packet.clear();
                                 continue;
                             }
-                            Message::BuoyAlert(_) => "BuoyAlert",
-                            Message::BuoyAction(_) => "BuoyAction",
-                            Message::BuoyResult(_) => "BuoyResult",
-                            Message::BuoySettings(_) => "BuoySettings",
-                            Message::BuoyUsageDetails(_) => "BuoyUsageDetails",
-                            Message::BuoyMedia(_) => "BuoyMedia",
-                            Message::BuoyLoad(_) => "BuoyLoad",
-                            Message::BuoyWelcome(_) => "BuoyWelcome",
-                            Message::BuoyControl(_) => "BuoyControl",
-                            Message::BuoyControlResult(_) => "BuoyControlResult",
+                            Message::BobberAlert(_) => "BobberAlert",
+                            Message::BobberAction(_) => "BobberAction",
+                            Message::BobberResult(_) => "BobberResult",
+                            Message::BobberSettings(_) => "BobberSettings",
+                            Message::BobberUsageDetails(_) => "BobberUsageDetails",
+                            Message::BobberMedia(_) => "BobberMedia",
+                            Message::BobberLoad(_) => "BobberLoad",
+                            Message::BobberWelcome(_) => "BobberWelcome",
+                            Message::BobberControl(_) => "BobberControl",
+                            Message::BobberControlResult(_) => "BobberControlResult",
                             Message::UsageScreen(_) => "UsageScreen",
                             Message::UsageMediaLevel(_) => "UsageMediaLevel",
                         }
@@ -169,14 +169,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn probe_session(port: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use kivori_desktop::device::{
+    use solmarin_desktop::device::{
         fsm::ConnectionManager,
         serial::SerialPortLink,
         session::{Session, SessionConfig},
     };
-    use kivori_desktop::orchestrator::Orchestrator;
+    use solmarin_desktop::orchestrator::Orchestrator;
     struct Trace(SerialPortLink, Vec<u8>);
-    impl kivori_desktop::device::transport::SerialLink for Trace {
+    impl solmarin_desktop::device::transport::SerialLink for Trace {
         type Error = std::io::Error;
         fn read(&mut self, bytes: &mut [u8]) -> Result<usize, Self::Error> {
             let count = self.0.read(bytes)?;
@@ -222,7 +222,7 @@ fn probe_session(port: &str) -> Result<(), Box<dyn std::error::Error>> {
             .pump(&mut link, &mut manager, &mut orchestrator)
             .map_err(|e| format!("Pump: {e:?}"))?;
         if !verified && start.elapsed() >= handshake_deadline {
-            use kivori_desktop::device::fsm::ManagerEvent;
+            use solmarin_desktop::device::fsm::ManagerEvent;
             manager.apply(ManagerEvent::HandshakeTimeout);
             manager.apply(ManagerEvent::BackoffElapsed);
             println!("Retrying the handshake after startup.");
@@ -273,14 +273,14 @@ enum Forward {
 }
 
 fn probe_desk(port: &str, forward: Forward) -> Result<(), Box<dyn std::error::Error>> {
-    use kivori_desktop::desk::DeskRuntime;
-    use kivori_desktop::device::{
+    use solmarin_desktop::desk::DeskRuntime;
+    use solmarin_desktop::device::{
         fsm::ConnectionManager,
         serial::SerialPortLink,
         session::{Session, SessionConfig},
     };
-    use kivori_desktop::orchestrator::Orchestrator;
-    use kivori_model::desk::DisplayMode;
+    use solmarin_desktop::orchestrator::Orchestrator;
+    use solmarin_model::desk::DisplayMode;
 
     let mut link = SerialPortLink::open(port)?;
     let mut session = Session::new(SessionConfig::default());
@@ -291,14 +291,14 @@ fn probe_desk(port: &str, forward: Forward) -> Result<(), Box<dyn std::error::Er
         .map_err(|e| format!("Open: {e:?}"))?;
     let built = Instant::now();
     // No main-thread runner: this probe never synthesizes input.
-    let mut desk = DeskRuntime::new(kivori_desktop::platform::os_services(None));
+    let mut desk = DeskRuntime::new(solmarin_desktop::platform::os_services(None));
     println!("OS services ready in {} ms.", built.elapsed().as_millis());
     let start = Instant::now();
     let (mut sent, mut modes) = (0, DisplayMode::ALL.into_iter().cycle());
     let mut next_mode = Duration::from_secs(1);
     let mut next_ping = Duration::from_secs(1);
     let mut connected = false;
-    let mut buddy_sent = false;
+    let mut asa_sent = false;
     while start.elapsed() < Duration::from_secs(12) {
         session
             .pump(&mut link, &mut manager, &mut orchestrator)
@@ -325,19 +325,19 @@ fn probe_desk(port: &str, forward: Forward) -> Result<(), Box<dyn std::error::Er
             println!("Mode -> {mode:?}");
         }
         let out = desk.tick(now, &mut |_| {});
-        // Like the device thread: buddy/display settings once the session has negotiated them
+        // Like the device thread: asa/display settings once the session has negotiated them
         // (in `Burst` mode only together with the first labels, as the app does).
-        if forward != Forward::StatusOnly && forward != Forward::Burst && !buddy_sent {
-            buddy_sent = session
-                .send_buddy_settings(
+        if forward != Forward::StatusOnly && forward != Forward::Burst && !asa_sent {
+            asa_sent = session
+                .send_asa_settings(
                     &mut link,
-                    kivori_model::mascot::MascotPersonality::default(),
+                    solmarin_model::mascot::MascotPersonality::default(),
                     true,
                     5,
                 )
-                .map_err(|e| format!("Buddy settings: {e:?}"))?;
-            if buddy_sent {
-                println!("Buddy settings sent at {} ms", now.as_millis());
+                .map_err(|e| format!("Asa settings: {e:?}"))?;
+            if asa_sent {
+                println!("Asa settings sent at {} ms", now.as_millis());
             }
         }
         if forward != Forward::StatusOnly {
@@ -358,16 +358,16 @@ fn probe_desk(port: &str, forward: Forward) -> Result<(), Box<dyn std::error::Er
                     .send_control_labels(&mut link, labels)
                     .map_err(|e| format!("Labels: {e:?}"))?;
                 println!("Control labels sent");
-                if forward == Forward::Burst && !buddy_sent {
-                    buddy_sent = session
-                        .send_buddy_settings(
+                if forward == Forward::Burst && !asa_sent {
+                    asa_sent = session
+                        .send_asa_settings(
                             &mut link,
-                            kivori_model::mascot::MascotPersonality::default(),
+                            solmarin_model::mascot::MascotPersonality::default(),
                             true,
                             5,
                         )
-                        .map_err(|e| format!("Buddy settings: {e:?}"))?;
-                    println!("Buddy settings sent in the burst: {buddy_sent}");
+                        .map_err(|e| format!("Asa settings: {e:?}"))?;
+                    println!("Asa settings sent in the burst: {asa_sent}");
                 }
             }
         }
@@ -406,12 +406,12 @@ fn probe_desk(port: &str, forward: Forward) -> Result<(), Box<dyn std::error::Er
 /// Records the device's input events through the production session, so a person can check which
 /// way a physical turn is reported (`Detent(Cw)` means clockwise to the firmware).
 fn probe_inputs(port: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use kivori_desktop::device::{
+    use solmarin_desktop::device::{
         fsm::ConnectionManager,
         serial::SerialPortLink,
         session::{Session, SessionConfig},
     };
-    use kivori_desktop::orchestrator::Orchestrator;
+    use solmarin_desktop::orchestrator::Orchestrator;
 
     let mut link = SerialPortLink::open(port)?;
     let mut session = Session::new(SessionConfig::default());
@@ -424,7 +424,7 @@ fn probe_inputs(port: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut next_ping = Duration::from_secs(1);
     let mut announced = false;
     let (mut cw, mut ccw) = (0i32, 0i32);
-    let secs = std::env::var("KIVORI_PROBE_SECS")
+    let secs = std::env::var("SOLMARIN_PROBE_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(20);
@@ -438,8 +438,12 @@ fn probe_inputs(port: &str) -> Result<(), Box<dyn std::error::Error>> {
         }
         for event in session.take_input_events() {
             match event.kind {
-                kivori_protocol::InputKind::Detent(kivori_model::input::Direction::Cw) => cw += 1,
-                kivori_protocol::InputKind::Detent(kivori_model::input::Direction::Ccw) => ccw += 1,
+                solmarin_protocol::InputKind::Detent(solmarin_model::input::Direction::Cw) => {
+                    cw += 1
+                }
+                solmarin_protocol::InputKind::Detent(solmarin_model::input::Direction::Ccw) => {
+                    ccw += 1
+                }
                 _ => {}
             }
             println!(
@@ -462,15 +466,15 @@ fn probe_inputs(port: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Prints the device's load figures once a second for `KIVORI_PROBE_SECS` (default 12) and their
+/// Prints the device's load figures once a second for `SOLMARIN_PROBE_SECS` (default 12) and their
 /// average, so a firmware change can be measured on the real unit without the app.
 fn probe_internals(port: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use kivori_desktop::device::{
+    use solmarin_desktop::device::{
         fsm::ConnectionManager,
         serial::SerialPortLink,
         session::{Session, SessionConfig},
     };
-    use kivori_desktop::orchestrator::Orchestrator;
+    use solmarin_desktop::orchestrator::Orchestrator;
 
     let mut link = SerialPortLink::open(port)?;
     let mut session = Session::new(SessionConfig::default());
@@ -479,7 +483,7 @@ fn probe_internals(port: &str) -> Result<(), Box<dyn std::error::Error>> {
     session
         .open(&mut link, &mut manager)
         .map_err(|e| format!("Open: {e:?}"))?;
-    let secs = std::env::var("KIVORI_PROBE_SECS")
+    let secs = std::env::var("SOLMARIN_PROBE_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(12);

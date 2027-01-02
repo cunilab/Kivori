@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kivori_model::picker::PICKER_PINNED_MAX;
-use kivori_protocol::buoy::displays::DisplaySettings as UsageDisplaySettings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use solmarin_model::picker::PICKER_PINNED_MAX;
+use solmarin_protocol::bobber::displays::DisplaySettings as UsageDisplaySettings;
 
+use super::legacy_names;
 use super::migrate::{migrate, take_test_build_section, LoadError, TEST_BUILD_VERSION};
 use super::profiles;
 use super::resolve::{canonical_macro, full_override, resolve};
@@ -24,9 +25,6 @@ use crate::identity::DeviceIdentity;
 const FILE: &str = "config.json";
 const TMP: &str = "config.json.tmp";
 const BEFORE_RESET: &str = "config.before-reset.json";
-/// App identifiers Kivori used before; each one's data folder sits beside the current one. It was
-/// `id.immer.kivori` until 2026-10-30.
-const EARLIER_IDENTIFIERS: [&str; 1] = ["id.immer.kivori"];
 /// Serialized file limit, including formatting and the final newline, shared by reads and writes.
 const MAX_BYTES: u64 = 256 * 1024;
 /// How many quarantined `config.*-*.json` files are kept.
@@ -88,7 +86,8 @@ impl DeviceSelection {
                 return Err(LoadError::Newer(u32::try_from(version).unwrap_or(u32::MAX)));
             }
         }
-        let selection: Self = serde_json::from_value(raw).map_err(|_| LoadError::Corrupt)?;
+        let mut selection: Self = serde_json::from_value(raw).map_err(|_| LoadError::Corrupt)?;
+        legacy_names::renew_product(&mut selection.product);
         if selection.version != DEVICE_SELECTION_VERSION || selection.product.is_empty() {
             return Err(LoadError::Corrupt);
         }
@@ -112,7 +111,7 @@ struct UsageDisplay {
 pub enum ConfigNotice {
     /// The file was unreadable or invalid; it was set aside and defaults are in use.
     RecoveredCorrupt,
-    /// The file came from a newer Kivori; it was set aside and defaults are in use.
+    /// The file came from a newer Solmarin; it was set aside and defaults are in use.
     RecoveredNewerVersion,
     /// Older settings were converted for use and the original was backed up.
     Migrated,
@@ -256,7 +255,7 @@ impl ConfigStore {
         let mut moved = None;
         let path = dir.join(FILE);
         // A valid file written before the `onboarding` field existed belongs to someone who has
-        // already been using Kivori: they are not sent through first-run setup. (A file that is
+        // already been using Solmarin: they are not sent through first-run setup. (A file that is
         // recovered as corrupt, or from a newer build, falls back to defaults and shows it once.)
         let mut predates_onboarding = false;
         let loaded = match read(&path) {
@@ -268,6 +267,7 @@ impl ConfigStore {
             Read::Bytes(bytes) => serde_json::from_slice::<Value>(&bytes)
                 .map_err(|_| LoadError::Corrupt)
                 .and_then(|mut raw| {
+                    legacy_names::renew_config(&mut raw);
                     predates_onboarding = raw.get("onboarding").is_none();
                     let section = take_test_build_section(&mut raw);
                     match (migrate(raw), section) {
@@ -729,25 +729,6 @@ impl ConfigStore {
     }
 }
 
-/// Copies `config.json` from an earlier identifier's data folder into `dir` once, when `dir` has
-/// none, so renaming the app identifier keeps people's settings; [`ConfigStore::open`] then loads
-/// (and if needed migrates) it as usual. The earlier folder is left as it was, so an older build
-/// still finds its own settings. Returns whether settings were adopted.
-pub fn adopt_earlier_config(dir: &Path) -> bool {
-    if !matches!(read(&dir.join(FILE)), Read::Missing) {
-        return false;
-    }
-    let Some(parent) = dir.parent() else {
-        return false;
-    };
-    EARLIER_IDENTIFIERS
-        .iter()
-        .any(|id| match read(&parent.join(id).join(FILE)) {
-            Read::Bytes(bytes) => write_atomic(dir, CONFIG, &bytes).is_ok(),
-            Read::Missing | Read::Unreadable => false,
-        })
-}
-
 fn read(path: &Path) -> Read {
     match fs::metadata(path) {
         Err(error)
@@ -878,54 +859,6 @@ fn prune(stem: &str, dir: &Path, preserved: &Path) {
 mod tests {
     use super::*;
 
-    /// `<root>/<current>` beside `<root>/id.immer.kivori` holding `bytes` (if any).
-    fn identifier_dirs(earlier: Option<&[u8]>) -> (tempfile::TempDir, PathBuf, PathBuf) {
-        let root = tempfile::tempdir().unwrap();
-        let old = root.path().join(EARLIER_IDENTIFIERS[0]);
-        if let Some(bytes) = earlier {
-            fs::create_dir_all(&old).unwrap();
-            fs::write(old.join(FILE), bytes).unwrap();
-        }
-        let current = root.path().join("id.cunilab.kivori");
-        (root, current, old)
-    }
-
-    #[test]
-    fn settings_from_the_earlier_identifier_are_adopted_once_and_left_in_place() {
-        let saved = br#"{"version":1,"onboarding":{"completed":true}}"#;
-        let (_root, current, old) = identifier_dirs(Some(saved));
-        assert!(adopt_earlier_config(&current));
-        assert_eq!(fs::read(current.join(FILE)).unwrap(), saved);
-        assert_eq!(
-            fs::read(old.join(FILE)).unwrap(),
-            saved,
-            "earlier folder untouched"
-        );
-        let store = ConfigStore::open(&current);
-        assert!(
-            store.file().onboarding.completed,
-            "adopted settings load normally"
-        );
-        assert_eq!(store.file().version, super::super::CONFIG_VERSION);
-        assert_eq!(fs::read(current.join("config.v1.bak")).unwrap(), saved);
-        let migrated = fs::read(current.join(FILE)).unwrap();
-        // Once the current folder has settings, the earlier ones never overwrite them again.
-        fs::write(old.join(FILE), b"{}").unwrap();
-        assert!(!adopt_earlier_config(&current));
-        assert_eq!(fs::read(current.join(FILE)).unwrap(), migrated);
-    }
-
-    #[test]
-    fn nothing_is_adopted_without_usable_earlier_settings() {
-        let (_root, current, _old) = identifier_dirs(None);
-        assert!(!adopt_earlier_config(&current));
-        assert!(!current.join(FILE).exists());
-        let too_big = vec![b' '; usize::try_from(MAX_BYTES).unwrap() + 1];
-        let (_root, current, _old) = identifier_dirs(Some(&too_big));
-        assert!(!adopt_earlier_config(&current));
-        assert!(!current.join(FILE).exists());
-    }
-
     fn fail_backup(backup: Backup, document: Document, dir: &Path) -> io::Result<()> {
         backup.preserve_with(
             document,
@@ -939,7 +872,7 @@ mod tests {
     fn migrated(raw: Value) -> Result<(ConfigFile, Option<u32>), LoadError> {
         let mut file: ConfigFile = serde_json::from_value(raw).map_err(|_| LoadError::Corrupt)?;
         file.version = super::super::CONFIG_VERSION;
-        file.buddy.intensity = super::super::Intensity::High;
+        file.asa.intensity = super::super::Intensity::High;
         Ok((file, Some(1)))
     }
 
@@ -975,7 +908,7 @@ mod tests {
                     Some("backupFailed")
                 );
                 let cache = store.resolved();
-                let next = store.edited(|f| f.buddy.reactions = false);
+                let next = store.edited(|f| f.asa.reactions = false);
                 // The source remains unavailable on retry, while its bytes stay safely in the rig.
                 let parked = dir.path().join("parked-original");
                 fs::rename(&path, &parked).unwrap();
@@ -1016,7 +949,7 @@ mod tests {
             fs::write(dir.path().join("config.v1.bak"), b"earlier original").unwrap();
             let mut store = ConfigStore::open_with(dir.path(), migrated, fail_backup);
             assert_eq!(fs::read(&path).unwrap(), original);
-            assert_eq!(store.file().buddy.intensity, super::super::Intensity::High);
+            assert_eq!(store.file().asa.intensity, super::super::Intensity::High);
             assert_eq!(store.notice(), Some(ConfigNotice::BackupFailed));
             let next = store.file().clone();
             let parked = dir.path().join("parked-original");
@@ -1077,7 +1010,7 @@ mod tests {
                 .file()
                 .onboarding
                 .accessibility_asked,
-            "Reset all settings does not make Kivori ask again"
+            "Reset all settings does not make Solmarin ask again"
         );
     }
 

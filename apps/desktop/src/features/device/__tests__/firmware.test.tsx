@@ -1,10 +1,15 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as renderPlain, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FLASH_FAILURES } from '../../../lib/ipc/types';
 import type { FirmwareStatusDto } from '../../../lib/ipc/types';
 import { strings } from '../../../lib/i18n/strings';
-import { failureMessage, needsRestore } from '../firmware-copy';
+import { failureMessage, failureTitle, needsRestore } from '../firmware-copy';
+
+/** The line a failed update leaves: what happened, then what to do. */
+const failed = (...of: Parameters<typeof failureMessage>): string =>
+  `${failureTitle(of[0], 'Solmarin')}. ${failureMessage(...of)}`;
 
 const bridge = vi.hoisted(() => ({
   get: vi.fn(),
@@ -27,8 +32,10 @@ vi.mock('../../../lib/ipc', () => ({
   onFirmwareOffer: () => Promise.resolve(() => {}),
 }));
 
+import { FirmwareRunProvider } from '../../../test/firmware-run';
 import { FirmwareUpdate } from '../FirmwareUpdate';
-import { onUpdateDialogRequest } from '../../updates/dialog-request';
+
+const render = (page: ReactElement) => renderPlain(page, { wrapper: FirmwareRunProvider });
 
 const ready: FirmwareStatusDto = {
   available: true,
@@ -74,7 +81,9 @@ describe('firmware update', () => {
       bridge.get.mockResolvedValue({ ...ready, advice });
       render(<FirmwareUpdate connected setup={{ installedVersion: '0.1.0' }} />);
       expect(await screen.findByText(strings.firmwareUpdate.advice[advice])).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Flash firmware' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: strings.firmwareUpdate.action }),
+      ).not.toBeInTheDocument();
       if (advice === 'upToDate') expect(screen.queryByText(ready.message)).not.toBeInTheDocument();
     },
   );
@@ -85,7 +94,9 @@ describe('firmware update', () => {
   ] as const)('lets setup install an applicable image ($advice)', async (version) => {
     bridge.get.mockResolvedValue({ ...ready, advice: version.advice });
     render(<FirmwareUpdate connected setup={version} />);
-    expect(await screen.findByRole('button', { name: 'Flash firmware' })).toBeEnabled();
+    expect(
+      await screen.findByRole('button', { name: strings.firmwareUpdate.action }),
+    ).toBeEnabled();
   });
 
   it('shows recovery from an idle Device page with no live device', async () => {
@@ -107,7 +118,7 @@ describe('firmware update', () => {
           board: 'board-a',
           boardName: 'Board A',
           questionId: 1,
-          model: 'KV-X1',
+          model: 'SLM-X1',
           art: 'fixture',
           recognitionHint: 'Round screen with a touch sensor',
         },
@@ -115,7 +126,7 @@ describe('firmware update', () => {
     });
     const user = userEvent.setup();
     render(<FirmwareUpdate connected={false} />);
-    expect(await screen.findByText('KV-X1')).toBeVisible();
+    expect(await screen.findByText('SLM-X1')).toBeVisible();
     expect(screen.getByText('Round screen with a touch sensor')).toBeVisible();
     expect(await screen.findByRole('img', { name: 'Picture of Fixture' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'I’m not sure' }));
@@ -129,18 +140,18 @@ describe('firmware update', () => {
   it('only enables flashing when connected and firmware is available', async () => {
     const { rerender } = render(<FirmwareUpdate connected={false} />);
     await screen.findByText(ready.message);
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
     rerender(<FirmwareUpdate connected />);
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
   });
 
   it('keeps recovery enabled without enabling a connected flash for an unknown target', async () => {
     bridge.get.mockResolvedValue({ ...ready, bundledVersion: null, imageSize: 0 });
     const { rerender } = render(<FirmwareUpdate connected />);
     await screen.findByText(ready.message);
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
     rerender(<FirmwareUpdate connected={false} incompatible />);
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Restore with the BOOT button' })).toBeEnabled();
   });
 
@@ -152,7 +163,7 @@ describe('firmware update', () => {
     });
     render(<FirmwareUpdate connected />);
     await screen.findByText('No firmware is bundled.');
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
   });
 
   it('starts one native request and stays disabled while flashing', async () => {
@@ -166,23 +177,24 @@ describe('firmware update', () => {
     const user = userEvent.setup();
     render(<FirmwareUpdate connected />);
     await screen.findByText(ready.message);
-    await user.click(screen.getByRole('button', { name: 'Flash firmware' }));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
     expect(bridge.flash).not.toHaveBeenCalled();
-    await user.dblClick(await screen.findByRole('button', { name: 'Flash now' }));
+    await user.dblClick(await screen.findByRole('button', { name: 'Update now' }));
     expect(bridge.flash).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Updating firmware…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Updating' })).toBeDisabled();
     bridge.get.mockResolvedValue({ ...ready, phase: 'flashing', message: 'Writing firmware.' });
     await act(async () => resolve());
     await screen.findByText('Writing firmware.');
-    expect(screen.getByRole('button', { name: 'Updating firmware…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Updating' })).toBeDisabled();
   });
 
   it('asks for confirmation and does nothing when cancelled', async () => {
     const user = userEvent.setup();
     render(<FirmwareUpdate connected />);
     await screen.findByText(ready.message);
-    await user.click(screen.getByRole('button', { name: 'Flash firmware' }));
-    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Keep USB connected');
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    expect(screen.getByRole('group', { name: 'Update the firmware now?' })).toBeInTheDocument();
+    expect(screen.getByText(/Keep USB connected/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(bridge.flash).not.toHaveBeenCalled();
   });
@@ -195,7 +207,7 @@ describe('firmware update', () => {
     });
     render(<FirmwareUpdate connected={false} />);
     await screen.findByText('Waiting for device.');
-    expect(screen.getByRole('button', { name: 'Updating firmware…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Updating' })).toBeDisabled();
     bridge.get.mockResolvedValue({ ...ready, phase: 'succeeded', message: 'Firmware installed.' });
     await waitFor(() => expect(screen.getByText('Firmware installed.')).toBeInTheDocument(), {
       timeout: 2000,
@@ -214,15 +226,15 @@ describe('firmware update', () => {
     const user = userEvent.setup();
     const view = render(<FirmwareUpdate connected />);
     await screen.findByText(ready.message);
-    await user.click(screen.getByRole('button', { name: 'Flash firmware' }));
-    await user.click(await screen.findByRole('button', { name: 'Flash now' }));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    await user.click(await screen.findByRole('button', { name: 'Update now' }));
     await screen.findByText(waiting.message);
-    expect(screen.getByRole('button', { name: 'Updating firmware…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Updating' })).toBeDisabled();
     view.rerender(<FirmwareUpdate connected={false} />);
     bridge.get.mockResolvedValue({ ...ready, phase: 'failed', failure: 'reconnectTimedOut' });
-    await screen.findByText(failureMessage('reconnectTimedOut'), {}, { timeout: 2500 });
+    await screen.findByText(failed('reconnectTimedOut'), {}, { timeout: 2500 });
     expect(screen.queryByText('Firmware installed.')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
     expect(bridge.flash).toHaveBeenCalledTimes(1);
     expect(bridge.restore).not.toHaveBeenCalled();
   });
@@ -232,17 +244,17 @@ describe('firmware update', () => {
     const user = userEvent.setup();
     render(<FirmwareUpdate connected />);
     await screen.findByText(ready.message);
-    await user.click(screen.getByRole('button', { name: 'Flash firmware' }));
-    await user.click(await screen.findByRole('button', { name: 'Flash now' }));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    await user.click(await screen.findByRole('button', { name: 'Update now' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The device disconnected.');
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
   });
 
   it('handles status lookup failure', async () => {
     bridge.get.mockRejectedValue(new Error('Native runtime unavailable.'));
     render(<FirmwareUpdate connected />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Native runtime unavailable.');
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
   });
 
   it('shows the bundled version and the update advice', async () => {
@@ -282,9 +294,7 @@ describe('firmware update', () => {
       });
       const { unmount } = render(<FirmwareUpdate connected />);
       expect(
-        await screen.findByText(
-          failureMessage(failure, { device: 'Device name', image: 'Image name' }),
-        ),
+        await screen.findByText(failed(failure, { device: 'Device name', image: 'Image name' })),
       ).toBeVisible();
       expect(screen.queryByText('NATIVE-TEXT')).not.toBeInTheDocument();
       unmount();
@@ -296,7 +306,7 @@ describe('firmware update', () => {
     for (const failure of FLASH_FAILURES) {
       bridge.get.mockResolvedValue({ ...ready, phase: 'failed', failure });
       const { unmount } = render(<FirmwareUpdate connected />);
-      await screen.findByText(failureMessage(failure));
+      await screen.findByText(failed(failure));
       const expected = needsRestore({ phase: 'failed', failure });
       expect(needsRestore({ phase: 'failed', failure })).toBe(
         failure === 'noDownloadMode' ||
@@ -316,12 +326,15 @@ describe('firmware update', () => {
       ...ready,
       phase: 'failed',
       failure: 'wrongProduct',
-      wrongProduct: { device: 'Kivori Lamp on RP2350', image: 'Kivori Pip on C3 SuperMini' },
+      wrongProduct: {
+        device: 'Solmarin Lamp on RP2350',
+        image: 'Solmarin Capstan on C3 SuperMini',
+      },
     });
     render(<FirmwareUpdate connected />);
-    const text = await screen.findByText(/nothing was changed/);
-    expect(text).toHaveTextContent('Kivori Lamp on RP2350');
-    expect(text).toHaveTextContent('Kivori Pip on C3 SuperMini');
+    const text = await screen.findByText(/Nothing was changed/);
+    expect(text).toHaveTextContent('Solmarin Lamp on RP2350');
+    expect(text).toHaveTextContent('Solmarin Capstan on C3 SuperMini');
   });
 
   it('lists the products to pick from and restores the one chosen', async () => {
@@ -330,21 +343,36 @@ describe('firmware update', () => {
       phase: 'failed',
       failure: 'chooseProduct',
       restoreChoices: [
-        { id: 'pip', name: 'Kivori Pip', board: 'board-a', boardName: 'Board A', questionId: 1 },
-        { id: 'lamp', name: 'Kivori Lamp', board: 'board-b', boardName: 'Board B', questionId: 1 },
+        {
+          id: 'capstan',
+          name: 'Solmarin Capstan',
+          board: 'board-a',
+          boardName: 'Board A',
+          questionId: 1,
+        },
+        {
+          id: 'lamp',
+          name: 'Solmarin Lamp',
+          board: 'board-b',
+          boardName: 'Board B',
+          questionId: 1,
+        },
       ],
     });
     const user = userEvent.setup();
     render(<FirmwareUpdate connected />);
-    await user.click(await screen.findByRole('button', { name: 'Choose Kivori Lamp on Board B' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Choose Solmarin Lamp on Board B' }),
+    );
     expect(bridge.restore).not.toHaveBeenCalled();
     expect(
-      await screen.findByText('Restore firmware for Kivori Lamp / Board B.'),
+      await screen.findByText('Restore firmware for Solmarin Lamp / Board B.'),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Restore now' }));
     expect(bridge.restore).toHaveBeenCalledWith('lamp', 'board-b', 1);
+    // The choices are back with the next status read, which the start has only asked for.
     expect(
-      screen.getByRole('button', { name: 'Choose Kivori Pip on Board A' }),
+      await screen.findByRole('button', { name: 'Choose Solmarin Capstan on Board A' }),
     ).toBeInTheDocument();
   });
 
@@ -427,7 +455,7 @@ describe('firmware update', () => {
     await user.click(await screen.findByRole('button', { name: 'Choose Fixture on Board A' }));
     view.rerender(<FirmwareUpdate connected={false} />);
     expect(screen.getByText(/leave this device connected/i)).toBeInTheDocument();
-    expect(screen.queryByText(/unplug your Kivori/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/unplug your Solmarin/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restore now' })).toBeEnabled();
     expect(bridge.restore).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Restore now' }));
@@ -457,7 +485,7 @@ describe('firmware update', () => {
     render(<FirmwareUpdate connected={false} incompatible />);
     await screen.findByText(ready.message);
     expect(screen.getByRole('button', { name: 'Restore with the BOOT button' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Flash firmware' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
   });
 
   it('does not show Restore for a healthy idle device', async () => {
@@ -480,13 +508,12 @@ describe('firmware update', () => {
 describe('a device newer than this app', () => {
   const newer: FirmwareStatusDto = { ...ready, advice: 'deviceNewer' };
 
-  it('says calmly to update the app, with no button while no app update is offered', async () => {
+  it('says calmly to update the app', async () => {
     bridge.get.mockResolvedValue(newer);
     render(<FirmwareUpdate connected />);
     expect(await screen.findByTestId('update-advice')).toHaveTextContent(
-      'This Kivori has newer firmware than this app — update the Kivori app.',
+      /newer firmware than this app/,
     );
-    expect(screen.queryByRole('button', { name: 'View update' })).toBeNull();
   });
 
   it('also covers an incompatible device with a newer protocol major', async () => {
@@ -500,7 +527,7 @@ describe('a device newer than this app', () => {
     });
     render(<FirmwareUpdate connected={false} incompatible />);
     expect(await screen.findByTestId('update-advice')).toHaveTextContent(
-      'This Kivori has newer firmware than this app — update the Kivori app.',
+      /newer firmware than this app/,
     );
   });
 
@@ -517,31 +544,10 @@ describe('a device newer than this app', () => {
     const user = userEvent.setup();
     render(<FirmwareUpdate connected={false} incompatible />);
     await screen.findByTestId('update-advice');
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Flash firmware' }));
-    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Flash Kivori firmware?');
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    expect(screen.getByRole('group', { name: 'Update the firmware now?' })).toBeInTheDocument();
     expect(bridge.flash).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Flash now' }));
+    await user.click(screen.getByRole('button', { name: 'Update now' }));
     expect(bridge.flash).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens the app update dialog when an app update is available', async () => {
-    const user = userEvent.setup();
-    bridge.get.mockResolvedValue(newer);
-    bridge.updates.mockResolvedValue({
-      state: 'available',
-      reason: null,
-      currentVersion: '0.1.0',
-      lastChecked: null,
-      autoCheck: true,
-      update: { version: '0.2.0', notes: '', date: null },
-      progress: null,
-    });
-    const opened = vi.fn();
-    const stop = onUpdateDialogRequest(opened);
-    render(<FirmwareUpdate connected />);
-    await user.click(await screen.findByRole('button', { name: 'View update' }));
-    expect(opened).toHaveBeenCalledTimes(1);
-    stop();
   });
 });

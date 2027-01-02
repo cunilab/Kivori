@@ -6,10 +6,10 @@ use std::sync::OnceLock;
 
 use super::Foreground;
 
-/// Kivori's own bundle identifier (`identifier` in `tauri.conf.json`), lowercase.
-const OWN_BUNDLE_ID: &str = "id.cunilab.kivori";
+/// Solmarin's own bundle identifier (`identifier` in `tauri.conf.json`), lowercase.
+const OWN_BUNDLE_ID: &str = "id.cunilab.solmarin";
 
-/// Whether foreground `id` is Kivori's own window: a user clicking inside Kivori makes Kivori the
+/// Whether foreground `id` is Solmarin's own window: a user clicking inside Solmarin makes Solmarin the
 /// foreground app, which is never an app to build a profile for.
 pub fn is_own_app(id: &str) -> bool {
     static EXE: OnceLock<Option<String>> = OnceLock::new();
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_elevated_foreground_is_protected_only_when_kivori_is_not() {
+    fn windows_elevated_foreground_is_protected_only_when_solmarin_is_not() {
         let exe = r"C:\Windows\regedit.exe";
         assert_eq!(
             classify_windows(exe, Some(true), false),

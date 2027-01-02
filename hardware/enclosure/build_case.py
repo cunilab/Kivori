@@ -1,4 +1,4 @@
-"""Kivori enclosure: parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
+"""Solmarin enclosure: parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
 
 Run it inside FreeCAD (GUI Python console, the FreeCAD MCP, or freecadcmd):
 
@@ -168,7 +168,7 @@ UNDER_CLR = 0.3             # face openings behind the visor are this much bigge
 FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 TEXT_D = 0.4
 
-DOC_NAME = "KivoriCase"
+DOC_NAME = "SolmarinCase"
 EXPORT = True
 
 # ---------------------------------------------------------------------------------------------
@@ -553,8 +553,8 @@ def make_back_plate():
     under = []  # desk-side details, mirrored so they read correctly with the case turned over
     for (fx, fy) in ((10, 10), (W - 10, 10), (10, H_DESK - 10), (W - 10, H_DESK - 10)):
         under.append(cyl(FOOT_D, fx, fy, zb - 1, zb + FOOT_DEPTH))
-    for t in (text_solid("KIVORI", W / 2, H_DESK / 2 + 3.0, 7.0, zb - 0.1, TEXT_D + 0.1, mirror=True),
-              text_solid("DESK BUDDY   USB-C 5V", W / 2, H_DESK / 2 - 6.0, 2.4, zb - 0.1, TEXT_D + 0.1, mirror=True)):
+    for t in (text_solid("SOLMARIN", W / 2, H_DESK / 2 + 3.0, 7.0, zb - 0.1, TEXT_D + 0.1, mirror=True),
+              text_solid("DESK ASA   USB-C 5V", W / 2, H_DESK / 2 - 6.0, 2.4, zb - 0.1, TEXT_D + 0.1, mirror=True)):
         if t:
             under.append(t)
     sa, ca = math.sin(ALPHA), math.cos(ALPHA)
@@ -638,7 +638,7 @@ def make_carrier():
 
     # labels engraved on the back, mirrored so they read correctly from behind
     by = SM[1] / 2 + SM_RECESS_CLR
-    labels = [("ESP32-C3", SM_X, sm_c[1] - by - 3.0, 2.2), ("KIVORI PROTO v2", 30.0, 60.0, 2.6)]
+    labels = [("ESP32-C3", SM_X, sm_c[1] - by - 3.0, 2.2), ("SOLMARIN PROTO v2", 30.0, 60.0, 2.6)]
     for n, (x, y) in disp_pins.items():
         labels.append((n, x - DISP_HEADER_SIDE * 5.0, y, 1.6))
     for n, (x, y) in enc_pins.items():
@@ -859,7 +859,7 @@ def export(doc, here):
     comp = Part.makeCompound(section)
     comp.translate(V(0, 0, -zc))
     write_dxf(comp, os.path.join(exp, "pcb-outline.dxf"))
-    doc.saveAs(os.path.join(here, "kivori-case.FCStd"))
+    doc.saveAs(os.path.join(here, "solmarin-case.FCStd"))
 
 
 def main():

@@ -2,12 +2,15 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Toaster } from '@kivori/ui/components/sonner';
-import { TooltipProvider } from '@kivori/ui/components/tooltip';
-import { useConfig, useConnectionStatus, useUpdateAvailable } from '@/hooks/use-kivori';
+import { Toaster } from '@solmarin/ui/components/sonner';
+import { TooltipProvider } from '@solmarin/ui/components/tooltip';
+import { useConfig, useConnectionStatus, useUpdateAvailable } from '@/hooks/use-solmarin';
 import * as ipc from '@/lib/ipc';
 import { PROFILE_LIMITS } from '@/lib/ipc/types';
 import { format, strings } from '@/lib/i18n/strings';
+import { useProduct } from '../../desk/use-product';
+import { listNames } from '../../desk/model';
+import { FirmwareRunProvider } from '@/test/firmware-run';
 import { Onboarding } from '../Onboarding';
 import { USE_CASES } from '../steps/UseCase';
 
@@ -17,12 +20,16 @@ function Harness({ onComplete }: { onComplete: () => Promise<void> }): ReactElem
   const updateAvailable = useUpdateAvailable(connection);
   return (
     <TooltipProvider>
-      <Onboarding
-        connection={connection}
-        config={config}
-        updateAvailable={updateAvailable}
-        onComplete={onComplete}
-      />
+      <FirmwareRunProvider>
+        <Onboarding
+          connection={connection}
+          config={config}
+          desk={null}
+          product={useProduct(connection)}
+          updateAvailable={updateAvailable}
+          onComplete={onComplete}
+        />
+      </FirmwareRunProvider>
       <Toaster />
     </TooltipProvider>
   );
@@ -31,20 +38,13 @@ function Harness({ onComplete }: { onComplete: () => Promise<void> }): ReactElem
 const useCase = (key: (typeof USE_CASES)[number]['key']): (typeof USE_CASES)[number] =>
   USE_CASES.find((item) => item.key === key)!;
 
-/** Connected setup, stopped on the use-case step (after the tour, before customize). */
+/** Connected setup, stopped on the use-case step . */
 async function openUseCase(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   history.replaceState({}, '', '/?mock=connected&onboarding');
   render(<Harness onComplete={() => Promise.resolve()} />);
-  await user.click(await screen.findByRole('button', { name: 'Get started' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
-  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(await screen.findByRole('button', { name: 'Continue' }));
   expect(
-    await screen.findByRole('heading', { level: 1, name: 'Try your Kivori' }),
-  ).toBeInTheDocument();
-  expect(screen.getByText('Step 3 of 6')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Continue' }));
-  expect(
-    await screen.findByRole('heading', { level: 1, name: 'How will you use Kivori?' }),
+    await screen.findByRole('heading', { level: 1, name: 'What will you use it for?' }),
   ).toBeInTheDocument();
   await waitFor(() => expect(screen.getByTestId('usecase-everyday')).toBeEnabled());
 }
@@ -59,21 +59,21 @@ afterEach(() => {
 });
 
 describe('use-case step', () => {
-  it('sits after the tour and before customize, and the progress total is one higher', async () => {
+  it('comes after plugging in and before the rest', async () => {
     const user = userEvent.setup();
     await openUseCase(user);
-    expect(screen.getByText('Step 4 of 6')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Skip this step' })).not.toBeInTheDocument();
+    expect(screen.getByText('Step 2 of 4')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go on without it' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
 
     const config = await ipc.getConfig();
     for (const item of USE_CASES) {
       const card = screen.getByTestId(`usecase-${item.key}`);
       expect(card).toHaveTextContent(item.name);
-      const listed = item.profiles
-        .map((id) => config.profiles.find((profile) => profile.id === id)?.name)
-        .join(', ');
-      expect(card).toHaveTextContent(listed);
+      const listed = config.profiles
+        .filter(({ id }) => (item.profiles as readonly string[]).includes(id))
+        .map(({ name }) => name);
+      expect(card).toHaveTextContent(listNames(listed, 5));
     }
     const names = config.profiles
       .filter((profile) => profile.inPinCycle)
@@ -87,7 +87,7 @@ describe('use-case step', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Make it yours' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Step 5 of 6')).toBeInTheDocument();
+    expect(screen.getByText('Step 3 of 4')).toBeInTheDocument();
   });
 
   it('turns on only the profiles in the card that are not on the device yet', async () => {
@@ -108,7 +108,7 @@ describe('use-case step', () => {
     expect(pin.mock.calls.map((call) => call[0])).toEqual([...missing]);
     expect(pin.mock.calls.every((call) => call[1] === true)).toBe(true);
     await waitFor(() =>
-      expect(screen.getByTestId('usecase-coding')).toHaveAttribute('aria-pressed', 'true'),
+      expect(screen.getByTestId('usecase-coding')).toHaveAttribute('aria-checked', 'true'),
     );
   });
 
@@ -124,12 +124,12 @@ describe('use-case step', () => {
 
     await openUseCase(user);
     const card = screen.getByTestId('usecase-everyday');
-    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(card).toHaveAttribute('aria-checked', 'true');
     const pin = vi.spyOn(ipc, 'setProfilePinCycle');
     await user.click(card);
     await waitFor(() => expect(pin).toHaveBeenCalledTimes(everyday.profiles.length));
     expect(pin.mock.calls).toEqual(everyday.profiles.map((id) => [id, false]));
-    await waitFor(() => expect(card).toHaveAttribute('aria-pressed', 'false'));
+    await waitFor(() => expect(card).toHaveAttribute('aria-checked', 'false'));
   });
 
   it('does nothing and explains the limit when the device cannot hold the card', async () => {
@@ -152,10 +152,10 @@ describe('use-case step', () => {
     await openUseCase(user);
     const pin = vi.spyOn(ipc, 'setProfilePinCycle');
     const card = screen.getByTestId('usecase-video');
-    expect(card).toHaveAttribute('aria-pressed', 'false');
+    expect(card).toHaveAttribute('aria-checked', 'false');
     await user.click(card);
     expect(pin).not.toHaveBeenCalled();
-    expect(card).toHaveAttribute('aria-pressed', 'false');
+    expect(card).toHaveAttribute('aria-checked', 'false');
     expect(
       await screen.findByText(
         format(strings.onboarding.usecase.limit, { max: PROFILE_LIMITS.pinned }),
@@ -164,29 +164,20 @@ describe('use-case step', () => {
   });
 });
 
-describe('buddy personality', () => {
-  it('saves the chosen intensity and marks that card', async () => {
+describe('asa personality', () => {
+  it('saves how lively it is as soon as that is chosen', async () => {
     const user = userEvent.setup();
     await openUseCase(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Make it yours' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Buddy personality' })).toBeInTheDocument();
-    expect(screen.getByTestId('personality-normal')).toHaveAttribute('aria-checked', 'true');
+    const choice = (name: string) => screen.getByRole('button', { name });
+    expect(choice('Cozy')).toHaveAttribute('aria-pressed', 'true');
 
-    const save = vi.spyOn(ipc, 'setBuddySettings');
-    const playful = screen.getByTestId('personality-high');
-    expect(playful).toHaveAttribute('aria-checked', 'false');
-    await user.click(playful);
-    await waitFor(() => expect(playful).toHaveAttribute('aria-checked', 'true'));
+    const save = vi.spyOn(ipc, 'setAsaSettings');
+    await user.click(choice('Playful'));
+    await waitFor(() => expect(choice('Playful')).toHaveAttribute('aria-pressed', 'true'));
     expect(save).toHaveBeenCalledWith(true, 'high');
-
-    playful.focus();
-    await user.keyboard('{ArrowLeft}');
-    await waitFor(() =>
-      expect(screen.getByTestId('personality-normal')).toHaveAttribute('aria-checked', 'true'),
-    );
-    expect(save).toHaveBeenLastCalledWith(true, 'normal');
   });
 });

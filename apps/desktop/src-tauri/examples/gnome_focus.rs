@@ -1,7 +1,7 @@
 //! Live GNOME diagnostic; installation requires an explicit --install argument.
 #[cfg(target_os = "linux")]
 fn main() {
-    use kivori_desktop::platform::linux::gnome;
+    use solmarin_desktop::platform::linux::gnome;
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .try_init();

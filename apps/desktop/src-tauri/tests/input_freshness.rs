@@ -5,18 +5,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kivori_desktop::activity::{ActivityEventKind, SessionActivity};
-use kivori_desktop::desk::DeskRuntime;
-use kivori_desktop::input::{DeviceClock, Freshness, LogicalInput};
-use kivori_desktop::platform::system::NoSystemProbe;
-use kivori_desktop::platform::{
+use solmarin_desktop::activity::{ActivityEventKind, SessionActivity};
+use solmarin_desktop::desk::DeskRuntime;
+use solmarin_desktop::input::{DeviceClock, Freshness, LogicalInput};
+use solmarin_desktop::platform::system::NoSystemProbe;
+use solmarin_desktop::platform::{
     FakeAppVolumeBackend, FakeForeground, FakeInputSynth, FakeMediaObserver, FakeVolumeBackend,
     Foreground, OsServices,
 };
-use kivori_desktop::runtime::device_task::RotaryPipeline;
-use kivori_model::input::Direction;
-use kivori_model::ConnectionState;
-use kivori_protocol::message::{ControlId, InputEvent, InputKind};
+use solmarin_desktop::runtime::device_task::RotaryPipeline;
+use solmarin_model::input::Direction;
+use solmarin_model::ConnectionState;
+use solmarin_protocol::message::{ControlId, InputEvent, InputKind};
 
 const SESSION: u32 = 0x5EED;
 /// Host time of the burst's arrival; the device clock is 10_000 ms ahead of it.
@@ -266,7 +266,7 @@ fn desk(foreground: &Arc<FakeForeground>, synth: &Arc<FakeInputSynth>) -> DeskRu
     let mut desk = DeskRuntime::new(OsServices {
         volume: Arc::new(FakeVolumeBackend::new(20)),
         app_volume: Arc::new(FakeAppVolumeBackend::new()),
-        mic: Arc::new(kivori_desktop::platform::FakeMicBackend::new()),
+        mic: Arc::new(solmarin_desktop::platform::FakeMicBackend::new()),
         synth: synth.clone(),
         media: Arc::new(FakeMediaObserver::default()),
         system: Box::new(NoSystemProbe),

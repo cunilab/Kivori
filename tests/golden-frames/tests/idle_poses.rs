@@ -1,17 +1,17 @@
-//! ADR-0012: the buddy's idle moments, one Idle-scene frame each, rendered from the poses the
+//! ADR-0012: Asa's idle moments, one Idle-scene frame each, rendered from the poses the
 //! shared `MascotAnimator` resolves (the same ones the firmware and Device Studio draw), pinned
 //! here and in `manifest.toml` `[idle_poses]`. They reuse the existing eye frames: only the eye
 //! layer moves or squashes.
 
-use kivori_asset_compiler::compile_default_blob;
-use kivori_assets::AssetBlob;
-use kivori_framebuffer::TileBand;
-use kivori_model::mascot::DEFAULT_IDLE_SEED;
-use kivori_model::{
+use solmarin_asset_compiler::compile_default_blob;
+use solmarin_assets::AssetBlob;
+use solmarin_framebuffer::TileBand;
+use solmarin_model::mascot::DEFAULT_IDLE_SEED;
+use solmarin_model::{
     CompanionState, LookTarget, MascotAnimator, MascotExpression, MascotPose, Rect, Rgb565,
     SCALE_Q8_ONE,
 };
-use kivori_renderer::{frame_hash, render_pose};
+use solmarin_renderer::{frame_hash, render_pose};
 
 fn render(blob: &AssetBlob, pose: &MascotPose) -> Vec<Rgb565> {
     let mut pixels = vec![Rgb565::from_raw(0); 240 * 240];
@@ -81,33 +81,33 @@ fn idle_moments_render_to_committed_hashes() {
         (
             "glance_left",
             glance_left.pose_at(at),
-            0x7B31_E27F_6130_3295,
+            0xD195_2F4C_F9ED_3721,
         ),
         (
             "glance_right",
             glance_right.pose_at(at),
-            0x6BAA_40DC_3193_5555,
+            0x2839_4407_359A_09E1,
         ),
-        ("look_knob", look(LookTarget::Knob), 0x2CF4_E609_D405_C295),
+        ("look_knob", look(LookTarget::Knob), 0x886E_4DA5_D297_8921),
         (
             "look_button_left",
             look(LookTarget::Button(0)),
-            0x2148_1518_30AD_1295,
+            0xE1C1_8149_1733_DEA1,
         ),
         (
             "look_button_middle",
             look(LookTarget::Button(1)),
-            0xCC3C_0F77_CC9A_7EC5,
+            0x33E4_7DFA_5204_9661,
         ),
         (
             "look_button_right",
             look(LookTarget::Button(2)),
-            0xABAE_D790_E5D6_3D55,
+            0xF6A2_F8E6_176B_DF81,
         ),
         (
             "evening_blink",
             evening.pose_at(evening_blink_ms()),
-            0x7D94_F9AB_66AB_462D,
+            0x0E54_E982_9F3A_5E49,
         ),
     ];
     let mut seen = vec![rest];

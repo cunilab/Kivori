@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       # Code-scene + asset-backed golden frame-hashes must match the committed manifest on every OS.
-      - run: cargo test -p kivori-golden-frames
+      - run: cargo test -p solmarin-golden-frames
 
   asset-reproducibility:
     runs-on: ubuntu-latest
@@ -28,11 +28,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       # The compiled asset blob must be byte-identical across repeated compiles.
-      - run: cargo test -p kivori-asset-compiler
+      - run: cargo test -p solmarin-asset-compiler
       - name: Blob is byte-reproducible across runs
         shell: bash
         run: |
-          cargo run -q -p kivori-asset-compiler
-          cp assets/compiled/kivori.assets /tmp/first.assets
-          cargo run -q -p kivori-asset-compiler
-          cmp assets/compiled/kivori.assets /tmp/first.assets
+          cargo run -q -p solmarin-asset-compiler
+          cp assets/compiled/solmarin.assets /tmp/first.assets
+          cargo run -q -p solmarin-asset-compiler
+          cmp assets/compiled/solmarin.assets /tmp/first.assets

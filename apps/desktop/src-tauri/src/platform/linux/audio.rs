@@ -1,7 +1,7 @@
 //! Linux master volume/mute and per-app volume through the PulseAudio protocol (PipeWire serves it
 //! through `pipewire-pulse`).
 //!
-//! THREADING: like the Windows backend, a dedicated `kivori-audio` OS thread owns the connection
+//! THREADING: like the Windows backend, a dedicated `solmarin-audio` OS thread owns the connection
 //! (see `pulse`). The public, `Sync` API sends it a [`Command`] with a one-shot reply channel and
 //! waits. The subscribe callback is INGRESS ONLY: it posts `Command::Event` and the thread does the
 //! reading.
@@ -11,7 +11,7 @@
 //! as `EndpointRebind`.
 //!
 //! ECHO: pulse events carry no origin. After a write the thread remembers the state it read back;
-//! the change it then observes is `Kivori` when it is that state (within [`ECHO_WINDOW`]), else
+//! the change it then observes is `Solmarin` when it is that state (within [`ECHO_WINDOW`]), else
 //! `External` (the GNOME panel, a media key, `pavucontrol`). A change that leaves the state as last
 //! reported publishes nothing.
 //!
@@ -34,7 +34,7 @@ use crate::platform::{
     ConfirmationClass, VolumeBackend, VolumeChange,
 };
 
-/// A change that matches Kivori's own last write this soon after it is the echo of that write.
+/// A change that matches Solmarin's own last write this soon after it is the echo of that write.
 const ECHO_WINDOW: Duration = Duration::from_secs(2);
 /// Events that arrive within this of each other are read once (a slider drag is dozens).
 const SETTLE: Duration = Duration::from_millis(30);
@@ -65,7 +65,7 @@ impl Health {
     }
 }
 
-/// Requests handled on the owning `kivori-audio` thread.
+/// Requests handled on the owning `solmarin-audio` thread.
 enum Command {
     Read(Sender<Result<u8, BackendError>>),
     Set(u8, Sender<Result<u8, BackendError>>),
@@ -98,7 +98,7 @@ impl LinuxVolumeBackend {
         let thread_health = Arc::clone(&health);
         let self_commands = command_tx.clone();
         let thread = std::thread::Builder::new()
-            .name("kivori-audio".to_string())
+            .name("solmarin-audio".to_string())
             .spawn(move || {
                 audio_thread(
                     &command_rx,
@@ -269,11 +269,11 @@ struct Master {
     bound: Option<String>,
     /// The state last published (or observed at bind).
     reported: Option<(u8, bool)>,
-    /// The state Kivori's last write read back, and when.
+    /// The state Solmarin's last write read back, and when.
     own: Option<((u8, bool), Instant)>,
 }
 
-/// The origin of an observed master state: `Kivori` when it is what Kivori's own recent write read
+/// The origin of an observed master state: `Solmarin` when it is what Solmarin's own recent write read
 /// back, else `External`. `None` when it is the state already reported.
 fn classify_master(
     reported: Option<(u8, bool)>,
@@ -287,7 +287,7 @@ fn classify_master(
     let echo =
         own.is_some_and(|(state, at)| state == seen && now.duration_since(at) <= ECHO_WINDOW);
     Some(if echo {
-        ChangeOrigin::Kivori
+        ChangeOrigin::Solmarin
     } else {
         ChangeOrigin::External
     })
@@ -490,7 +490,7 @@ impl Audio {
     }
 }
 
-/// Body of the dedicated `kivori-audio` OS thread. Owns the connection for its whole lifetime.
+/// Body of the dedicated `solmarin-audio` OS thread. Owns the connection for its whole lifetime.
 fn audio_thread(
     commands: &Receiver<Command>,
     changes: &Sender<VolumeChange>,
@@ -619,12 +619,12 @@ mod tests {
     }
 
     #[test]
-    fn the_echo_of_our_own_write_is_kivori_and_anything_else_is_external() {
+    fn the_echo_of_our_own_write_is_solmarin_and_anything_else_is_external() {
         let now = Instant::now();
         let own = Some(((55, false), now));
         assert_eq!(
             classify_master(Some((30, false)), own, (55, false), now),
-            Some(ChangeOrigin::Kivori)
+            Some(ChangeOrigin::Solmarin)
         );
         // Someone else moved it to a different value.
         assert_eq!(
@@ -663,7 +663,7 @@ mod tests {
     }
 
     /// Real audio server, opt-in (mirrors `macos-audio-test`): moves the master and one app's
-    /// volume and restores them. `cargo test -p kivori-desktop -- --ignored --nocapture linux_audio_round_trip`.
+    /// volume and restores them. `cargo test -p solmarin-desktop -- --ignored --nocapture linux_audio_round_trip`.
     #[test]
     #[ignore = "changes the live master volume (restored afterwards)"]
     fn linux_audio_round_trip() {
@@ -704,7 +704,7 @@ mod tests {
 
         // An app with no stream is a NoSession, not an error.
         assert_eq!(
-            AppVolumeBackend::read(&backend, "kivori-no-such-app"),
+            AppVolumeBackend::read(&backend, "solmarin-no-such-app"),
             Err(AppVolumeError::NoSession)
         );
     }

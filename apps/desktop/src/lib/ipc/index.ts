@@ -9,6 +9,8 @@
 import { PREVIEW_DIM } from './types';
 import { usageSimulationEnabled } from '../usage-simulation';
 import type {
+  BobberScreenId,
+  ScreenPreview,
   AiAccountChange,
   AiHookPreviewDto,
   AiNewAccount,
@@ -28,11 +30,12 @@ import type {
   SerialAccessDto,
   StartupSettingsDto,
   UpdateStatusDto,
+  CarryOverDto,
   OnboardingDto,
   AccessibilityState,
   MascotAction,
   ConfigDto,
-  BuoySettingsDto,
+  BobberSettingsDto,
   DeviceInternalsDto,
   DiagnosticsDto,
   AppRefDto,
@@ -53,7 +56,7 @@ import {
   parseAiTestAlertResult,
   parseCatalog,
   parseConfig,
-  parseBuoySettings,
+  parseBobberSettings,
   parseConnectionStatus,
   parseDeviceCatalog,
   parseDeskAction,
@@ -65,6 +68,7 @@ import {
   parseSerialAccess,
   parseStartupSettings,
   parseUpdateStatus,
+  parseCarryOver,
   parseOnboarding,
   parseAccessibility,
   appRef,
@@ -96,14 +100,14 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
 async function devMock(): Promise<typeof import('./mock')> {
   if (!import.meta.env.DEV) {
     throw new Error(
-      'Kivori: the native runtime is unavailable and there is no mock in production.',
+      'Solmarin: the native runtime is unavailable and there is no mock in production.',
     );
   }
   return import('./mock');
 }
 
 function unavailable(): never {
-  throw new Error('Kivori: the native runtime is unavailable.');
+  throw new Error('Solmarin: the native runtime is unavailable.');
 }
 
 export async function getAppInfo(): Promise<AppInfoDto> {
@@ -145,7 +149,7 @@ export async function getFirmwareStatus(): Promise<FirmwareStatusDto> {
   return unavailable();
 }
 
-/** Whether Kivori may open its USB device (Linux asks for a udev rule; elsewhere always fine). */
+/** Whether Solmarin may open its USB device (Linux asks for a udev rule; elsewhere always fine). */
 export async function getSerialAccess(): Promise<SerialAccessDto> {
   if (isTauri()) return parseSerialAccess(await invoke<unknown>('get_serial_access'));
   if (import.meta.env.DEV) return (await devMock()).mockGetSerialAccess();
@@ -180,7 +184,7 @@ export async function fixSerialAccess(): Promise<SerialAccessDto> {
   return unavailable();
 }
 
-/** Whether Kivori starts at login, as the OS reports it. */
+/** Whether Solmarin starts at login, as the OS reports it. */
 export async function getStartupSettings(): Promise<StartupSettingsDto> {
   if (isTauri()) return parseStartupSettings(await invoke<unknown>('get_startup_settings'));
   if (import.meta.env.DEV) return (await devMock()).mockGetStartupSettings();
@@ -293,6 +297,46 @@ export async function getOnboarding(): Promise<OnboardingDto> {
   return unavailable();
 }
 
+/** What is left to tell someone who came from the app under its earlier name. */
+export async function getCarryOver(): Promise<CarryOverDto> {
+  if (isTauri()) return parseCarryOver(await invoke<unknown>('get_carry_over'));
+  if (import.meta.env.DEV) return (await devMock()).mockGetCarryOver();
+  return unavailable();
+}
+
+/** The person has read it. */
+export async function dismissCarryOver(): Promise<void> {
+  if (isTauri()) await invoke('dismiss_carry_over');
+}
+
+/**
+ * "Don't try again": the settings the app has stay, and no later start copies or asks. Answers with
+ * what is still open: while a copy it needs is missing, nothing was done and the app stays up.
+ */
+export async function forgetEarlierSettings(): Promise<CarryOverDto> {
+  if (isTauri()) return parseCarryOver(await invoke<unknown>('forget_earlier_settings'));
+  if (import.meta.env.DEV) return (await devMock()).mockGetCarryOver();
+  return unavailable();
+}
+
+/**
+ * "Keep my current settings", when a copy is gone: nothing changes, restarts or asks again. Answers
+ * with what is still open.
+ */
+export async function keepCurrentSettings(): Promise<CarryOverDto> {
+  if (isTauri()) return parseCarryOver(await invoke<unknown>('keep_current_settings'));
+  if (import.meta.env.DEV) return (await devMock()).mockGetCarryOver();
+  return unavailable();
+}
+
+/**
+ * Which settings to use; `null` asks again at the next start. Choosing the earlier ones restarts
+ * the app.
+ */
+export async function chooseSettings(useEarlier: boolean | null): Promise<void> {
+  if (isTauri()) await invoke('choose_settings', { useEarlier });
+}
+
 /** Marks first-run setup finished (Finish and Skip setup both end here). */
 export async function completeOnboarding(): Promise<OnboardingDto> {
   if (isTauri()) return parseOnboarding(await invoke<unknown>('complete_onboarding'));
@@ -370,7 +414,7 @@ export async function onFirmwareOffer(
   return unavailable();
 }
 
-/** The tray's "Update Kivori firmware…" asks the window to show the firmware offer dialog. */
+/** The tray's "Update Solmarin firmware…" asks the window to show the firmware offer dialog. */
 export async function onFirmwareOfferRequested(handler: () => void): Promise<Unlisten> {
   if (isTauri()) {
     const { listen } = await import('@tauri-apps/api/event');
@@ -401,7 +445,7 @@ export async function flashFirmware(): Promise<void> {
 }
 
 /**
- * Restores the bundled firmware on the one Kivori device present, even one that cannot connect
+ * Restores the bundled firmware on the one Solmarin device present, even one that cannot connect
  * (wrong firmware, or held in download mode with the BOOT button). A confirmed choice includes
  * the product, board and question ID from the current firmware status.
  */
@@ -453,24 +497,26 @@ export async function getDeviceInternals(): Promise<DeviceInternalsDto> {
   return unavailable();
 }
 
-/** The saved settings (display and buddy). */
+/** The saved settings (display and asa). */
 export async function getConfig(): Promise<ConfigDto> {
   if (isTauri()) return parseConfig(await invoke<unknown>('get_config'));
   if (import.meta.env.DEV) return (await devMock()).mockGetConfig();
   return unavailable();
 }
 
-export async function getBuoySettings(): Promise<BuoySettingsDto> {
-  if (isTauri()) return parseBuoySettings(await invoke<unknown>('get_buoy_settings'));
-  if (import.meta.env.DEV) return (await devMock()).mockGetBuoySettings();
+export async function getBobberSettings(): Promise<BobberSettingsDto> {
+  if (isTauri()) return parseBobberSettings(await invoke<unknown>('get_bobber_settings'));
+  if (import.meta.env.DEV) return (await devMock()).mockGetBobberSettings();
   return unavailable();
 }
 
-export async function setBuoySettings(settings: BuoySettingsDto): Promise<BuoySettingsDto> {
-  const validated = parseBuoySettings(settings);
+export async function setBobberSettings(settings: BobberSettingsDto): Promise<BobberSettingsDto> {
+  const validated = parseBobberSettings(settings);
   if (isTauri())
-    return parseBuoySettings(await invoke<unknown>('set_buoy_settings', { settings: validated }));
-  if (import.meta.env.DEV) return (await devMock()).mockSetBuoySettings(validated);
+    return parseBobberSettings(
+      await invoke<unknown>('set_bobber_settings', { settings: validated }),
+    );
+  if (import.meta.env.DEV) return (await devMock()).mockSetBobberSettings(validated);
   return unavailable();
 }
 
@@ -497,15 +543,12 @@ export async function setBrightness(step: number): Promise<ConfigDto> {
   return unavailable();
 }
 
-/** Saves the buddy's reactions and intensity; rejects with the native error string. */
-export async function setBuddySettings(
-  reactions: boolean,
-  intensity: Intensity,
-): Promise<ConfigDto> {
+/** Saves Asa's reactions and intensity; rejects with the native error string. */
+export async function setAsaSettings(reactions: boolean, intensity: Intensity): Promise<ConfigDto> {
   if (isTauri()) {
-    return parseConfig(await invoke<unknown>('set_buddy_settings', { reactions, intensity }));
+    return parseConfig(await invoke<unknown>('set_asa_settings', { reactions, intensity }));
   }
-  if (import.meta.env.DEV) return (await devMock()).mockSetBuddySettings(reactions, intensity);
+  if (import.meta.env.DEV) return (await devMock()).mockSetAsaSettings(reactions, intensity);
   return unavailable();
 }
 
@@ -609,7 +652,7 @@ export async function setProfilePinCycle(profile: ProfileId, enabled: boolean): 
 export async function listRunningApps(): Promise<AppRefDto[]> {
   if (isTauri()) {
     const raw = await invoke<unknown>('list_running_apps');
-    if (!Array.isArray(raw)) throw new Error('Kivori: invalid running apps.');
+    if (!Array.isArray(raw)) throw new Error('Solmarin: invalid running apps.');
     return raw.map(appRef);
   }
   if (import.meta.env.DEV) return (await devMock()).mockListRunningApps();
@@ -784,6 +827,17 @@ export async function testRotate(rotate: RotateSpec): Promise<DeskActionDto> {
   return unavailable();
 }
 
+/**
+ * Turns the knob on screen: moves the volume its binding names by `detents` steps (positive is
+ * clockwise, at most 25 either way) and leaves it there. Any other binding rejects, so it never
+ * presses a key.
+ */
+export async function turnVolume(rotate: RotateSpec, detents: number): Promise<DeskActionDto> {
+  if (isTauri()) return parseDeskAction(await invoke<unknown>('turn_volume', { rotate, detents }));
+  if (import.meta.env.DEV) return (await devMock()).mockTurnVolume(rotate, detents);
+  return unavailable();
+}
+
 /** The current desk projection (display mode, monitored values, last action outcome). */
 export async function getDeskStatus(): Promise<DeskStatusDto> {
   if (isTauri()) return parseDeskStatus(await invoke<unknown>('get_desk_status'));
@@ -805,7 +859,7 @@ export async function getComputerLockSupport(): Promise<
   if (isTauri()) {
     const value = await invoke<unknown>('get_computer_lock_support');
     if (value === 'available' || value === 'unavailable' || value === 'unsupported') return value;
-    throw new Error('Kivori: invalid computer lock support.');
+    throw new Error('Solmarin: invalid computer lock support.');
   }
   if (import.meta.env.DEV) return 'available';
   return unavailable();
@@ -815,6 +869,8 @@ export interface UsageScreenFrame {
   taps: number;
   face: number;
   layer: number;
+  animated?: boolean;
+  revision?: number;
   pixels: Uint8ClampedArray | null;
 }
 
@@ -822,19 +878,30 @@ export interface UsageScreenFrame {
 export async function getUsageScreen(
   generation: number,
   includePixels: boolean,
+  previousRevision?: number,
+  still = false,
 ): Promise<UsageScreenFrame | null> {
   if (isTauri()) {
-    const buffer = await invoke<ArrayBuffer>('get_usage_screen', { generation, includePixels });
+    const buffer = await invoke<ArrayBuffer>('get_usage_screen', {
+      generation,
+      includePixels,
+      previousRevision,
+      still,
+    });
     if (buffer.byteLength === 0) return null;
-    if (buffer.byteLength !== 6 + (includePixels ? PREVIEW_DIM * PREVIEW_DIM * 4 : 0)) {
-      throw new Error('Kivori: invalid screen frame.');
+    const headerBytes = 11;
+    const hasPixels = buffer.byteLength === headerBytes + PREVIEW_DIM * PREVIEW_DIM * 4;
+    if (buffer.byteLength !== headerBytes && !(includePixels && hasPixels)) {
+      throw new Error('Solmarin: invalid screen frame.');
     }
     const view = new DataView(buffer);
     return {
       taps: view.getUint32(0, true),
       face: view.getUint8(4),
       layer: view.getUint8(5),
-      pixels: includePixels ? new Uint8ClampedArray(buffer, 6) : null,
+      animated: view.getUint8(6) === 1,
+      revision: view.getUint32(7, true),
+      pixels: hasPixels ? new Uint8ClampedArray(buffer, headerBytes) : null,
     };
   }
   if (import.meta.env.DEV) {
@@ -842,6 +909,22 @@ export async function getUsageScreen(
       ? (await devMock()).mockGetUsageScreen(generation, includePixels)
       : null;
   }
+  return unavailable();
+}
+
+/** What a Bobber would show for `screen`, drawn by its renderer. It only reads. */
+export async function getPreviewScreen(
+  screen: BobberScreenId,
+  account: string | null,
+): Promise<ScreenPreview> {
+  if (isTauri()) {
+    const buffer = await invoke<ArrayBuffer>('get_preview_screen', { screen, account });
+    if (buffer.byteLength !== PREVIEW_DIM * PREVIEW_DIM * 4) {
+      throw new Error('Solmarin: invalid preview picture.');
+    }
+    return { pixels: new Uint8ClampedArray(buffer) };
+  }
+  if (import.meta.env.DEV) return (await devMock()).mockGetPreviewScreen(screen, account);
   return unavailable();
 }
 
@@ -865,6 +948,18 @@ export async function listActionCatalog(): Promise<ActionCatalogEntryDto[]> {
 export async function testAction(action: ActionSpec): Promise<DeskActionDto> {
   if (isTauri()) return parseDeskAction(await invoke<unknown>('test_action', { action }));
   if (import.meta.env.DEV) return (await devMock()).mockTestAction(action);
+  return unavailable();
+}
+
+/** One detent of the real knob: 1 is clockwise, -1 the other way. The browser has no knob. */
+export async function onKnobTurn(handler: (direction: 1 | -1) => void): Promise<Unlisten> {
+  if (isTauri()) {
+    const { listen } = await import('@tauri-apps/api/event');
+    return listen<unknown>('knob://turn', (event) => {
+      if (event.payload === 1 || event.payload === -1) handler(event.payload);
+    });
+  }
+  if (import.meta.env.DEV) return (await devMock()).mockOnKnobTurn();
   return unavailable();
 }
 
@@ -957,7 +1052,7 @@ export function updateAiAccount(change: AiAccountChange): Promise<AiSnapshotDto>
   return aiSnapshot('update_ai_account', { change }, (mock) => mock.mockUpdateAiAccount(change));
 }
 
-/** `keepLines`: leave Kivori's lines in a settings file that cannot be read. */
+/** `keepLines`: leave Solmarin's lines in a settings file that cannot be read. */
 export function removeAiAccount(id: string, keepLines: boolean): Promise<AiSnapshotDto> {
   return aiSnapshot('remove_ai_account', { id, keepLines }, (mock) =>
     mock.mockRemoveAiAccount(id, keepLines),

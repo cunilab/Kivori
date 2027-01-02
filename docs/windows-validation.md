@@ -1,15 +1,15 @@
 # Windows desktop validation
 
-Use an installed release build and a connected Kivori device. Record the Windows version, app
+Use an installed release build and a connected Solmarin device. Record the Windows version, app
 version, and build source with the results.
 
 ## Launch and background operation
 
-1. Launch Kivori from the Start menu. Check whether an extra console appears and, if it does,
+1. Launch Solmarin from the Start menu. Check whether an extra console appears and, if it does,
    note its title, process, and when it appears. Repeat with the development launch separately.
 2. Minimize the window; check the device buttons and knob. Close the window with **X** and check
    them again, then unplug and reconnect the device and repeat.
-3. Open Kivori from the tray and by launching it again. Confirm the existing window opens and the
+3. Open Solmarin from the tray and by launching it again. Confirm the existing window opens and the
    tray icon is discoverable. Choose **Quit** from the tray and confirm the process exits.
 4. Flash firmware and confirm the update completes without an extra console. Development builds
    retain their console for diagnostic output.
@@ -19,7 +19,7 @@ version, and build source with the results.
 Record the exact warning and its source: SmartScreen, Microsoft Defender Antivirus (see Windows
 Security → Protection history), or Smart App Control. Include the detection name if present, the
 affected file name, app version, and steps to reproduce. Avoid sharing personal file paths.
-Check whether the file is `Kivori.exe`, the installer, or another component;
+Check whether the file is `Solmarin.exe`, the installer, or another component;
 the current report has not established which one is affected.
 
 Calculate the affected file's SHA-256 with PowerShell's `Get-FileHash -Algorithm SHA256` and

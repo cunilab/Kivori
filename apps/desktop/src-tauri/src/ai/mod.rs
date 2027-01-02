@@ -1,9 +1,9 @@
 //! AI accounts (ADR-0020): usage read through the official CLIs and agent events received from
 //! their hooks or plugin.
 //!
-//! Kivori never reads a credential file and never keeps a prompt or a reply.
+//! Solmarin never reads a credential file and never keeps a prompt or a reply.
 
-pub mod buoy;
+pub mod bobber;
 pub mod clock;
 pub mod discovery;
 pub mod forwarder;

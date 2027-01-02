@@ -1,4 +1,4 @@
-//! OS permissions Kivori can ask for. Only macOS has one: Accessibility, which lets Kivori press
+//! OS permissions Solmarin can ask for. Only macOS has one: Accessibility, which lets Solmarin press
 //! keys on the user's behalf (shortcuts, media keys). Everywhere else there is nothing to grant.
 
 /// The state of the Accessibility permission.
@@ -25,7 +25,7 @@ impl Accessibility {
     }
 }
 
-/// Whether Kivori may synthesize input right now. Never shows a prompt.
+/// Whether Solmarin may synthesize input right now. Never shows a prompt.
 #[must_use]
 pub fn accessibility() -> Accessibility {
     #[cfg(target_os = "macos")]
@@ -39,7 +39,7 @@ pub fn accessibility() -> Accessibility {
 }
 
 /// Like [`accessibility`], but when the permission is missing asks macOS to show its own
-/// "Kivori would like to control this computer" prompt (which links to System Settings).
+/// "Solmarin would like to control this computer" prompt (which links to System Settings).
 #[must_use]
 pub fn request_accessibility() -> Accessibility {
     #[cfg(target_os = "macos")]

@@ -1,10 +1,19 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as renderPlain, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectionFixture } from '@/test/connection';
-import { FLASH_FAILURES, type ConnectionStatusDto, type FirmwareStatusDto } from '@/lib/ipc/types';
-import { failureMessage } from '@/features/device/firmware-copy';
+import {
+  FLASH_FAILURES,
+  type ConnectionStatusDto,
+  type FirmwareStatusDto,
+  type FlashFailure,
+} from '@/lib/ipc/types';
+import { failureMessage, failureTitle } from '@/features/device/firmware-copy';
+import { FirmwareRunProvider } from '@/test/firmware-run';
 import { PlugIn } from '../steps/PlugIn';
+
+const render = (page: ReactElement) => renderPlain(page, { wrapper: FirmwareRunProvider });
 
 const bridge = vi.hoisted(() => ({ get: vi.fn(), restore: vi.fn() }));
 vi.mock('@/lib/ipc', async (importOriginal) => ({
@@ -24,12 +33,15 @@ const idle: FirmwareStatusDto = {
   wrongProduct: null,
   restoreChoices: [],
 };
+const failed = (failure: FlashFailure): string =>
+  `${failureTitle(failure, 'Solmarin')}. ${failureMessage(failure)}`;
 const incompatible = connectionFixture([], { connection: 'incompatible' });
 const offline = connectionFixture([], { connection: 'disconnected', retryCount: 0 });
 const step = (connection: ConnectionStatusDto = incompatible) => (
   <PlugIn connection={connection} updateAvailable={false} />
 );
 const restoreButton = () => screen.getByRole('button', { name: 'Restore with the BOOT button' });
+const retryButton = () => screen.getByRole('button', { name: 'Try again' });
 const confirm = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(restoreButton());
   await user.click(await screen.findByRole('button', { name: 'Restore now' }));
@@ -52,7 +64,7 @@ describe('onboarding firmware recovery', () => {
     await confirm(user);
     await observe('Preparing restore.');
     expect(restoreButton()).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Flash firmware' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
     view.rerender(step(offline));
     for (const phase of ['flashing', 'reconnecting'] as const) {
       bridge.get.mockResolvedValue({ ...idle, phase, message: `Restore ${phase}.` });
@@ -61,11 +73,10 @@ describe('onboarding firmware recovery', () => {
     bridge.get.mockResolvedValue({ ...idle, phase: 'succeeded', message: 'Restored.' });
     view.rerender(step(connectionFixture()));
     await waitFor(
-      () =>
-        expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument(),
+      () => expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument(),
       { timeout: 2500 },
     );
-    expect(screen.getByText('Your Kivori is connected.')).toBeInTheDocument();
+    expect(screen.getByText('Your Solmarin is connected.')).toBeInTheDocument();
     view.rerender(step());
     await waitFor(() => expect(restoreButton()).toBeEnabled());
   });
@@ -81,9 +92,9 @@ describe('onboarding firmware recovery', () => {
     await observe('Writing restore.');
     view.rerender(step(offline));
     bridge.get.mockResolvedValue({ ...idle, phase: 'failed', failure: 'portBusy' });
-    await observe(failureMessage('portBusy'));
-    expect(restoreButton()).toBeEnabled();
-    await confirm(user);
+    await observe(failed('portBusy'));
+    expect(retryButton()).toBeEnabled();
+    await user.click(retryButton());
     expect(bridge.restore).toHaveBeenCalledTimes(2);
   });
 
@@ -98,8 +109,8 @@ describe('onboarding firmware recovery', () => {
       await waitFor(() => expect(restoreButton()).toBeEnabled());
       await confirm(user);
       view.rerender(step(offline));
-      await observe(failureMessage(failure));
-      expect(restoreButton()).toBeEnabled();
+      await observe(failed(failure));
+      expect(retryButton()).toBeEnabled();
       expect(bridge.restore).toHaveBeenCalledTimes(1);
     },
   );
@@ -180,10 +191,10 @@ describe('onboarding firmware recovery', () => {
     view.rerender(step(offline));
     await act(async () => reject(new Error('Restore request refused.')));
     expect(await screen.findByRole('alert')).toHaveTextContent('Restore request refused.');
-    expect(restoreButton()).toBeEnabled();
+    expect(retryButton()).toBeEnabled();
     view.rerender(step(connectionFixture()));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument();
   });
 
   it('keeps a usable reconnect clear when an older restore request rejects afterwards', async () => {
@@ -200,9 +211,9 @@ describe('onboarding firmware recovery', () => {
     await confirm(user);
     view.rerender(step(connectionFixture()));
     await act(async () => reject(new Error('Late restore rejection.')));
-    expect(screen.getByText('Your Kivori is connected.')).toBeInTheDocument();
+    expect(screen.getByText('Your Solmarin is connected.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument();
   });
 
   it('disables restore while status is unavailable, then retries polling', async () => {
@@ -218,9 +229,9 @@ describe('onboarding firmware recovery', () => {
   it('keeps ordinary setup quiet when no recovery is needed', async () => {
     const view = render(step(offline));
     await waitFor(() => expect(bridge.get).toHaveBeenCalled());
-    expect(screen.queryByRole('heading', { name: 'Firmware update' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Firmware' })).not.toBeInTheDocument();
     view.rerender(step(connectionFixture()));
-    expect(screen.getByText('Your Kivori is connected.')).toBeInTheDocument();
+    expect(screen.getByText('Your Solmarin is connected.')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Restore with the BOOT button' }),
     ).not.toBeInTheDocument();

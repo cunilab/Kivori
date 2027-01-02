@@ -1,0 +1,18 @@
+[package]
+name = "solmarin-usage-renderer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Deterministic rendering and screen report conversion for the usage display (no_std)."
+
+[features]
+# Lets the board time the parts of a sea picture. Off unless asked for, and then free.
+part-timing = []
+
+[dependencies]
+heapless = "0.9"
+solmarin-protocol = { path = "../solmarin-protocol", features = ["usage-display"] }
+
+[dev-dependencies]
+solmarin-model = { path = "../solmarin-model" }

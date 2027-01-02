@@ -1,4 +1,4 @@
-# Kivori enclosure v5, "Visor Dashboard"
+# Solmarin enclosure v5, "Visor Dashboard"
 
 The inside of [`../enclosure-v4`](../enclosure-v4/) in the outside of [`../enclosure-v2`](../enclosure-v2/)
 (the "big keycap"): a gray matte wedge with leaning walls and a bevelled face, a black visor
@@ -85,7 +85,7 @@ the display pegs, so a staked head still fits.
 | File | What |
 |---|---|
 | `build_case.py` | The whole model. Every dimension is a parameter at the top; the wire runs are in `wire_layout()`. |
-| `kivori-case-v5.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
+| `solmarin-case-v5.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
 | `export/*.stl` | Printed parts, already in print orientation (binary STL). |
 | `export/pcb-outline.dxf` | PCB outline, mounting holes and pin holes, in mm (for KiCad Edge.Cuts). |
 

@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
-import { TooltipProvider } from '@kivori/ui/components/tooltip';
+import { TooltipProvider } from '@solmarin/ui/components/tooltip';
 import type { DeviceInfoDto, DeviceInternalsDto } from '../../../lib/ipc/types';
 import { connectionFixture } from '../../../test/connection';
 import { parseDeviceInternals } from '../../../lib/ipc/validate';
@@ -90,7 +90,7 @@ describe('DeviceInternals card', () => {
   });
 
   it('reads a v2 (RP2040-Zero) report: RP2040 with no revision, the whole 2 MiB flash, no thermal or reset figures', async () => {
-    // The facts the virtual v2 device reports (firmware/pip/simulator/fixtures/resource-facts-rp2040.json).
+    // The facts the virtual v2 device reports (firmware/capstan/simulator/fixtures/resource-facts-rp2040.json).
     const rp2040: Snapshot = {
       ...snapshot,
       appImageBytes: 290_040,
@@ -295,7 +295,7 @@ describe('DeviceInternals card', () => {
       snapshot: null,
     });
     const { unmount } = view();
-    await screen.findByText('Connect your Kivori to see its internals.');
+    await screen.findByText('Connect your Solmarin to see its internals.');
     unmount();
     bridge.get.mockResolvedValue({
       connected: true,
@@ -491,7 +491,7 @@ describe('firmware build in the Chip tile', () => {
   });
 });
 
-describe('virtual Pip note', () => {
+describe('virtual Capstan note', () => {
   const withHash = (hash: string | null): ReturnType<typeof render> => {
     const base = connectionFixture();
     const connection = {
@@ -505,7 +505,7 @@ describe('virtual Pip note', () => {
     );
   };
 
-  it('is shown for the virtual Pip, even before the first snapshot', async () => {
+  it('is shown for the virtual Capstan, even before the first snapshot', async () => {
     bridge.get.mockReturnValue(new Promise(() => {}));
     withHash(VIRTUAL_DEVICE_ID_HASH);
     const note = screen.getByTestId('internals-virtual-note');
@@ -523,9 +523,9 @@ describe('virtual Pip note', () => {
     expect(screen.queryByTestId('internals-virtual-note')).not.toBeInTheDocument();
   });
 
-  it('pins the constant to the id: FNV-1a 64 over VIRTUAL-PIP-0001, high 32 bits', () => {
+  it('pins the constant to the id: FNV-1a 64 over VIRTUAL-SLMCP-01, high 32 bits', () => {
     let h = 0xcbf29ce484222325n;
-    for (const byte of new TextEncoder().encode('VIRTUAL-PIP-0001')) {
+    for (const byte of new TextEncoder().encode('VIRTUAL-SLMCP-01')) {
       h = ((h ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
     }
     expect((h >> 32n).toString(16).padStart(8, '0')).toBe(VIRTUAL_DEVICE_ID_HASH);

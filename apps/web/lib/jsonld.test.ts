@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kivori } from '@/content/products/kivori';
+import { solmarin } from '@/content/products/solmarin';
 import {
   faqJsonLd,
   organizationJsonLd,
@@ -8,37 +8,37 @@ import {
   softwareApplicationJsonLd,
 } from './jsonld';
 
-const origin = new URL('https://kivori.example');
+const origin = new URL('https://solmarin.example');
 
 describe('organizationJsonLd', () => {
   it('names Cunilab with no outside links', () => {
     const org = organizationJsonLd(origin);
     expect(org['@type']).toBe('Organization');
     expect(org.name).toBe('Cunilab');
-    expect(org.url).toBe('https://kivori.example/');
+    expect(org.url).toBe('https://solmarin.example/');
     expect(org).not.toHaveProperty('sameAs');
   });
 });
 
 describe('productJsonLd', () => {
   it('describes the product with its brand and share image', () => {
-    const data = productJsonLd(kivori, origin);
+    const data = productJsonLd(solmarin, origin);
     expect(data['@type']).toBe('Product');
-    expect(data.name).toBe('Kivori KV-P1');
-    expect(data.brand).toEqual({ '@type': 'Brand', name: 'Kivori' });
-    expect(data.image).toBe('https://kivori.example/generated/og/kv-p1.png');
-    expect(data.url).toBe('https://kivori.example/products/kv-p1');
+    expect(data.name).toBe('Solmarin SLM-CP');
+    expect(data.brand).toEqual({ '@type': 'Brand', name: 'Solmarin' });
+    expect(data.image).toBe('https://solmarin.example/generated/og/slm-cp.png');
+    expect(data.url).toBe('https://solmarin.example/products/slm-cp');
   });
 
   it('has no offers without a price', () => {
-    expect(productJsonLd(kivori, origin)).not.toHaveProperty('offers');
-    expect(productJsonLd({ ...kivori, buyUrl: 'https://buy.example' }, origin)).not.toHaveProperty(
-      'offers',
-    );
+    expect(productJsonLd(solmarin, origin)).not.toHaveProperty('offers');
+    expect(
+      productJsonLd({ ...solmarin, buyUrl: 'https://buy.example' }, origin),
+    ).not.toHaveProperty('offers');
   });
 
   it('adds an offer once there is a price', () => {
-    const data = productJsonLd({ ...kivori, price: '$99' }, origin);
+    const data = productJsonLd({ ...solmarin, price: '$99' }, origin);
     expect(data.offers).toMatchObject({ '@type': 'Offer', price: '$99' });
   });
 });
@@ -65,11 +65,11 @@ describe('softwareApplicationJsonLd', () => {
   it('describes the desktop platforms with its version and no offers', () => {
     const data = softwareApplicationJsonLd('0.1.0', origin);
     expect(data['@type']).toBe('SoftwareApplication');
-    expect(data.name).toBe('Kivori');
+    expect(data.name).toBe('Solmarin');
     expect(data.operatingSystem).toBe('Windows 10, Windows 11');
     expect(data.applicationCategory).toBe('UtilitiesApplication');
     expect(data.softwareVersion).toBe('0.1.0');
-    expect(data.url).toBe('https://kivori.example/download');
+    expect(data.url).toBe('https://solmarin.example/download');
     expect(data).not.toHaveProperty('offers');
   });
 

@@ -1,0 +1,19 @@
+[package]
+name = "solmarin-assets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-copy runtime reader for compiled RGB565 assets/scenes (no_std, no alloc). See ADR-0004."
+
+[dependencies]
+solmarin-model = { path = "../solmarin-model" }
+serde = { version = "1", default-features = false, features = ["derive"] }
+postcard = { version = "1", default-features = false }
+heapless = { version = "0.9", features = ["serde"] }
+
+[dev-dependencies]
+# Integration tests are separate crates and need these in scope to build/serialize a test blob.
+solmarin-model = { path = "../solmarin-model" }
+postcard = { version = "1", default-features = false }
+heapless = { version = "0.9", features = ["serde"] }

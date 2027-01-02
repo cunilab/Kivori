@@ -41,7 +41,7 @@ export async function cachedFetchText(
   if (!hit && cache) {
     try {
       const response = await cache.match(key);
-      const fetchedAt = Number(response?.headers.get('x-kivori-fetched-at'));
+      const fetchedAt = Number(response?.headers.get('x-solmarin-fetched-at'));
       if (response?.ok && fetchedAt > 0 && fetchedAt <= now) {
         hit = { body: await response.text(), fetchedAt };
         memory.set(url, hit);
@@ -78,7 +78,7 @@ export async function cachedFetchText(
           new Response(body, {
             headers: {
               'Cache-Control': `public, max-age=${MAX_STALE_SECONDS}`,
-              'x-kivori-fetched-at': String(entry.fetchedAt),
+              'x-solmarin-fetched-at': String(entry.fetchedAt),
             },
           }),
         ),

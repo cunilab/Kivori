@@ -104,7 +104,7 @@ impl Tool for Codex {
         match account.get("account")? {
             // No account, also where Codex says that it needs none.
             Value::Null => Some(false),
-            // Only a kind of sign-in Kivori knows is proof; any other says nothing clear.
+            // Only a kind of sign-in Solmarin knows is proof; any other says nothing clear.
             found => matches!(
                 found["type"].as_str(),
                 Some("chatgpt" | "apiKey" | "amazonBedrock")
@@ -172,8 +172,8 @@ fn open(context: &ReadContext<'_>, timeout: Duration) -> Result<Run, UsageProble
         1,
         "initialize",
         json!({"clientInfo": {
-            "name": "kivori",
-            "title": "Kivori",
+            "name": "solmarin",
+            "title": "Solmarin",
             "version": env!("CARGO_PKG_VERSION"),
         }}),
     )?
@@ -182,7 +182,7 @@ fn open(context: &ReadContext<'_>, timeout: Duration) -> Result<Run, UsageProble
     Ok(run)
 }
 
-/// One of Kivori's lines as Codex lists it.
+/// One of Solmarin's lines as Codex lists it.
 struct Listed {
     key: String,
     hash: Option<String>,
@@ -196,7 +196,7 @@ impl Listed {
     }
 }
 
-/// Kivori's own entries in Codex's list: those with a command it wrote, from this account's own
+/// Solmarin's own entries in Codex's list: those with a command it wrote, from this account's own
 /// file. `None` unless they are exactly the lines written, each once and under its event.
 fn own_lines(listed: &Value, alerts: &Alerts) -> Option<Vec<Listed>> {
     let file = &alerts.approved.path;
@@ -292,7 +292,7 @@ fn list_hooks(run: &mut Run, id: u64, folder: &Path) -> Result<Value, UsageProbl
     request(run, id, "hooks/list", json!({"cwds": [folder]}))?.map_err(|_| UsageProblem::Failed)
 }
 
-/// How Kivori's lines stand, after trusting those that wait for it when `trust` is set. A line the
+/// How Solmarin's lines stand, after trusting those that wait for it when `trust` is set. A line the
 /// person switched off is left as it is.
 fn check_lines(
     run: &mut Run,

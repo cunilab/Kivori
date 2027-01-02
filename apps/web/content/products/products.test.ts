@@ -28,32 +28,32 @@ describe('product registry', () => {
     expect(p.faq.length).toBeGreaterThan(0);
   });
 
-  it('keeps Kivori coming soon with no price or buy link', () => {
-    const kivori = getProduct('kv-p1');
-    expect(kivori?.status).toBe('coming-soon');
-    expect(kivori?.price).toBeUndefined();
-    expect(kivori?.buyUrl).toBeUndefined();
+  it('keeps Solmarin coming soon with no price or buy link', () => {
+    const solmarin = getProduct('slm-cp');
+    expect(solmarin?.status).toBe('coming-soon');
+    expect(solmarin?.price).toBeUndefined();
+    expect(solmarin?.buyUrl).toBeUndefined();
   });
 });
 
 describe('getProduct', () => {
   it('finds a product by slug', () => {
-    expect(getProduct('kv-p1')?.name).toBe('Kivori KV-P1');
+    expect(getProduct('slm-cp')?.name).toBe('Solmarin SLM-CP');
   });
 
   it('preserves the historic product alias used by waitlist links', () => {
-    expect(getProduct('kivori')).toEqual(getProduct('kv-p1'));
+    expect(getProduct('solmarin')).toEqual(getProduct('slm-cp'));
   });
 
   it('uses the shared catalog and rejects unknown products', () => {
-    expect(catalogProduct('pip')).toMatchObject({ id: 'pip', wire: 1, model: 'KV-P1' });
-    expect(getProduct('kv-p1')).toMatchObject({ id: 'pip', model: 'KV-P1' });
+    expect(catalogProduct('capstan')).toMatchObject({ id: 'capstan', wire: 1, model: 'SLM-CP' });
+    expect(getProduct('slm-cp')).toMatchObject({ id: 'capstan', model: 'SLM-CP' });
     expect(() => catalogProduct('unknown')).toThrow('Unknown catalog product');
   });
 
   it('keeps the private desktop product out of the generated website catalog', () => {
-    expect(catalog.map(({ id }) => id)).not.toContain('buoy');
-    expect(getProducts().map(({ id }) => id)).not.toContain('buoy');
+    expect(catalog.map(({ id }) => id)).not.toContain('bobber');
+    expect(getProducts().map(({ id }) => id)).not.toContain('bobber');
   });
 
   it('returns undefined for an unknown slug, which the page turns into notFound()', () => {

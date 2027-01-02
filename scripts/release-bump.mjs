@@ -345,7 +345,7 @@ export function main(argv, directory = root) {
   }
   const commitNeeded = firmware.some((p) => p.commitNeeded);
   const body = firmware.map((p) => commitBody(p, p.name)).join(' ');
-  console.log(`Kivori app: ${plan.appCurrent} -> ${plan.app}, tag ${plan.appTag}`);
+  console.log(`Solmarin app: ${plan.appCurrent} -> ${plan.app}, tag ${plan.appTag}`);
   for (const product of firmware)
     console.log(
       `${product.name} firmware: ${product.firmwareCurrent} -> ${product.firmware}` +

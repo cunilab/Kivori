@@ -1,0 +1,24 @@
+# Which account Bobber shows while nobody has picked one.
+# Read by the device test (followed_account.rs) and the app test (features/ai, bobber.test.ts).
+#
+# name | accounts in list order | position of the one shown, from 1
+# "40"          a current reading with 40% left
+# "40 old"      an old reading with 40% left
+# "unavailable" limits cannot be read; "unavailable 40" has a last reading
+# "unlimited"   no limit, tokens only
+# "unknown"     nothing read
+# "off"         usage switched off
+one account            | 40                               | 1
+the lowest left        | 40, 10, 25                       | 2
+used up before low     | 30, 0, 1                         | 2
+current before old     | 5 old, 60                        | 2
+only old readings      | 30 old, 20 old                   | 2
+a tie, the first       | 50, 10, 10                       | 2
+an old tie, the first  | 10 old, 10 old                   | 1
+no number goes last    | unknown, unlimited, 80           | 3
+usage off goes last    | off, 80                          | 2
+a last reading counts  | 80, unavailable 20               | 2
+no reading to compare  | unavailable, 80                  | 2
+no number, no limit    | unknown, unlimited               | 2
+no number, unavailable | off, unavailable, unlimited      | 2
+nothing to show        | unknown, off                     | 1

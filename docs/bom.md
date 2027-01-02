@@ -1,4 +1,4 @@
-# Kivori bill of materials (beta draft)
+# Solmarin bill of materials (beta draft)
 
 Drafted from the repo, not from purchase orders. Cells marked **OWNER** are blank on purpose:
 prices and suppliers need the owner. Roadmap M3 item "BOM and real unit cost" stays open until they

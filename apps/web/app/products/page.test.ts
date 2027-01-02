@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { kivori } from '@/content/products/kivori';
+import { solmarin } from '@/content/products/solmarin';
 import { getProducts } from '@/content/products';
 import ProductsPage from './page';
 
@@ -11,10 +11,10 @@ vi.mock('@/components/comparison-table', () => ({ ComparisonTable: () => 'Produc
 
 describe('products page', () => {
   it('shows comparison only when there are multiple products', () => {
-    vi.mocked(getProducts).mockReturnValue([kivori]);
+    vi.mocked(getProducts).mockReturnValue([solmarin]);
     expect(renderToStaticMarkup(createElement(ProductsPage))).not.toContain('Product comparison');
 
-    vi.mocked(getProducts).mockReturnValue([kivori, { ...kivori, slug: 'second' }]);
+    vi.mocked(getProducts).mockReturnValue([solmarin, { ...solmarin, slug: 'second' }]);
     expect(renderToStaticMarkup(createElement(ProductsPage))).toContain('Product comparison');
   });
 });

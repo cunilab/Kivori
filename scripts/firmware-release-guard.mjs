@@ -1,14 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { LEGACY_FIRMWARE_TAG_PREFIXES } from './legacy-names.mjs';
 
 const run = (root, command, args) =>
   execFileSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 const git = (root, ...args) => run(root, 'git', ['--literal-pathspecs', ...args]);
 
 /** Cargo supplies path/build dependencies; build.rs and packaging supply the non-Cargo inputs. */
-/** Tag prefixes an earlier id gave a product's firmware; they stay part of its release lineage. */
-export const LEGACY_FIRMWARE_TAG_PREFIXES = { pip: ['fw-pala-v'] };
+export { LEGACY_FIRMWARE_TAG_PREFIXES };
 
 /** Every tag prefix of a product's firmware lineage, its own first. */
 export const firmwareTagPrefixes = (product) => [

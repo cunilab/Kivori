@@ -6,7 +6,7 @@ fn first_preview_frame_fits_the_windows_ui_stack() {
     // A stack overflow aborts the process, so isolate this regression from the test runner.
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "cold_preview_child", "--nocapture"])
-        .env("KIVORI_COLD_PREVIEW_CHILD", "1")
+        .env("SOLMARIN_COLD_PREVIEW_CHILD", "1")
         .output()
         .unwrap();
     assert!(
@@ -20,7 +20,7 @@ fn first_preview_frame_fits_the_windows_ui_stack() {
 
 #[test]
 fn cold_preview_child() {
-    if std::env::var_os("KIVORI_COLD_PREVIEW_CHILD").is_none() {
+    if std::env::var_os("SOLMARIN_COLD_PREVIEW_CHILD").is_none() {
         return;
     }
     std::thread::Builder::new()
@@ -28,17 +28,17 @@ fn cold_preview_child() {
         .stack_size(1024 * 1024)
         .spawn(|| {
             eprintln!("initializing bundled assets");
-            let blob = kivori_desktop::render::bundled_blob();
+            let blob = solmarin_desktop::render::bundled_blob();
             eprintln!("rendering first Device Studio frame");
-            let timeline = kivori_desktop::render::animation::AnimationTimeline {
+            let timeline = solmarin_desktop::render::animation::AnimationTimeline {
                 initial_state: "idle".into(),
                 events: vec![],
                 action_events: vec![],
                 idle_life: None,
             };
-            let rgba = kivori_desktop::render::render_animation_rgba(blob, &timeline, 0).unwrap();
+            let rgba = solmarin_desktop::render::render_animation_rgba(blob, &timeline, 0).unwrap();
             assert_eq!(rgba.len(), 240 * 240 * 4);
-            assert!(std::ptr::eq(blob, kivori_desktop::render::bundled_blob()));
+            assert!(std::ptr::eq(blob, solmarin_desktop::render::bundled_blob()));
         })
         .unwrap()
         .join()

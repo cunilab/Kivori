@@ -4,7 +4,7 @@
 //! without `MemAvailable` (before 3.14) gives unknown, never a guess from `MemFree`, which counts
 //! reclaimable page cache as used.
 
-use kivori_model::desk::ClockTime;
+use solmarin_model::desk::ClockTime;
 
 use crate::platform::system::{CpuTimes, SystemProbe};
 

@@ -1,0 +1,218 @@
+/* The page: the same desk in another colour, so it is always clear which device this is. */
+.app-body[data-page='bobber'] {
+  --desk: #dceaf7;
+  --desk-ink: #0b2638;
+  --desk-mute: #152d39;
+}
+.dark .app-body[data-page='bobber'] {
+  --desk: #142844;
+  --desk-ink: #f1f7fa;
+  --desk-mute: #bad4e4;
+}
+.app-body[data-page='bobber'] .word {
+  min-width: 112px;
+}
+.bobber-glass {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 360px;
+  height: 360px;
+  transform-origin: 0 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.live-bobber[data-flat] .bobber-glass {
+  position: relative;
+  flex: none;
+  width: min(44%, 280px);
+  height: auto;
+  margin: 120px 24px 90px 40px;
+  padding: 12px;
+  border-radius: 50%;
+  background: #232324;
+  visibility: visible;
+}
+/* An account takes two lines, so its name has the whole row: the dot beside it, the number under. */
+.names button.names__account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 0 8px;
+  min-height: 48px;
+  padding-block: 5px;
+  line-height: 1.25;
+}
+.names__account .dot {
+  grid-area: 1 / 2;
+}
+.names__account .names__value {
+  grid-area: 2 / 1 / auto / -1;
+  justify-self: start;
+}
+.names__value {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.names button:not([aria-current='true']) .names__value[data-tone='amber'] {
+  font-weight: 650;
+  color: var(--warning);
+}
+.names button:not([aria-current='true']) .names__value[data-tone='red'] {
+  font-weight: 650;
+  color: var(--destructive);
+}
+.limits li {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 10px 0 4px;
+}
+.limits b {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 640;
+}
+.limits b::first-letter {
+  text-transform: uppercase;
+}
+.limits span {
+  font-variant-numeric: tabular-nums;
+}
+.limits .bar {
+  flex: 0 0 100%;
+  height: 8px;
+}
+.limits small {
+  flex: 0 0 100%;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.limits small::first-letter {
+  text-transform: uppercase;
+}
+.limits [data-tone='amber'] .bar > i {
+  background: var(--warning);
+}
+.limits [data-tone='red'] .bar > i {
+  background: var(--destructive);
+}
+.notes > p + p {
+  margin-top: 6px;
+}
+.notes .act {
+  margin-top: 8px;
+}
+.warn {
+  color: var(--warning);
+}
+.refusal {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 8px;
+}
+.refusal p {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.panel .refusal p {
+  font-size: 13px;
+  color: var(--destructive);
+}
+.plain-list li + li {
+  margin-top: 9px;
+}
+.paths li {
+  overflow-wrap: anywhere;
+}
+.nav-alert {
+  margin-inline-start: 7px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: #ffb547;
+  color: #0b1220;
+  font-size: 12.5px;
+  font-weight: 650;
+  display: inline-block;
+}
+
+@media (width <= 980px) {
+  .app-body > .names[data-page='bobber'] {
+    display: none;
+  }
+  .app-body[data-page='bobber'] .desk-head select {
+    margin: 0 0 4px;
+    font-size: 17px;
+    letter-spacing: -0.01em;
+  }
+}
+.app-body[data-page='bobber'] .desk[data-compact='true'] {
+  & .big-title {
+    font-size: 34px;
+  }
+  & .word {
+    min-width: 0;
+  }
+  & .live-bobber[data-flat] .bobber-glass {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: min(218px, 90%);
+    margin: 0;
+    transform: translateX(-50%);
+  }
+}
+
+/* The connected Bobber's own frame on the glass of the figure. */
+.device-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+/* A long account name gets a smaller title, so that it does not run into the words below. */
+.app-body[data-page='bobber'] .desk .big-title[data-long='true'] {
+  font-size: 32px;
+}
+
+/* What the connected Bobber is showing, on the water under its figure. */
+.device-line {
+  position: absolute;
+  right: 14px;
+  bottom: 44px;
+  left: 14px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 14px;
+  padding: 2px 12px;
+  font-size: 14px;
+  text-align: center;
+}
+/* Where the page flows or a message is under the figure, the line is one of its rows. */
+.desk[data-compact='true'] > .device-line,
+.desk:has(> .note) > .device-line {
+  position: static;
+}
+/* Beside an open panel, let the hint wrap below the live screen controls. */
+.app-body[data-panel='true'] .desk[data-compact='false']:has(> .device-line):has(> .hint) {
+  > .device-line {
+    position: relative;
+    inset: auto;
+    margin-top: auto;
+  }
+  > .hint {
+    position: relative;
+    inset: auto;
+    margin: 0 230px 17px 24px;
+  }
+}
+.names__name {
+  padding: 8px 0;
+  font-weight: 600;
+}

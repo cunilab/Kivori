@@ -3,12 +3,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/kivori-model",
-    "crates/kivori-protocol",
-    "crates/kivori-framebuffer",
-    "crates/kivori-renderer",
-    "crates/kivori-usage-renderer",
-    "crates/kivori-assets",
+    "crates/solmarin-model",
+    "crates/solmarin-protocol",
+    "crates/solmarin-framebuffer",
+    "crates/solmarin-renderer",
+    "crates/solmarin-usage-renderer",
+    "crates/solmarin-assets",
     "apps/desktop/src-tauri",
     "tools/asset-compiler",
     "tests/golden-frames",

@@ -1,12 +1,12 @@
 //! Desktop-owned mascot behavior policy: personality settings and, for a device without idle life,
 //! deterministic self-play timing.
 //!
-//! A device that negotiated `IDLE_LIFE_V1` schedules its own idle moments (`kivori_model::IdleLife`,
+//! A device that negotiated `IDLE_LIFE_V1` schedules its own idle moments (`solmarin_model::IdleLife`,
 //! the same [`SelfPlay`] scheduler below plus glances) and the desktop only sends it the settings.
-//! Older firmware gets this director instead, so its buddy stays lively.
+//! Older firmware gets this director instead, so its asa stays lively.
 
-use kivori_model::{CompanionState, MascotAction, MascotPersonality, SelfPlay};
-use kivori_protocol::PlayMascotAction;
+use solmarin_model::{CompanionState, MascotAction, MascotPersonality, SelfPlay};
+use solmarin_protocol::PlayMascotAction;
 
 /// Schedules ambient social actions while leaving rendering and state semantics to shared/device code.
 #[derive(Debug, Clone, PartialEq, Eq)]

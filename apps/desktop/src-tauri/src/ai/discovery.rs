@@ -1,4 +1,4 @@
-//! The tool folders Kivori checks. Discovery uses a short list of default and configured paths.
+//! The tool folders Solmarin checks. Discovery uses a short list of default and configured paths.
 //! The official Claude Code, Codex and Copilot programs confirm their own sign-ins.
 
 use std::path::{Path, PathBuf};
@@ -9,11 +9,11 @@ use super::store::{default_folder, identity};
 /// What a search looks at apart from the home folder. Empty, it looks at the default folders only.
 #[derive(Debug, Clone, Default)]
 pub struct Around {
-    /// `CLAUDE_CONFIG_DIR` as Kivori got it.
+    /// `CLAUDE_CONFIG_DIR` as Solmarin got it.
     pub claude_env: Option<PathBuf>,
-    /// `CODEX_HOME` as Kivori got it.
+    /// `CODEX_HOME` as Solmarin got it.
     pub codex_env: Option<PathBuf>,
-    /// `COPILOT_HOME` as Kivori got it.
+    /// `COPILOT_HOME` as Solmarin got it.
     pub copilot_env: Option<PathBuf>,
     pub opencode_config: Option<PathBuf>,
     pub xdg_config: Option<PathBuf>,
@@ -23,7 +23,7 @@ pub struct Around {
 }
 
 impl Around {
-    /// Folder overrides inherited by this run of Kivori and where apps keep their data.
+    /// Folder overrides inherited by this run of Solmarin and where apps keep their data.
     #[must_use]
     pub fn here(app_data: Option<PathBuf>) -> Self {
         let named = |name| std::env::var_os(name).map(PathBuf::from);

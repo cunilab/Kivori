@@ -1,8 +1,8 @@
 //! T041 — golden-frame tests: computable known pixels + committed frame-hash goldens (manifest.toml).
 
-use kivori_golden_frames::{render_full, TestScene, DIM};
-use kivori_model::Rgb565;
-use kivori_renderer::frame_hash;
+use solmarin_golden_frames::{render_full, TestScene, DIM};
+use solmarin_model::Rgb565;
+use solmarin_renderer::frame_hash;
 
 fn px(frame: &[Rgb565], x: u16, y: u16) -> Rgb565 {
     frame[y as usize * DIM as usize + x as usize]

@@ -6,7 +6,7 @@ import { pageMetadata } from '@/lib/metadata';
 export const metadata: Metadata = pageMetadata({
   title: 'Privacy',
   description:
-    'What the Kivori website and app send or collect, and how to delete your waitlist details.',
+    'What the Solmarin website and app send or collect, and how to delete your waitlist details.',
   path: '/privacy',
 });
 
@@ -20,7 +20,7 @@ export default function PrivacyPage(): ReactElement {
       <div className="mx-auto max-w-3xl">
         <h1 className="display-1 mt-3">Privacy</h1>
         <p className="lead mt-6">
-          Kivori's controls work offline without an account. On Windows, the app checks GitHub for
+          Solmarin's controls work offline without an account. On Windows, the app checks GitHub for
           updates after startup and once a day while it is running. You can turn these checks off.
           These checks send no IDs or usage data. GitHub sees your IP address when the app connects.
           On Mac, you install updates by hand.
@@ -49,7 +49,7 @@ export default function PrivacyPage(): ReactElement {
         <ul className="mt-3 list-disc space-y-1.5 pl-6 text-base text-muted-foreground marker:text-primary sm:text-lg">
           <li>your email address</li>
           <li>your product choice, if you made one</li>
-          <li>your answer to &ldquo;What would you use Kivori for?&rdquo;, if you wrote one</li>
+          <li>your answer to &ldquo;What would you use Solmarin for?&rdquo;, if you wrote one</li>
           <li>
             the campaign tags in your link (source, medium and campaign) and the referring page
             address your browser provides, if available
@@ -57,8 +57,8 @@ export default function PrivacyPage(): ReactElement {
           <li>the time you signed up</li>
         </ul>
         <p className="mt-3 text-base text-muted-foreground sm:text-lg">
-          We store these details in Cloudflare D1 and use them only to contact you about Kivori. We
-          never sell them or share them for advertising.
+          We store these details in Cloudflare D1 and use them only to contact you about Solmarin.
+          We never sell them or share them for advertising.
         </p>
 
         <h2 className="mt-14 font-display text-2xl font-semibold tracking-tight sm:text-3xl">

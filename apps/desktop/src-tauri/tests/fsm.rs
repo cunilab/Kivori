@@ -1,15 +1,15 @@
 //! Connection-manager FSM + supporting-logic tests (T086; FR-002/003/005/007, SC-003).
 
-use kivori_desktop::device::connection::{
+use solmarin_desktop::device::connection::{
     build_hello, hash_device_id_short, summarize, verify_handshake, ConnectedDevice,
 };
-use kivori_desktop::device::discovery::{
+use solmarin_desktop::device::discovery::{
     default_allowlist, filter_candidates, is_candidate, PortCandidate,
 };
-use kivori_desktop::device::fsm::{ConnectionManager, ManagerEvent};
-use kivori_desktop::device::heartbeat::HeartbeatMonitor;
-use kivori_model::{Capabilities, ConnectionState, ProtocolVersion};
-use kivori_protocol::{
+use solmarin_desktop::device::fsm::{ConnectionManager, ManagerEvent};
+use solmarin_desktop::device::heartbeat::HeartbeatMonitor;
+use solmarin_model::{Capabilities, ConnectionState, ProtocolVersion};
+use solmarin_protocol::{
     FirmwareVersion, HandshakeOutcome, HelloAck, PROTOCOL_MAJOR, PROTOCOL_MINOR,
 };
 

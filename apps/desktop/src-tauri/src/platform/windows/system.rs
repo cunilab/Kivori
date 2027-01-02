@@ -1,8 +1,8 @@
 //! Windows CPU, RAM and local time via plain Win32 calls. Every failed call is `None`: unknown,
 //! never a guessed 0.
 
-use kivori_model::desk::ClockTime;
-use kivori_protocol::buoy::LocalTime;
+use solmarin_model::desk::ClockTime;
+use solmarin_protocol::bobber::LocalTime;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     #[ignore = "Times read-only Windows observations without launching the desktop app"]
-    fn buoy_observation_cost() {
+    fn bobber_observation_cost() {
         use std::hint::black_box;
         use std::time::{Duration, Instant};
         use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -194,7 +194,7 @@ mod tests {
         let cpu = own_cpu();
         for tick in 1..=6 {
             black_box(monitor.sample());
-            black_box(crate::ai::buoy::displays::media(1, &media));
+            black_box(crate::ai::bobber::displays::media(1, &media));
             black_box(local_date_time());
             if tick == 1 {
                 black_box(idle_ms());

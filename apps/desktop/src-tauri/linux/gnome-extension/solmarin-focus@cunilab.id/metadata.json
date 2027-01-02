@@ -1,0 +1,9 @@
+{
+  "uuid": "solmarin-focus@cunilab.id",
+  "name": "Solmarin App Profiles",
+  "description": "Tells Solmarin which app is in front, only after Solmarin asks, over local session D-Bus. Sends allow-listed keyboard shortcuts only for the installed, approved Solmarin executable outside protected contexts. No window titles, contents or network access.",
+  "shell-version": ["46", "47", "48", "49", "50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version": 7,
+  "version-name": "2.3"
+}

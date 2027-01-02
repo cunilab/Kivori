@@ -1,3 +1,4 @@
+import { OLD_BRAND } from '@/lib/legacy-names';
 import { recordDownload } from '@/lib/analytics';
 import { loadReleases, type Release } from '@/lib/releases';
 
@@ -85,6 +86,8 @@ export async function downloadResponse(
     });
   }
 
+  // A release from before the rename keeps its file names.
+  const brand = new RegExp(`/${OLD_BRAND}[_-][^/]*$`).test(installer.url) ? OLD_BRAND : 'Solmarin';
   const headers = new Headers({
     'content-type':
       os === 'macos'
@@ -92,7 +95,7 @@ export async function downloadResponse(
         : os === 'linux' && format === 'deb'
           ? 'application/vnd.debian.binary-package'
           : 'application/octet-stream',
-    'content-disposition': `attachment; filename="${os === 'linux' ? `Kivori_${release.version}_amd64.${format === 'appimage' ? 'AppImage' : 'deb'}` : os === 'macos' ? `Kivori-${release.version}-aarch64.dmg` : `Kivori-Setup-${release.version}.exe`}"`,
+    'content-disposition': `attachment; filename="${os === 'linux' ? `${brand}_${release.version}_amd64.${format === 'appimage' ? 'AppImage' : 'deb'}` : os === 'macos' ? `${brand}-${release.version}-aarch64.dmg` : `${brand}-Setup-${release.version}.exe`}"`,
     'cache-control': 'no-store',
     'accept-ranges': 'bytes',
   });

@@ -17,9 +17,9 @@ fn main() {
     println!("cargo:rerun-if-changed=../../../assets/mascot.svg");
     // Compile the canonical asset blob into OUT_DIR at build time so the binary bundles it. The runtime
     // reads it via `include_bytes!` — no SVG/resvg at runtime (Constitution XI). Build-time only.
-    let blob = kivori_asset_compiler::compile_default_blob();
+    let blob = solmarin_asset_compiler::compile_default_blob();
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo");
-    std::fs::write(Path::new(&out_dir).join("kivori.assets"), &blob)
+    std::fs::write(Path::new(&out_dir).join("solmarin.assets"), &blob)
         .expect("write compiled asset blob");
 
     // Cargo scans this directory recursively: metadata and artwork edits/additions/removals rebuild.
@@ -46,19 +46,19 @@ fn main() {
         }) {
         Some(firmware) => {
             let crate_dir = firmware.crate_dir.to_string_lossy().replace('\\', "/");
-            kivori_asset_compiler::build_id::emit(
-                "KIVORI_APP",
+            solmarin_asset_compiler::build_id::emit(
+                "SOLMARIN_APP",
                 &root,
                 &format!("{crate_dir}/build-inputs.txt"),
             );
         }
-        None => println!("cargo:rustc-env=KIVORI_APP_SOURCE=unknown"),
+        None => println!("cargo:rustc-env=SOLMARIN_APP_SOURCE=unknown"),
     }
 
-    println!("cargo:rerun-if-env-changed=KIVORI_FIRMWARE_PATH");
-    println!("cargo:rerun-if-env-changed=KIVORI_FIRMWARE_MANIFEST");
-    let legacy = std::env::var_os("KIVORI_FIRMWARE_PATH");
-    let manifest = std::env::var_os("KIVORI_FIRMWARE_MANIFEST");
+    println!("cargo:rerun-if-env-changed=SOLMARIN_FIRMWARE_PATH");
+    println!("cargo:rerun-if-env-changed=SOLMARIN_FIRMWARE_MANIFEST");
+    let legacy = std::env::var_os("SOLMARIN_FIRMWARE_PATH");
+    let manifest = std::env::var_os("SOLMARIN_FIRMWARE_MANIFEST");
     let paths = catalog_build::firmware_paths(legacy.as_deref(), manifest.as_deref())
         .expect("explicit firmware input");
     if let Some(path) = &manifest {
@@ -105,7 +105,7 @@ fn main() {
 /// `OUT_DIR/mediaremote-adapter/` and copies that directory to `target/<profile>/` for bundling.
 /// Never fails the build: without clang/SDK it warns and the app runs with the adapter
 /// unavailable (AppleScript fallback). Both architectures, because `/usr/bin/perl` loads it
-/// natively on either Mac. Sets `KIVORI_MEDIAREMOTE_ADAPTER_DIR` for dev/test runs.
+/// natively on either Mac. Sets `SOLMARIN_MEDIAREMOTE_ADAPTER_DIR` for dev/test runs.
 fn build_mediaremote_adapter(out_dir: &Path) {
     let src = Path::new("vendor/mediaremote-adapter");
     println!("cargo:rerun-if-changed={}", src.display());
@@ -187,7 +187,7 @@ fn build_mediaremote_adapter(out_dir: &Path) {
             .status();
     }
     println!(
-        "cargo:rustc-env=KIVORI_MEDIAREMOTE_ADAPTER_DIR={}",
+        "cargo:rustc-env=SOLMARIN_MEDIAREMOTE_ADAPTER_DIR={}",
         dir.display()
     );
     // OUT_DIR is target/<profile>/build/<pkg>-<hash>/out; a stable copy lets tauri.conf.json

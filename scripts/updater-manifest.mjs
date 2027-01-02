@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Writes latest.json, the Tauri 2 updater manifest (ADR-0015), for Windows NSIS and Linux AppImage installers.
 //
-//   node scripts/updater-manifest.mjs --version 0.2.0 --installer path/to/Kivori_0.2.0_x64-setup.exe \
-//        --notes notes.md --out latest.json [--repo cunilab/Kivori] [--pub-date 2026-10-12T00:00:00Z]
+//   node scripts/updater-manifest.mjs --version 0.2.0 --installer path/to/Solmarin_0.2.0_x64-setup.exe \
+//        --notes notes.md --out latest.json [--repo cunilab/Solmarin] [--pub-date 2026-10-12T00:00:00Z]
 //
 // Linux: add --platform linux-x86_64 and use the .AppImage installer (never .deb).
 // Combine CI platform artifacts: --base windows/latest.json --merge linux/latest.json --out latest.json.
@@ -73,7 +73,7 @@ function main(argv) {
     pubDate: opt['pub-date'] ?? new Date().toISOString(),
     signature: readFileSync(`${opt.installer}.sig`, 'utf8'),
     installerName: basename(opt.installer),
-    repo: opt.repo ?? 'cunilab/Kivori',
+    repo: opt.repo ?? 'cunilab/Solmarin',
     platform: opt.platform ?? 'windows-x86_64',
   });
   writeFileSync(opt.out, JSON.stringify(manifest, null, 2) + '\n');

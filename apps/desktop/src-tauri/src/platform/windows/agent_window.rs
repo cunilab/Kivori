@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use kivori_protocol::buoy::displays::AgentHost;
+use solmarin_protocol::bobber::displays::AgentHost;
 use windows::core::BOOL;
 use windows::Win32::Foundation::{
     ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::foreground::{image_path, request_window_foreground, Owned};
 use crate::ai::model::Provider;
 use crate::ai::wire::{AgentOrigin, ConsoleIdentity, ProcessIdentity, MAX_ANCESTRY};
-use crate::platform::buoy::AgentFocus;
+use crate::platform::bobber::AgentFocus;
 
 #[repr(C)]
 struct BasicProcessInfo {
@@ -1043,7 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn a_copilot_window_is_an_agent_window_to_buoy() {
+    fn a_copilot_window_is_an_agent_window_to_bobber() {
         assert_eq!(
             program(r"C:\Tools\copilot-win32-x64\Copilot.exe"),
             Some(AgentHost::Agent)

@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn a_missing_program_is_not_installed() {
-        let command = Command::new("kivori-no-such-program");
+        let command = Command::new("solmarin-no-such-program");
         assert!(matches!(
             Run::start(command, Path::new("home"), Duration::from_secs(1)),
             Err(UsageProblem::NotInstalled)
@@ -368,16 +368,16 @@ mod tests {
         }
         let (runtime, tool) = if cfg!(windows) {
             (
-                (searched.join("kivori-test-runtime.cmd"), "@echo ran\r\n"),
-                (apart.join("tool.cmd"), "@call kivori-test-runtime\r\n"),
+                (searched.join("solmarin-test-runtime.cmd"), "@echo ran\r\n"),
+                (apart.join("tool.cmd"), "@call solmarin-test-runtime\r\n"),
             )
         } else {
             (
                 (
-                    searched.join("kivori-test-runtime"),
+                    searched.join("solmarin-test-runtime"),
                     "#!/bin/sh\necho ran\n",
                 ),
-                (apart.join("tool"), "#!/usr/bin/env kivori-test-runtime\n"),
+                (apart.join("tool"), "#!/usr/bin/env solmarin-test-runtime\n"),
             )
         };
         for (path, text) in [&runtime, &tool] {
@@ -399,8 +399,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         for (name, text) in [
-            ("kivori-test-node", "#!/bin/sh\necho ran\n"),
-            ("tool", "#!/usr/bin/env kivori-test-node\n"),
+            ("solmarin-test-node", "#!/bin/sh\necho ran\n"),
+            ("tool", "#!/usr/bin/env solmarin-test-node\n"),
         ] {
             let path = root.path().join(name);
             std::fs::write(&path, text).unwrap();

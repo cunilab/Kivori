@@ -70,7 +70,7 @@ on:
       - 'apps/desktop/src-tauri/catalog_build.rs'
       - 'products/**'
       - 'firmware/**'
-      - 'crates/kivori-usage-renderer/**'
+      - 'crates/solmarin-usage-renderer/**'
       - 'apps/desktop/src-tauri/src/firmware_bundle.rs'
       - 'apps/desktop/src-tauri/src/firmware_marker.rs'
       - 'scripts/check-release-surface.sh'
@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unset KIVORI_FIRMWARE_PATH
+          unset SOLMARIN_FIRMWARE_PATH
           bun scripts/build-firmware-set.mjs --out-dir "$RUNNER_TEMP/firmware-set" --manifest-out "$RUNNER_TEMP/firmware-manifest.json"
       - uses: actions/upload-artifact@v7
         with:
@@ -184,22 +184,22 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:KIVORI_FIRMWARE_PATH = $null
+          $env:SOLMARIN_FIRMWARE_PATH = $null
           $manifest = & bun scripts/build-firmware-set.mjs --from-dir (Join-Path $env:RUNNER_TEMP 'firmware') --manifest-out (Join-Path $env:RUNNER_TEMP 'firmware-manifest.json')
           if ($LASTEXITCODE -ne 0) { throw 'Firmware manifest preparation failed.' }
           if (@($manifest).Count -ne 1) { throw 'Expected one manifest path.' }
           "manifest=$manifest" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-      - run: bun --filter kivori-desktop-ui build
+      - run: bun --filter solmarin-desktop-ui build
       - name: Build the NSIS installer
         working-directory: apps/desktop
         shell: bash
         env:
-          KIVORI_FIRMWARE_MANIFEST: ${{ steps.firmware.outputs.manifest }}
+          SOLMARIN_FIRMWARE_MANIFEST: ${{ steps.firmware.outputs.manifest }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ steps.updater.outputs.enabled == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.updater.outputs.enabled == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
-          unset KIVORI_FIRMWARE_PATH
+          unset SOLMARIN_FIRMWARE_PATH
           args=(--config src-tauri/tauri.release.conf.json)
           # tauri.release.conf.json asks for updater artifacts; without the key that would fail the build.
           if [ '${{ steps.updater.outputs.enabled }}' != 'true' ]; then
@@ -232,7 +232,7 @@ jobs:
           exit 1
       - name: Release-surface check on the built exe
         shell: bash
-        run: bash scripts/check-release-surface.sh --desktop-artifact target/release/kivori-desktop.exe
+        run: bash scripts/check-release-surface.sh --desktop-artifact target/release/solmarin-desktop.exe
       - name: Silent install, startup smoke test, silent uninstall
         shell: pwsh
         run: |
@@ -242,10 +242,10 @@ jobs:
           Start-Process -FilePath $installer -ArgumentList '/S' -Wait
 
           # Tauri v2 keeps the Cargo bin name for the main executable (no `mainBinaryName` override).
-          $app = Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'kivori-desktop.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+          $app = Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'solmarin-desktop.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $app) {
-              Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Kivori') -Recurse -Depth 2 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
-              throw 'kivori-desktop.exe was not installed under LOCALAPPDATA (per-user install).'
+              Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Solmarin') -Recurse -Depth 2 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+              throw 'solmarin-desktop.exe was not installed under LOCALAPPDATA (per-user install).'
           }
           $dir = $app.DirectoryName
           Write-Host "Installed to $dir"
@@ -253,7 +253,7 @@ jobs:
 
           # Stand in for the Launch at login entry the app writes, to prove the uninstall hook removes it.
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-          Set-ItemProperty -Path $run -Name 'Kivori' -Value "`"$($app.FullName)`" --autostart"
+          Set-ItemProperty -Path $run -Name 'Solmarin' -Value "`"$($app.FullName)`" --autostart"
 
           $uninstaller = Join-Path $dir 'uninstall.exe'
           if (-not (Test-Path $uninstaller)) { throw "uninstall.exe is missing in $dir." }
@@ -262,7 +262,7 @@ jobs:
           $deadline = (Get-Date).AddSeconds(60)
           while ((Test-Path $app.FullName) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Seconds 1 }
           if (Test-Path $app.FullName) { throw 'The app executable is still present after the silent uninstall.' }
-          if (Get-ItemProperty -Path $run -Name 'Kivori' -ErrorAction SilentlyContinue) {
+          if (Get-ItemProperty -Path $run -Name 'Solmarin' -ErrorAction SilentlyContinue) {
               throw 'The HKCU Run entry survived the uninstall (nsis/hooks.nsh).'
           }
           Write-Host 'Install, sidecar, startup smoke and uninstall checks passed.'
@@ -395,21 +395,21 @@ jobs:
         id: firmware
         run: |
           set -euo pipefail
-          unset KIVORI_FIRMWARE_PATH
+          unset SOLMARIN_FIRMWARE_PATH
           manifest="$(bun scripts/build-firmware-set.mjs --from-dir "$RUNNER_TEMP/firmware" --manifest-out "$RUNNER_TEMP/firmware-manifest.json")"
           test -s "$manifest"
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
-      - run: bun --filter kivori-desktop-ui build
+      - run: bun --filter solmarin-desktop-ui build
       - name: Build deb and AppImage
         working-directory: apps/desktop
         env:
-          KIVORI_FIRMWARE_MANIFEST: ${{ steps.firmware.outputs.manifest }}
+          SOLMARIN_FIRMWARE_MANIFEST: ${{ steps.firmware.outputs.manifest }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ steps.updater.outputs.enabled == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.updater.outputs.enabled == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
           set -euo pipefail
-          unset KIVORI_FIRMWARE_PATH
+          unset SOLMARIN_FIRMWARE_PATH
           args=(--config src-tauri/tauri.release.conf.json --config src-tauri/tauri.release.linux.conf.json)
           if [ '${{ steps.updater.outputs.enabled }}' != 'true' ]; then
             args+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
@@ -420,13 +420,13 @@ jobs:
       - name: Validate packages and release surface
         run: |
           set -euo pipefail
-          bash scripts/check-release-surface.sh --desktop-artifact target/release/kivori-desktop
+          bash scripts/check-release-surface.sh --desktop-artifact target/release/solmarin-desktop
           debs=(target/release/bundle/deb/*.deb)
           images=(target/release/bundle/appimage/*.AppImage)
           test "${#debs[@]}" -eq 1 && test -f "${debs[0]}"
           test "${#images[@]}" -eq 1 && test -f "${images[0]}"
           dpkg-deb -c "${debs[0]}" > "$RUNNER_TEMP/deb-contents.txt"
-          grep -E '(^|[[:space:]])(\./)?usr/lib/udev/rules\.d/60-kivori\.rules$' "$RUNNER_TEMP/deb-contents.txt"
+          grep -E '(^|[[:space:]])(\./)?usr/lib/udev/rules\.d/60-solmarin\.rules$' "$RUNNER_TEMP/deb-contents.txt"
           mkdir -p linux-release
           cp "${debs[0]}" "${images[0]}" linux-release/
           if [ '${{ steps.updater.outputs.enabled }}' = 'true' ]; then
@@ -511,7 +511,7 @@ jobs:
       KIVORI_MACOS_RELEASE_P12_PASSWORD: ${{ secrets.KIVORI_MACOS_RELEASE_P12_PASSWORD }}
       # The leaf certificate (SHA-1) of that identity. The bundle's designated requirement must show it,
       # so a silently swapped key fails the release.
-      KIVORI_MACOS_RELEASE_LEAF: f49eb18d72654cbffdc4aec5e17dc7d67e47de2c
+      SOLMARIN_MACOS_RELEASE_LEAF: f49eb18d72654cbffdc4aec5e17dc7d67e47de2c
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -554,8 +554,8 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           security find-identity -p codesigning "$keychain" | grep -F '"Kivori Release"' > /dev/null \
             || { echo "::error::the release identity 'Kivori Release' is not in the imported .p12"; exit 1; }
-          echo "KIVORI_MACOS_SIGNING_IDENTITY=Kivori Release" >> "$GITHUB_ENV"
-          echo "KIVORI_MACOS_EXPECT_LEAF=$KIVORI_MACOS_RELEASE_LEAF" >> "$GITHUB_ENV"
+          echo "SOLMARIN_MACOS_SIGNING_IDENTITY=Kivori Release" >> "$GITHUB_ENV"
+          echo "SOLMARIN_MACOS_EXPECT_LEAF=$SOLMARIN_MACOS_RELEASE_LEAF" >> "$GITHUB_ENV"
       - name: Warn when the bundle will be signed ad-hoc
         if: env.APPLE_SIGNING_IDENTITY == '' && env.KIVORI_MACOS_RELEASE_P12 == ''
         run: |
@@ -570,5 +570,5 @@ jobs:
           name: macos-bundle
           path: |
             target/release/bundle/dmg/*.dmg
-            target/release/bundle/macos/Kivori.app
+            target/release/bundle/macos/Solmarin.app
           if-no-files-found: error

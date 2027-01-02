@@ -11,7 +11,7 @@ pending until run on Windows with a connected device.
 
 Current M2.9 scope, updated 2026-10-29: CAD/enclosure work is owner-managed and outside the
 software milestone. The [roadmap](./roadmap.md#m29-reliability-truthful-feedback-and-beta-readiness)
-now has **20/24 complete**, including all six virtual Pip software items and public website acceptance;
+now has **20/24 complete**, including all six virtual Capstan software items and public website acceptance;
 four real-use acceptance items remain open. Earlier 13/18 and 13/19 counts are
 dated historical snapshots; the enclosure records below remain reference material for the owner
 and do not count toward current M2.9 completion.
@@ -20,12 +20,12 @@ Row numbers: `1.N` is row N of the old Phase 1 (device connection) checklist, `3
 rotary checklist, `2.N` are new Phase 2 rows, `G` rows are PRD gates. Tick a row only with a date and a
 measurement or observation on the same line. A phase closes only when all its rows are ticked.
 
-## M2.9 virtual Pip software acceptance
+## M2.9 virtual Capstan software acceptance
 
 Status, 2026-10-29: owner authorized implementation after reviewing the documentation. S5.1–S5.6 are
 implemented with local macOS and Linux/Windows CI evidence;
 All six S5 software items are complete. This is software evidence only. The
-[plan and pending-check map](./virtual-pip.md) and
+[plan and pending-check map](./virtual-capstan.md) and
 [ADR-0018](./adr/0018-product-owned-virtual-device-processes.md) define the boundaries.
 
 | Roadmap item | Required software evidence                                                                                                                                                                              | Current result                                                           |
@@ -62,17 +62,17 @@ persistence or real Windows adapters; broader scenarios remain S5.2–S5.6.
 | Standalone runner   | Six host tests passed: bounded/truncated/invalid records, timestamped raw input, real handshake/Build identity, captured framebuffer and exactly three normalized CW detents. Strict runner Clippy and formatting passed.                                                                                                                                                     |
 | Native tests        | Full opt-in library suite: 321 passed, three existing ignored. After the final capture-latch fix, all three focused bridge tests passed: record validation, hung-child timeout/reaping and capture demand surviving pending I/O.                                                                                                                                              |
 | Desktop UI          | Five focused tests passed, including RGB565 conversion, one pending poll, stale/error handling, pointer/keyboard release and accessible timed raw press. Typecheck and zero-warning targeted lint passed.                                                                                                                                                                     |
-| Cross-process smoke | `just virtual-device-smoke` builds separate runner and desktop example, performs a real firmware handshake, asserts three actual firmware CW detents and fake volume 50→56, asserts the captured solid confirmed 56% bar (not autonomous mascot motion), then raw press/release yields exactly one fake media trigger. Saves `firmware/pip/simulator/target/smoke-frame.ppm`. |
+| Cross-process smoke | `just virtual-device-smoke` builds separate runner and desktop example, performs a real firmware handshake, asserts three actual firmware CW detents and fake volume 50→56, asserts the captured solid confirmed 56% bar (not autonomous mascot motion), then raw press/release yields exactly one fake media trigger. Saves `firmware/capstan/simulator/target/smoke-frame.ppm`. |
 | Interactive macOS   | Launched the dedicated development window, observed live firmware pixels and Connected; three interactive right turns changed fake volume from 50 to 56. The accessible Press once control produced exactly one fake media trigger. Closing the window exited the launcher, simulator and native tool with no remaining owned device process.                                 |
 | Release exclusion   | No-default-features desktop build passed; `virtual_snapshot`, `virtual_input`, `new_simulated` and the virtual marker were absent from that binary and present in the opt-in example. Production frontend build passed and excluded the virtual entry/commands; an injected virtual sentinel made the exclusion guard fail, then passed after removal.                        |
 | Firmware boundary   | Embedded `physical-st7789` RISC-V check passed. Physical firmware and runner now share the exact same 16-capability constant; extraction preserved all previous flags. No pin map, protocol schema or release recipe changed.                                                                                                                                                 |
 
-Commands used: `cargo test --locked -p kivori-desktop --features virtual-device --lib`, followed by
-`cargo test --locked -p kivori-desktop --features virtual-device --lib virtual_device::tests`;
-`cargo clippy --locked -p kivori-desktop --features virtual-device --all-targets -- -D warnings`;
-`bun --filter kivori-desktop-ui test src/features/virtual-device/VirtualDevice.test.tsx`;
+Commands used: `cargo test --locked -p solmarin-desktop --features virtual-device --lib`, followed by
+`cargo test --locked -p solmarin-desktop --features virtual-device --lib virtual_device::tests`;
+`cargo clippy --locked -p solmarin-desktop --features virtual-device --all-targets -- -D warnings`;
+`bun --filter solmarin-desktop-ui test src/features/virtual-device/VirtualDevice.test.tsx`;
 UI typecheck/build and targeted ESLint/Prettier; explicit-host runner tests/Clippy; independent
-embedded check; `cargo build --locked -p kivori-desktop --no-default-features`, artifact inspection,
+embedded check; `cargo build --locked -p solmarin-desktop --no-default-features`, artifact inspection,
 product-identifier/frontend-offline checks, and frontend exclusion positive control. CI now runs
 the cross-process smoke on Linux/Windows; no remote result is claimed by this local record.
 
@@ -138,8 +138,8 @@ binary targets only; the MSVC opt-in example now links the same `OUT_DIR/resourc
 the activation manifest. The shipping build path is unchanged. CI uses Node for child-process
 status reporting, and failures now identify scenario arguments. At code head `65a17a9`, both
 Linux and Windows CI passed the complete virtual-device smoke, including all nine S5.2 scenarios;
-this verifies the Windows example startup fix. See the [host CI run](https://github.com/cunilab/Kivori/actions/runs/40329642928).
-Windows Device Studio startup and the [Windows installer build](https://github.com/cunilab/Kivori/actions/runs/40329642977)
+this verifies the Windows example startup fix. See the [host CI run](https://github.com/cunilab/Solmarin/actions/runs/40329642928).
+Windows Device Studio startup and the [Windows installer build](https://github.com/cunilab/Solmarin/actions/runs/40329642977)
 also passed. All 15 applicable checks passed at `65a17a9`; optional macOS packaging was skipped.
 These are CI software results, not physical-device or signed-install acceptance.
 
@@ -180,7 +180,7 @@ frame hashes. A normal JSON request still returned one valid response; an unknow
 failed nonzero with no stdout. Its explicit 2 MiB worker stack also passed when called from
 a 1 MiB test thread, independently verified by Sol review with no actionable findings. The normal
 JSON pipe path retains its existing stack and behavior. Linux and Windows passed the combined
-S5.1/S5.2/S5.3 smoke at `79fba30` in [host CI](https://github.com/cunilab/Kivori/actions/runs/40687312866).
+S5.1/S5.2/S5.3 smoke at `79fba30` in [host CI](https://github.com/cunilab/Solmarin/actions/runs/40687312866).
 All 15 applicable CI checks passed on that code head; optional macOS packaging was skipped.
 The initial local combined run passed the new suite and all four bridge tests but exposed the
 older vertical-slice smoke's fixed-duration assumptions: readiness was absent at its one-second
@@ -195,8 +195,8 @@ Strict Clippy for the opt-in native example also passed. Affected identifier, de
 and offline guards passed; 100 local documentation links/anchors and the 16-complete/8-open
 roadmap count were verified. All 15 applicable checks also passed at `08fc1ec`, including the
 corrected Linux/Windows smoke; optional macOS packaging was skipped. See the final
-[host CI](https://github.com/cunilab/Kivori/actions/runs/40690522627) and
-[packaging CI](https://github.com/cunilab/Kivori/actions/runs/40690522626).
+[host CI](https://github.com/cunilab/Solmarin/actions/runs/40690522627) and
+[packaging CI](https://github.com/cunilab/Solmarin/actions/runs/40690522626).
 The final documentation-only status commit has separate CI and does not change that tested code.
 No production firmware behavior, thresholds, native IPC or frontend controls change.
 Physical electrical behavior, display scan-out, real reset circuitry and timing remain unverified.
@@ -231,7 +231,7 @@ Local combined smoke passes all 14 S5.4 markers, the S5.1 vertical slice, all ni
 dependency-boundary and offline guards pass. Independent review found a weak quantized-volume
 positive control; it now proves 55→requested 57→observed 50, and review found no remaining
 actionable issue. Media observer changes are checked against the live action result. The
-Linux/Windows combined smoke passed in [host CI](https://github.com/cunilab/Kivori/actions/runs/40733598071).
+Linux/Windows combined smoke passed in [host CI](https://github.com/cunilab/Solmarin/actions/runs/40733598071).
 A local no-default-feature desktop build omits the `PASS S5.4` marker; the opt-in example contains
 it as a positive control. The three onboarding UI files contain
 40 tests, including two new failure/retry cases. All passed locally with one worker and a 20-second
@@ -274,8 +274,8 @@ at the standard timeout; UI typecheck, focused zero-warning lint and formatting 
 Production-marker exclusion and its opt-in positive control passed locally. All 15 applicable
 CI checks passed at `d5f0599`, including Linux/Windows recovery smoke, production-surface controls,
 frontend tests and Windows packaging; optional macOS packaging was skipped. See
-[host CI](https://github.com/cunilab/Kivori/actions/runs/40738654894) and
-[packaging CI](https://github.com/cunilab/Kivori/actions/runs/40738654612). The final documentation-only
+[host CI](https://github.com/cunilab/Solmarin/actions/runs/40738654894) and
+[packaging CI](https://github.com/cunilab/Solmarin/actions/runs/40738654612). The final documentation-only
 status commit has separate CI. No physical recovery, publisher/updater
 signing, actual download/install, deployed update acceptance or earlier hardware row is closed.
 
@@ -286,12 +286,12 @@ runner adds `--replay 17` and `--replay 29`. Each seed runs four fixed raw-input
 actual Simulator/Runtime/protocol/capture: mixed rotary, invalid/bounce then a valid detent,
 buffered switches and cancelled recovery. Expected logical actions are independently specified;
 frame FNV-1a 64-bit hashes are checked against the committed
-[golden fixture](../firmware/pip/simulator/fixtures/replay-goldens.json). Expectations are never
+[golden fixture](../firmware/capstan/simulator/fixtures/replay-goldens.json). Expectations are never
 regenerated during verification. Mutated frame and action expectations each fail while the other
 comparison remains unchanged. Unsupported seeds fail nonzero.
 
 `just virtual-device-smoke` now uses Node, matching CI. Each invocation creates a fresh ignored
-`firmware/pip/simulator/target/reports/run-*/` directory with `report.json`, per-stage stdout/stderr
+`firmware/capstan/simulator/target/reports/run-*/` directory with `report.json`, per-stage stdout/stderr
 and `firmware-frame.ppm`. The report records checkout SHA, dirty flag and tracked-diff hash;
 Rust/Node versions and host target; binary, lockfile/tool and golden-fixture SHA-256 digests;
 scenario ids, raw inputs/timestamps, expected/actual actions and frame hashes; seeds, clock modes,
@@ -328,7 +328,7 @@ strict runner/native Clippy, JS lint/format, identifier and extended offline gua
 Production desktop marker exclusion and opt-in/runner positive controls passed. The independent
 RISC-V no_std build passed locally, and its library excludes simulator/replay markers. All 15
 applicable CI checks passed at `5e93865`; optional macOS packaging was skipped. Both downloaded
-[host CI report artifacts](https://github.com/cunilab/Kivori/actions/runs/40813996618) were inspected:
+[host CI report artifacts](https://github.com/cunilab/Solmarin/actions/runs/40813996618) were inspected:
 clean source, 14 passed stages, two repeat-verified seeds, eight golden-backed cases, logs and frame
 present. Replay JSON hashes also match between Linux and Windows. Packaging and no_std/offline/
 release guards passed separately. The final documentation-only status commit has separate CI. Real hardware, OS delivery, native setup integration,
@@ -339,7 +339,7 @@ flash/signatures/installers, deployment and sustained-use acceptance remain sepa
 **You need:** the board, a Windows PC and a Mac, one unrelated USB-serial device (Arduino or UART
 adapter), and a phone that films slow motion (backup for latency only).
 
-Current wiring specification (source of truth: `firmware/pip/src/profile.rs`). The GPIO map moved
+Current wiring specification (source of truth: `firmware/capstan/src/profile.rs`). The GPIO map moved
 for the enclosure; earlier display measurements do not verify this map. Check continuity against
 the current profile and complete rows 3.15 and 5.1 before powering/flashing an assembled unit.
 
@@ -356,10 +356,10 @@ the current profile and complete rows 3.15 and 5.1 before powering/flashing an a
 2. Flash the product firmware: hold BOOT while plugging in, then `just fw-flash` (builds with `physical-st7789`, converts to UF2 and copies it to the `RPI-RP2` drive).
 3. Start the app: `just desktop` (one command: builds the firmware, starts the UI dev server, runs the
    app with the firmware embedded so Flash firmware works, and stops the UI server when the app quits).
-   Plain `cargo run -p kivori-desktop` bundles no firmware and logs `firmwareUnavailable`.
+   Plain `cargo run -p solmarin-desktop` bundles no firmware and logs `firmwareUnavailable`.
    Discovery is automatic; there is no port picker. Expect **Connected**, firmware 0.1.0, protocol 0.1. A board flashed before the version reset
    (2026-10-12) speaks protocol 1.x and shows as incompatible until this step reflashes it.
-   On macOS, shortcuts and media keys need Accessibility permission for the app that runs Kivori
+   On macOS, shortcuts and media keys need Accessibility permission for the app that runs Solmarin
    (during development, the terminal running `cargo run`): System Settings > Privacy & Security >
    Accessibility.
 4. Latency only: `just fw-flash-latency` (dev-only probe build), then `just fw-flash` to restore the product build.
@@ -422,7 +422,7 @@ Desktop automation was unavailable, so no native click-through has been verified
 - [ ] 2.4 Play a reaction in Busy | nothing plays and Desktop does not claim it did
 - [ ] 2.5 Play a reaction in Sleeping | gentle sleepy response, then back to Sleeping
 - [ ] 2.6 Change state during a reaction | reaction stops and the normal eased transition runs
-- [ ] 2.7 Turn the knob so the volume screen shows, in each state | the screen switches to the full Volume view (large percentage and arc) while turning, stays about 1.2 s after the last click, then returns to the previous view or buddy; no flicker
+- [ ] 2.7 Turn the knob so the volume screen shows, in each state | the screen switches to the full Volume view (large percentage and arc) while turning, stays about 1.2 s after the last click, then returns to the previous view or Asa; no flicker
 - [ ] 2.8 Watch idle for 2 minutes | blinks and expression swaps look smooth, no crawling edges, no full-screen flashes
 - [ ] 2.9 Click Flash firmware in Device Studio | flashing completes and the app reconnects to the same port
 
@@ -438,7 +438,7 @@ Desktop automation was unavailable, so no native click-through has been verified
 **Windows Core Audio**
 
 - [ ] 3.5 Compare the Windows volume flyout with the device | values match
-- [ ] 3.6 Change volume in the flyout | device updates with no Kivori input
+- [ ] 3.6 Change volume in the flyout | device updates with no Solmarin input
 - [ ] 3.7 Change the flyout during a turn | no fight with the preview; it applies at gesture end
 - [ ] 3.8 Look at the panel during and after a turn | Preview and Confirmed look clearly different
 - [ ] 3.9 Switch the default output device between turns | rebinds and shows the new device's volume
@@ -448,7 +448,7 @@ Desktop automation was unavailable, so no native click-through has been verified
 
 - [ ] 3.11 Turn to 0 and to 100, then reverse | clamps at both ends, first reverse detent leaves the limit immediately
 - [ ] 3.12 Unplug mid-turn, replug | the old gesture executes nothing
-- [ ] 3.13 Restart Kivori Desktop with the device powered | presentation resumes, no stale overlay
+- [ ] 3.13 Restart Solmarin Desktop with the device powered | presentation resumes, no stale overlay
 
 **Latency and wiring**
 
@@ -465,7 +465,7 @@ open. The same session found the unit running an uncommitted firmware 0.1.3 that
 (`Diagnostic` Io/LinkLost) about 200 ms after the app's routine status, so the app reconnected every
 ~5 s; with the repository firmware the app stayed connected and answered 18 of 18 pings.
 
-Render load, same unit and day (`device_probe PORT internals`, Buddy view): compose 339 ms, 2-3 fps,
+Render load, same unit and day (`device_probe PORT internals`, Asa view): compose 339 ms, 2-3 fps,
 busy 100%, and nothing else ran while a frame was composed, so the knob lagged, the receive FIFO
 filled (host `IoError`) and pings went unanswered. On-device phase timing put 173 ms in the mascot
 sprites and 21 ms in tile hashing. Changes: `opt-level = 3` (195 ms), per-column/per-row source
@@ -492,16 +492,16 @@ Hold = master mute. Shortcut and launch run from Device Studio's Test action pan
 - [ ] 4.1 Short press (a quick tap, well under 1 s), ten times | exactly one Play/Pause per press; the keycap dips (or a white frame shows) the moment you press; holding never auto-repeats
 - [ ] 4.2 Hold about 1.5 s and release, five times | exactly one mute toggle each time; never also a Play/Pause
 - [ ] 4.3 Hold 3 s, release | the recovery screen with a filling bar appears at about 2 s; release cancels it; nothing runs
-- [ ] 4.4 Hold 10 s with Kivori Desktop running | "Restarting", the device reboots, the app shows the disconnect and reconnects by itself (gate 8)
-- [ ] 4.5 Hold 10 s with Kivori Desktop quit | the device still reboots (gate 8, invariant 24)
-- [ ] 4.6 Pin two profiles, hold the knob and turn both ways, then release on each | the picker shows the name and the highlight moves; release pins that profile (Auto follows the app); "Pinned" appears only after Kivori reports it; no volume, Press, Hold or double-press action leaks (invariant 33)
+- [ ] 4.4 Hold 10 s with Solmarin Desktop running | "Restarting", the device reboots, the app shows the disconnect and reconnects by itself (gate 8)
+- [ ] 4.5 Hold 10 s with Solmarin Desktop quit | the device still reboots (gate 8, invariant 24)
+- [ ] 4.6 Pin two profiles, hold the knob and turn both ways, then release on each | the picker shows the name and the highlight moves; release pins that profile (Auto follows the app); "Pinned" appears only after Solmarin reports it; no volume, Press, Hold or double-press action leaks (invariant 33)
 - [ ] 4.7 Hold the knob switch and a bound contextual button | a ring fills over 1 s and brightens when full; release early is a Press; an unbound Hold shows no ring; at 2 s the knob switch hands over to the recovery screen
 - [ ] 4.6a Keep a claimed hold-and-turn gesture pressed for more than 10 s | it does not reboot; release, then hold stationary for 10 s and confirm recovery still works
 - [ ] 4.6b Hold stationary until recovery starts, then turn | recovery remains in control; on firmware without held-turn support, switch-down detents remain ignored
 - [ ] 4.7 Press while the knob is still turning | no Play/Pause fires
 - [ ] 4.8 Unplug, press and hold during the outage, replug | nothing runs after reconnect (gate 2)
 
-- [ ] 4.24 Double press, ten times at a natural speed | the device moves to the next view each time (Buddy, Clock, Volume, Media, System, Buddy); no Play/Pause fires
+- [ ] 4.24 Double press, ten times at a natural speed | the device moves to the next view each time (Asa, Clock, Volume, Media, System, Asa); no Play/Pause fires
 - [ ] 4.25 Single press after the double-press change | Play/Pause still fires once, about a quarter second after release; note whether the delay feels acceptable
 
 - [ ] 4.26 Double press through every view and watch the slide | smooth vertical slide, no tearing or leftover pixels; the status-row time sliding past content is acceptable
@@ -511,22 +511,22 @@ Hold = master mute. Shortcut and launch run from Device Studio's Test action pan
 **Actions and confirmation**
 
 - [ ] 4.9 Hold to mute, then again to unmute; compare the OS mixer | OS mute matches each time; badge is the green check (State Confirmed). Windows and macOS
-- [ ] 4.10 Mute or unmute from the OS (keyboard key, flyout, menu bar) | the panel's mute indicator follows with no Kivori input. Windows and macOS
+- [ ] 4.10 Mute or unmute from the OS (keyboard key, flyout, menu bar) | the panel's mute indicator follows with no Solmarin input. Windows and macOS
 - [ ] 4.11 Press while Spotify or a browser plays (Windows) | playback toggles; badge is the amber "?" (Unverified, never a check); the media indicator and Media view follow the real state within about 1 s
-- [ ] 4.12 Press while something plays (macOS) | playback toggles; badge is the amber "?" (Unverified), never a check; Kivori does not crash (input runs on the main thread)
+- [ ] 4.12 Press while something plays (macOS) | playback toggles; badge is the amber "?" (Unverified), never a check; Solmarin does not crash (input runs on the main thread)
 - [ ] 4.13 Test action: shortcut (Windows `Ctrl+Shift+Esc`, macOS `Cmd+Space`) | the shortcut happens; badge is the amber "?" (Unverified). Windows and macOS
 - [ ] 4.14 Test action: launch (`notepad` / `Calculator`), then a name that does not exist | the app starts with the blue arrow (Execution Confirmed); the missing one shows the red cross. Windows and macOS
-- [ ] 4.15 macOS with Accessibility permission removed: Press | red cross, the app says Accessibility permission is needed, nothing is sent another way (gate 5); after granting, Press works without restarting Kivori
+- [ ] 4.15 macOS with Accessibility permission removed: Press | red cross, the app says Accessibility permission is needed, nothing is sent another way (gate 5); after granting, Press works without restarting Solmarin
 - [ ] 4.16 Force a volume failure (Windows: disable the output device) and turn the knob | red cross on the panel, never a fake volume (gates 6 and 9)
 
 **Monitoring and display**
 
-- [ ] 4.17 Pick each mode in Overview | the panel shows Buddy, Clock, Volume, Media, System; each is recognisable. Windows and macOS
+- [ ] 4.17 Pick each mode in Overview | the panel shows Asa, Clock, Volume, Media, System; each is recognisable. Windows and macOS
 - [ ] 4.18 Clock view | matches the computer clock; still within a minute after 10 minutes
-- [ ] 4.19 System view | CPU and RAM within about 10 points of Task Manager / Activity Monitor; a 10 s CPU stress turns the CPU bar amber and shows the heat cue over the buddy, which clears once load drops
+- [ ] 4.19 System view | CPU and RAM within about 10 points of Task Manager / Activity Monitor; a 10 s CPU stress turns the CPU bar amber and shows the heat cue over Asa, which clears once load drops
 - [ ] 4.20 Media view | Windows follows Playing / Paused / Stopped within about 1 s; macOS shows "No media info"
 - [ ] 4.21 Volume view | follows the OS volume and mute; turning the knob shows the hollow preview, then the solid confirmed value
-- [ ] 4.22 Quit Kivori Desktop | the device shows the offline buddy within the heartbeat timeout; no stale mode or values remain (gate 9)
+- [ ] 4.22 Quit Solmarin Desktop | the device shows the offline Asa within the heartbeat timeout; no stale mode or values remain (gate 9)
 - [ ] 4.23 Daily use for a few days (subjective, record notes) | press and hold timing feel natural; accidental holds or missed presses are noted for tuning
 
 **PRD gates**
@@ -543,13 +543,13 @@ capacitors; firmware enables the internal pull-ups and debounces 20 ms. Default 
 right: Previous track, Play/Pause, Next track (Press only; Hold unbound by default).
 
 - [ ] 5.1 Before wiring: inspect the board | a Waveshare RP2040-Zero whose pinout matches the profile (a clone with another pinout is set aside); header pins soldered only as `hardware/enclosure-v7/README.md` lists
-- [ ] 5.2 Power on with each button held in turn | B1 (GP6), B2 (GP7) and B3 (GP8): Kivori boots normally (no Pip input is a boot-critical pin). With the board's own BOOT button held at plug-in: the `RPI-RP2` drive appears (ROM UF2 bootloader). With the display connected and no button held, the board boots
+- [ ] 5.2 Power on with each button held in turn | B1 (GP6), B2 (GP7) and B3 (GP8): Solmarin boots normally (no Capstan input is a boot-critical pin). With the board's own BOOT button held at plug-in: the `RPI-RP2` drive appears (ROM UF2 bootloader). With the display connected and no button held, the board boots
 - [ ] 5.2a Repeat power-on, reset and recovery reboot with every combination of B1/B2/B3 held | record USB enumeration and boot mode; none of the combinations may change the boot mode (the RP2040 has no strapping pins; only the board's BOOT button does). Release the buttons and verify recovery by reset, with no stale input action. This is a physical check; restarting a virtual Runtime does not exercise the ROM.
 - [ ] 5.3 Each button, ten short presses while music plays | exactly one Previous / Play-Pause / Next per press; amber "?" badge (Unverified); a white frame on press
 - [ ] 5.4 Each button held about 1.5 s | nothing runs (Hold is unbound); held 12 s | nothing runs and the device never reboots
 - [ ] 5.5 Two buttons pressed together; a button pressed while the knob switch is down; a button pressed mid-turn | nothing fires from the second control (no chords)
 - [ ] 5.6 Hold the knob switch 10 s while a button is held | the device still reboots (invariant 24)
-- [ ] 5.7 Buddy view | button labels sit under the keycap, ticks line up with the physical buttons, `TURN Volume` top left; the keycap is full size
+- [ ] 5.7 Asa view | button labels sit under the keycap, ticks line up with the physical buttons, `TURN Volume` top left; the keycap is full size
 - [ ] 5.8 Unplug, press buttons during the outage, replug | nothing runs after reconnect (gate 2)
 
 ## Phase 5b: Config UI (M2)
@@ -558,7 +558,7 @@ Software is done and host-tested (config store, resolve, IPC, Controls page with
 These rows need a person, the real device and the real OS.
 
 - [ ] 5.9 Controls page: Edit Press, pick a keyboard shortcut, save | the "Custom" badge appears on the row and the device label updates within a moment; Reset puts the built-in back
-- [ ] 5.10 Rebind a control, use it on the device, quit and restart Kivori Desktop | the binding is still there (Custom badge, device label) and still works
+- [ ] 5.10 Rebind a control, use it on the device, quit and restart Solmarin Desktop | the binding is still there (Custom badge, device label) and still works
 - [ ] 5.11 Install a newer build over the old one (settings kept) | the custom bindings are still there; no "settings were damaged" banner
 - [ ] 5.12 Windows: bind the knob to App Volume `spotify.exe` while Spotify plays, turn the knob | Spotify's slider in the Windows volume mixer moves, the master volume does not; one badge at the end of the turn
 - [ ] 5.13 Windows: bind a button to App Mute `spotify.exe`, press it twice | Spotify mutes and unmutes in the mixer, master mute is untouched; badge is the green check
@@ -575,8 +575,8 @@ These rows need a person, the real device and the real OS.
 - [ ] 6.3 Trigger a UAC prompt, lock with Win+L, open an elevated app (regedit) | "Protected": button shortcut labels gone, pressing one shows the red cross, the volume knob still works
 - [ ] 6.4 Hold the middle button repeatedly | General, Browser, Code, Media, Zoom, Teams, then back to following focus; a dot shows while pinned; a UAC prompt still wins over a pin
 - [ ] 6.5 macOS: the same app switches (Safari, VS Code, Music) and the lock screen | same behaviour (daily test bed)
-- [ ] 6.7 Buddy faces: mute the OS, play music, run a CPU stress, join a Zoom call, trigger a failing and a confirmed action | muted, listening, strained, attentive, error and celebrate faces each appear only for their real cause; a shortcut (Unverified) never celebrates; unplugging shows the offline face, distinct from sleeping; note whether the instant face swap looks like a pop
-- [ ] 6.6 Layout at desk distance | profile, clock, knob label and button labels readable; button labels sit over their physical buttons; the buddy is full size
+- [ ] 6.7 Asa faces: mute the OS, play music, run a CPU stress, join a Zoom call, trigger a failing and a confirmed action | muted, listening, strained, attentive, error and celebrate faces each appear only for their real cause; a shortcut (Unverified) never celebrates; unplugging shows the offline face, distinct from sleeping; note whether the instant face swap looks like a pop
+- [ ] 6.6 Layout at desk distance | profile, clock, knob label and button labels readable; button labels sit over their physical buttons; Asa is full size
 
 ## Phase 7: Host presence (M3 S2)
 
@@ -589,18 +589,18 @@ host silence, input made while asleep never runs, and wake reconnects with a fre
 switch (no goodbye) lets the device fall to Offline after about 4 s, then reconnects. A device that
 lost USB power while asleep boots fresh and reconnects; a wake with no suspend changes nothing.
 Removing the goodbye or the lock override makes the stage fail. Real notification delivery, USB power
-behavior and measured timings still need these rows. See [virtual-pip.md](./virtual-pip.md#host-presence-scenarios).
+behavior and measured timings still need these rows. See [virtual-capstan.md](./virtual-capstan.md#host-presence-scenarios).
 
-- [ ] 7.1 Windows: press Win+L | the buddy sleeps within 1 s; the volume knob still works; button shortcut labels are gone
+- [ ] 7.1 Windows: press Win+L | Asa sleeps within 1 s; the volume knob still works; button shortcut labels are gone
 - [ ] 7.2 Windows: unlock | back to normal, profile labels restored, the state you had chosen returns
 - [ ] 7.3 Windows: Start, then Sleep (S3) | the device shows Sleeping, not Offline, before the PC goes dark
 - [ ] 7.4 Windows: wake | reconnected and normal within 5 s; no knob turn or press made during sleep runs
 - [ ] 7.5 Windows: Hibernate, then resume | same as 7.4
 - [ ] 7.6 Windows: Modern Standby laptop, close the lid for 2 min, open it | Sleeping, then reconnect. Note whether the goodbye arrived in time (if not, the device shows Offline after about 4 s)
 - [ ] 7.7 Windows: a machine that cuts USB power in sleep | the device boots and reconnects on wake
-- [ ] 7.8 Windows: switch user | user A's Kivori releases the port; user B's Kivori connects
-- [ ] 7.9 macOS: `cargo test -p kivori-desktop` on the Mac | passes, including the IOKit registration test
-- [ ] 7.10 macOS: lock with Ctrl-Cmd-Q, then unlock | the buddy sleeps within about 1 s; unlock restores it
+- [ ] 7.8 Windows: switch user | user A's Solmarin releases the port; user B's Solmarin connects
+- [ ] 7.9 macOS: `cargo test -p solmarin-desktop` on the Mac | passes, including the IOKit registration test
+- [ ] 7.10 macOS: lock with Ctrl-Cmd-Q, then unlock | Asa sleeps within about 1 s; unlock restores it
 - [ ] 7.11 macOS: Apple menu, Sleep, then wake | Sleeping before the screen goes dark, then reconnect
 - [ ] 7.12 macOS: close the lid on battery, then open | same as 7.11
 
@@ -608,13 +608,13 @@ behavior and measured timings still need these rows. See [virtual-pip.md](./virt
 
 Run on a bare RP2040-Zero (USB only, no carrier) with firmware source `cd84f7e0d806` (clean). Rows needing the screen, knob, keys or LED wait for the v7 carrier.
 
-- [x] R.1 2026-11-06 Copy the app's UF2 (`kivori_desktop::uf2::elf_to_uf2`) onto `RPI-RP2` | accepted; `INFO_UF2.TXT` reads `Board-ID: RPI-RP2`, matching the app's drive check
-- [x] R.2 2026-11-06 Enumeration | `Kivori` / `Kivori Pip`, `2E8A:000A`, serial = 32 hex digits of the derived device id
+- [x] R.1 2026-11-06 Copy the app's UF2 (`solmarin_desktop::uf2::elf_to_uf2`) onto `RPI-RP2` | accepted; `INFO_UF2.TXT` reads `Board-ID: RPI-RP2`, matching the app's drive check
+- [x] R.2 2026-11-06 Enumeration | `Solmarin` / `Solmarin Capstan`, `2E8A:000A`, serial = 32 hex digits of the derived device id
 - [x] R.3 2026-11-06 Handshake (`device_probe PORT 1000`) | `HelloAck` in 54 to 75 ms, firmware 0.1.4
-- [x] R.4 2026-11-06 Internals (`KIVORI_PROBE_SECS=8 device_probe PORT internals`) | compose 110 ms, 9 fps, flush 0 to 5 ms, busy 100 %, stack min free 9,976 to 9,988 B, static RAM 151,088 B of 270,336 B
+- [x] R.4 2026-11-06 Internals (`SOLMARIN_PROBE_SECS=8 device_probe PORT internals`) | compose 110 ms, 9 fps, flush 0 to 5 ms, busy 100 %, stack min free 9,976 to 9,988 B, static RAM 151,088 B of 270,336 B
 - [x] R.5 2026-11-06 1200-baud touch on the running unit | `RPI-RP2` appears in about 2 s, no button
-- [x] R.6 2026-11-06 Reflash after the touch | back as `Kivori Pip` in about 2 s without a replug, handshake OK
-- [ ] R.7 On the v7 carrier: panel shows the buddy, knob, press and the three keys act
+- [x] R.6 2026-11-06 Reflash after the touch | back as `Solmarin Capstan` in about 2 s without a replug, handshake OK
+- [ ] R.7 On the v7 carrier: panel shows Asa, knob, press and the three keys act
 - [ ] R.8 On the v7 carrier: the app's own Update and Restore (BOOT) flows against this board (Phase 8)
 
 Found on the first unit: it enumerated but never answered (0 bytes in 2 minutes). On-device counters read 0 bytes received, 36 queued but never delivered, and a 750 ms loop: the USB interrupt only polled, and the RP2040 re-raises it until an OUT packet is read. Fixed by reading OUT data in the interrupt (architecture, Transport).
@@ -622,8 +622,8 @@ Found on the first unit: it enumerated but never answered (0 bytes in 2 minutes)
 ### Flashing and checking a unit by hand (macOS)
 
 1. Bootloader: hold BOOT while plugging in, or touch the running unit at 1200 baud (open the port at 1200, drop DTR, close). `/Volumes/RPI-RP2` appears.
-2. `cp -X kivori-firmware.uf2 /Volumes/RPI-RP2/`. The drive disappearing is success; the unit returns as a `usbmodem` serial port.
-3. Quit the Kivori app (it holds the port), then run `device_probe` as in R.3 and R.4.
+2. `cp -X solmarin-firmware.uf2 /Volumes/RPI-RP2/`. The drive disappearing is success; the unit returns as a `usbmodem` serial port.
+3. Quit the Solmarin app (it holds the port), then run `device_probe` as in R.3 and R.4.
 
 ### Finding a stall or crash without a probe
 
@@ -656,7 +656,7 @@ Software is done (workflow, recovery rules, DTO allowlist, UI tests). Flashing i
 - [ ] 8.3 Erase the flash, then Restore with the BOOT steps | the unit recovers and shows its hash
 - [ ] 8.4 Hold the port open in a serial monitor, then flash | the "close other apps" message appears
 - [ ] 8.5 Flash a wrong-major firmware, then use Restore | Restore is offered on the Device page and works
-- [ ] 8.6 Flash from the app | the panel shows Updating (or goes dark cleanly) during the flash, never garbage, then returns to the buddy
+- [ ] 8.6 Flash from the app | the panel shows Updating (or goes dark cleanly) during the flash, never garbage, then returns to Asa
 - [ ] 8.7 For each failure above | the app reports the matching failure (`PortBusy`, `NoDownloadMode`, `WriteFailed`, `Timeout`, `Cancelled`) and nothing else is written
 - [ ] 8.8 With an older app-bundled version than the device, and with a newer one | the Device page and Home show "update available" only when the bundled firmware is newer
 
@@ -665,10 +665,10 @@ Software is done (workflow, recovery rules, DTO allowlist, UI tests). Flashing i
 Software is done (tray model table, hidden-start lifecycle, `--autostart` parsing, Device page switch). Every row needs a real sign-in, so none are checked yet. The Windows uninstall row needs a real uninstall of the S5 installer (its hook removes the Run entry).
 
 - [ ] 9.1 Windows: turn on Start with Windows, sign out and back in | the tray icon is present, no window opens, the device connects
-- [ ] 9.2 Windows: turn it off, sign in again | Kivori does not start
-- [ ] 9.3 Windows: uninstall | the `HKCU\...\Run\Kivori` entry is gone (needs the S5 installer)
+- [ ] 9.2 Windows: turn it off, sign in again | Solmarin does not start
+- [ ] 9.3 Windows: uninstall | the `HKCU\...\Run\Solmarin` entry is gone (needs the S5 installer)
 - [ ] 9.4 macOS: same as 9.1 and 9.2 through the LaunchAgent | and the "Background item" notice appears once
-- [ ] 9.5 Tray menu: Launch at login, Open Kivori and Quit | each works; the check mark matches the Device page switch after reopening the window
+- [ ] 9.5 Tray menu: Launch at login, Open Solmarin and Quit | each works; the check mark matches the Device page switch after reopening the window
 - [ ] 9.6 Connect, unplug, lock the screen | the tray line reads Connected, Not connected, Paused while locked; the tooltip shows both versions
 
 ## Phase 10: Installer and release (M3 S5)
@@ -684,16 +684,16 @@ files and Windows code signing are separate; use the
 - [ ] 10.3 Install a newer build over an older one | the config is kept
 - [ ] 10.4 After installing | Windows Defender does not quarantine the app
 - [ ] 10.5 macOS: `scripts/bundle-macos.sh` | the `.app` has `Contents/Resources/mediaremote-adapter`
-- [ ] 10.6 macOS signed build: `codesign -d --entitlements - Kivori.app` | shows `com.apple.security.automation.apple-events` (needs the owner's Developer ID)
+- [ ] 10.6 macOS signed build: `codesign -d --entitlements - Solmarin.app` | shows `com.apple.security.automation.apple-events` (needs the owner's Developer ID)
 - [ ] 10.7 macOS bundled app | now-playing works, and the Automation prompt shows the usage text
 
 ## Phase 11: First-run onboarding (M3 S6)
 
-Automated: Plug-in/permission gates follow current readiness or Skip; the capability-filtered Tour is non-blocking guidance and does not verify hardware. Tests cover session changes, offline saved settings, launch consent, completion/restart and skipping permissions on Windows. These unchecked rows still need a real machine and a Kivori.
+Automated: Plug-in/permission gates follow current readiness or Skip; the capability-filtered Tour is non-blocking guidance and does not verify hardware. Tests cover session changes, offline saved settings, launch consent, completion/restart and skipping permissions on Windows. These unchecked rows still need a real machine and a Solmarin.
 
-- [ ] 11.1 Fresh Windows user (no `config.json`), start Kivori | onboarding appears once; Plug-in waits for a known usable session; the Tour shows only supported rotary/push-switch/context-button guidance with no automatic completion ticks. Manually try the controls against their saved bindings; this walkthrough is not a hardware test
+- [ ] 11.1 Fresh Windows user (no `config.json`), start Solmarin | onboarding appears once; Plug-in waits for a known usable session; the Tour shows only supported rotary/push-switch/context-button guidance with no automatic completion ticks. Manually try the controls against their saved bindings; this walkthrough is not a hardware test
 - [ ] 11.2 Finish setup, quit and relaunch | onboarding does not appear again
-- [ ] 11.3 macOS without Accessibility: choose "Allow access" | the macOS prompt appears; after ticking Kivori in System Settings the step turns green without restarting setup
+- [ ] 11.3 macOS without Accessibility: choose "Allow access" | the macOS prompt appears; after ticking Solmarin in System Settings the step turns green without restarting setup
 - [ ] 11.4 Update from a build that already had a `config.json` | onboarding does not appear
 - [ ] 11.5 Device page, "Run setup again" | setup reopens; Finish with Launch at login on adds the login entry, Skip setup leaves it unchanged
 
@@ -701,43 +701,43 @@ Automated: Plug-in/permission gates follow current readiness or Skip; the capabi
 
 Run for every assembled unit. `just provision` was removed with the RP2040-Zero (#179, [provisioning.md](./provisioning.md)); these rows are manual and need a real unit and a person.
 
-- [ ] 12.1 Plug in one new unit (BOOT held), flash it with the app or `just fw-flash` | the `RPI-RP2` drive appears, the firmware is copied, the unit restarts and connects with the catalog-required capabilities (incl. HOST_TAKEOVERS_V1 for Pip), identity from the build matches the target, state and health arrive, the heartbeat holds
+- [ ] 12.1 Plug in one new unit (BOOT held), flash it with the app or `just fw-flash` | the `RPI-RP2` drive appears, the firmware is copied, the unit restarts and connects with the catalog-required capabilities (incl. HOST_TAKEOVERS_V1 for Capstan), identity from the build matches the target, state and health arrive, the heartbeat holds
 - [ ] 12.2 Turn the knob right x3 and left x3, press, hold, press the three buttons | each is seen in the app
 
 ## Phase 13: Beta hero features (M2.6)
 
 Software rules in [product.md](./product.md); design in ADR-0011 and ADR-0012. Windows first.
 
-- [ ] 13.1 Two mics active (built-in and a USB headset), Mic Mute | both read muted in Windows Sound settings; buddy shows the covered-mouth face; Confirmed (celebrates), not amber
+- [ ] 13.1 Two mics active (built-in and a USB headset), Mic Mute | both read muted in Windows Sound settings; Asa shows the covered-mouth face; Confirmed (celebrates), not amber
 - [ ] 13.2 Mic muted, plug in another mic | it is muted too within about 1 s; if it cannot be, the panel shows the mic live, never muted
-- [ ] 13.3 Unmute from Windows settings while Kivori shows muted | the panel follows within about 1 s (External); no Kivori action runs
+- [ ] 13.3 Unmute from Windows settings while Solmarin shows muted | the panel follows within about 1 s (External); no Solmarin action runs
 - [ ] 13.4 Start a Zoom or Teams call, mic unmuted | a Live cue shows; mute it and the cue changes to muted; with the cue unknown nothing shows
-- [ ] 13.5 Zoom's own mute on, Kivori's off | Kivori says unmuted (it reports the OS mic, not Zoom's button); the Controls page explains the difference
+- [ ] 13.5 Zoom's own mute on, Solmarin's off | Solmarin says unmuted (it reports the OS mic, not Zoom's button); the Controls page explains the difference
 - [ ] 13.6 Focus an app with no profile, "Add the app in front of me" | a new profile appears with that app's icon, starting as General; the panel shows its name within about ½ s of focusing it
 - [ ] 13.7 Add `idea64.exe` (or any app) to Code, then to a custom profile | it moves, and the app says it moved; never in two profiles
 - [ ] 13.8 Mark a custom profile "Show on device", hold the middle button repeatedly | it appears after the built-ins; unmarked profiles do not
-- [ ] 13.9 Leave the app idle 5 minutes, then pause the desktop app (debugger or Task Manager suspend) | the buddy keeps blinking and glancing; no frozen frame; eyes never close fully outside Sleeping
-- [ ] 13.10 Touch each control slowly with the app idle | the buddy looks towards it before the action's own feedback
+- [ ] 13.9 Leave the app idle 5 minutes, then pause the desktop app (debugger or Task Manager suspend) | Asa keeps blinking and glancing; no frozen frame; eyes never close fully outside Sleeping
+- [ ] 13.10 Touch each control slowly with the app idle | Asa looks towards it before the action's own feedback
 - [ ] 13.11 Move the brightness setting from highest to lowest | the backlight follows at once; the lowest step is still clearly on (never looks like Display Sleep); the setting survives a restart
 - [ ] 13.12 Press a media key button and a shortcut button | a quiet press and label pulse, no amber badge, no celebration; Activity says "Unverified"
 - [ ] 13.13 Unplug the audio device and press Mute | the amber "?" appears (state action without read-back)
 - [ ] 13.14 Developer mode on, Device page | a Device internals card shows flash, RAM, CPU, frame time, chip and link numbers that update about once a second; developer mode off hides it
 - [ ] 13.15 Compare with the build | app image size matches the built firmware within a few KB; asset blob matches the blob size; spin the knob fast and busy % and frame time rise, then fall back
 - [ ] 13.16 "Copy diagnostics" with developer mode on, then off | internals are included only when on; no port names, ids or file paths either way
-- [ ] 13.17 Start the app from cold (after a reboot) | a splash with the buddy and "Starting" shows, then the main window; no percentage; start it again while warm and the splash does not flash up
+- [ ] 13.17 Start the app from cold (after a reboot) | a splash with Asa and "Starting" shows, then the main window; no percentage; start it again while warm and the splash does not flash up
 - [ ] 13.18 Sign in with "Start with Windows" on | no splash and no window, only the tray icon
 
 ## Phase 14: Identity and updates (M2.7)
 
 Rules in [product.md](./product.md#updates-us10-us11); design in ADR-0014 to ADR-0016.
 
-- [ ] 14.1 Plug in a unit with M2.7 firmware, open Diagnostics | product "Kivori Pip", board "C3 SuperMini", revision shown (or "unknown" when the build reports none)
-- [ ] 14.2 Plug in a unit with older firmware | the app treats it as Kivori Pip on the C3 SuperMini and offers the firmware update a few seconds after it connects
-- [ ] 14.3 Choose "Later", unplug and replug | the offer comes back; choose "Update now" | "Updating" on the panel, then the buddy; Device page shows the new firmware
+- [ ] 14.1 Plug in a unit with M2.7 firmware, open Diagnostics | product "Solmarin Capstan", board "C3 SuperMini", revision shown (or "unknown" when the build reports none)
+- [ ] 14.2 Plug in a unit with older firmware | the app treats it as Solmarin Capstan on the C3 SuperMini and offers the firmware update a few seconds after it connects
+- [ ] 14.3 Choose "Later", unplug and replug | the offer comes back; choose "Update now" | "Updating" on the panel, then Asa; Device page shows the new firmware
 - [ ] 14.4 Try to flash an image built for another board (developer build with a test image) | the app refuses and names the mismatch; nothing is written
 - [ ] 14.5 (removed with `just provision`, #179) | no identity burn exists on the RP2040-Zero; the build identity is checked by 14.1 and 14.4
 - [ ] 14.6 Install an older release, publish a newer one | within a day, or at the next start, a tray badge; opening the window shows the update dialog with the new version and notes
-- [ ] 14.7 "Install & restart" | the installer runs without questions, Kivori restarts on the new version, the device reconnects; the firmware offer follows if the new app bundles newer firmware
+- [ ] 14.7 "Install & restart" | the installer runs without questions, Solmarin restarts on the new version, the device reconnects; the firmware offer follows if the new app bundles newer firmware
 - [ ] 14.8 "Skip this version", restart | no offer for that version; a newer one is offered again
 - [ ] 14.9 Turn off the network, start the app | no error, no wait; turn off "Check for updates" | no request to GitHub (check with a firewall log)
 - [ ] 14.10 Tamper with the downloaded update (developer test: wrong signature) | it is refused and nothing installs
@@ -746,11 +746,11 @@ Rules in [product.md](./product.md#updates-us10-us11); design in ADR-0014 to ADR
 | ---------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 2026-08-04 | macOS hardware inventory, read-only                     | No board attached, nothing flashed. Desktop launched, 22 threads; in-window checks blocked by missing Accessibility permission                                                                                                                                                                                                                                                                                                                               |
 | 2026-08-11 | Windows, physical board                                 | Rows 1.5, 1.9, 1.23, 1.24, 1.25 passed (see above)                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 2026-09-07 | CI Windows startup smoke (automated)                    | `kivori-desktop.exe` alive for 10 s, no stack overflow. Not a manual row                                                                                                                                                                                                                                                                                                                                                                                     |
+| 2026-09-07 | CI Windows startup smoke (automated)                    | `solmarin-desktop.exe` alive for 10 s, no stack overflow. Not a manual row                                                                                                                                                                                                                                                                                                                                                                                     |
 | 2026-09-08 | Mascot automated checks                                 | 204 workspace tests, 36 firmware host-sim tests, clippy clean, blob 116,634 of 131,072 bytes. Panel fps, SPI time and playback not measured                                                                                                                                                                                                                                                                                                                  |
 | 2026-09-25 | macOS 27, debug build, no device                        | Rows 1.1, 1.3, 1.4 passed on macOS; 1.22 partial; 1.19 code review only                                                                                                                                                                                                                                                                                                                                                                                      |
 | 2026-10-02 | macOS 27, ESP32-C3 over USB, automated (no human input) | `espflash` flashed the product build (4 MB flash, rev v0.4); production `Session` handshake Connected in 25 to 776 ms over repeated warm reconnects, heartbeats stable for 8 s each. Found and fixed: a reconnect to a device already in the desired state never learned it (no `StateReport`); verified fixed on the board. Interrupt edge-capture and M1 firmware boot and connect. Not a manual row: cold plug, knob, switch and panel were not exercised |
-| 2026-10-02 | macOS 27, CoreAudio backend, automated                  | Volume set and read-back, mute toggle and read-back, an external `osascript` change arriving as External, own writes tagged Kivori; original volume and mute restored. CPU, RAM and local time read                                                                                                                                                                                                                                                          |
+| 2026-10-02 | macOS 27, CoreAudio backend, automated                  | Volume set and read-back, mute toggle and read-back, an external `osascript` change arriving as External, own writes tagged Solmarin; original volume and mute restored. CPU, RAM and local time read                                                                                                                                                                                                                                                          |
 
 Screenshots and logs from before this consolidation stay in git history.
 
@@ -778,10 +778,10 @@ are synthetic policy/UI checks; actual BOOT/flashing/reconnect hardware rows rem
 
 M2.8 app-shell acceptance (`product-acceptance.test.tsx`) uses test-only connection payloads,
 the production connection parser, real hooks/pages/navigation and the browser IPC backend. It
-checks Pip's live view/action path, a minimal dial without display/mascot/media features, and mixed
+checks Capstan's live view/action path, a minimal dial without display/mascot/media features, and mixed
 capabilities with working display/context-button actions, saved-only push-switch bindings and no
 mascot action.
-A loaded Pip image disappears on a product switch; missing artwork keeps the new product's
+A loaded Capstan image disappears on a product switch; missing artwork keeps the new product's
 captions and a neutral figure. Product switches preserve a
 custom binding; an offline display edit preserves profile bindings. Pending, unknown and
 identity-only sessions remove live display controls; original firmware remains identified as legacy.
@@ -795,7 +795,7 @@ Synthetic products and ELF bytes remain in test code or temporary directories ou
 
 | Criterion                                                                                                         | Automated evidence                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pip, a minimal dial, mixed features, usable supported controls, missing art, offline edits and preserved bindings | `__tests__/product-acceptance.test.tsx` mounts the real App/hooks/navigation with parsed fixture sessions and browser IPC.                                                                                                                                                                                                                                      |
+| Capstan, a minimal dial, mixed features, usable supported controls, missing art, offline edits and preserved bindings | `__tests__/product-acceptance.test.tsx` mounts the real App/hooks/navigation with parsed fixture sessions and browser IPC.                                                                                                                                                                                                                                      |
 | Setup identity readiness, absent controls and saved-only settings                                                 | `features/onboarding/__tests__/capabilities.test.tsx` covers pending/unknown/identity-only/legacy and generation changes.                                                                                                                                                                                                                                       |
 | Session switch with late internals reply while the card stays mounted                                             | `features/device/__tests__/internals.test.tsx` clears the old card and refuses the old session's reply.                                                                                                                                                                                                                                                         |
 | No feature writes before identity resolves or for an unknown product                                              | Native `tests/session.rs::every_feature_writer_is_inert_for_pending_and_unknown_identity` checks the writers and an empty wire. `reactions_require_current_identity_and_rejected_requests_are_never_replayed` adds a positive accepted action, reconnect-to-pending and unknown-board refusal without replay.                                                   |
@@ -812,12 +812,12 @@ execution-time session as documented in [desktop capabilities](./desktop-capabil
 
 ### M2.8 software closure audit
 
-The M2.8 software stack ([PR #77](https://github.com/cunilab/Kivori/pull/77) through
-[PR #103](https://github.com/cunilab/Kivori/pull/103)) merged into `main` on 2026-10-19, ending at
+The M2.8 software stack ([PR #77](https://github.com/cunilab/Solmarin/pull/77) through
+[PR #103](https://github.com/cunilab/Solmarin/pull/103)) merged into `main` on 2026-10-19, ending at
 [`a0355b9`](https://github.com/cunilab/Kivori/commit/a0355b93a5f47ea4e555aeb9d9ea942025d1af10).
-Post-merge [host](https://github.com/cunilab/Kivori/actions/runs/39260985475),
-[firmware](https://github.com/cunilab/Kivori/actions/runs/39260985385) and
-[determinism](https://github.com/cunilab/Kivori/actions/runs/39260985155) workflows all passed.
+Post-merge [host](https://github.com/cunilab/Solmarin/actions/runs/39260985475),
+[firmware](https://github.com/cunilab/Solmarin/actions/runs/39260985385) and
+[determinism](https://github.com/cunilab/Solmarin/actions/runs/39260985155) workflows all passed.
 
 The Product contract and Capability-driven UI items are implemented in that merged software.
 The audit reuses the product-acceptance evidence above and checks the broader contract boundaries:
@@ -877,9 +877,9 @@ Permanent regressions:
 
 Local validation:
 
-- `cargo test -p kivori-desktop --lib mic --locked -j 2`: 18 passed, one intentionally ignored.
-- `cargo test -p kivori-desktop --lib --locked -j 2`: 286 passed, three intentionally ignored.
-- `cargo clippy -p kivori-desktop --lib --tests --locked -j 2 -- -D warnings`: passed.
+- `cargo test -p solmarin-desktop --lib mic --locked -j 2`: 18 passed, one intentionally ignored.
+- `cargo test -p solmarin-desktop --lib --locked -j 2`: 286 passed, three intentionally ignored.
+- `cargo clippy -p solmarin-desktop --lib --tests --locked -j 2 -- -D warnings`: passed.
 - `cargo fmt --all --check` and `git diff --check`: passed.
 - An isolated `x86_64-pc-windows-msvc` Clippy check of the production microphone backend,
   coverage helper and copied production boundary types against the real Windows APIs passed
@@ -921,10 +921,10 @@ before queueing or opening a native input connection.
 
 Local validation on Andress-MacBook-Air:
 
-- `cargo test -p kivori-desktop --lib --locked -j 2`: 301 passed, three intentionally ignored.
-- `cargo test -p kivori-desktop --test input_freshness --test runtime --test ipc_vocabulary --locked -j 2`:
+- `cargo test -p solmarin-desktop --lib --locked -j 2`: 301 passed, three intentionally ignored.
+- `cargo test -p solmarin-desktop --test input_freshness --test runtime --test ipc_vocabulary --locked -j 2`:
   17 passed across the three integration suites.
-- `cargo clippy -p kivori-desktop --lib --tests --locked -j 2 -- -D warnings`: passed.
+- `cargo clippy -p solmarin-desktop --lib --tests --locked -j 2 -- -D warnings`: passed.
 - An isolated Windows-target Clippy check of the production synth, shortcut and copied production
   guard/error/trait definitions against Enigo's real Windows backend passed with warnings denied.
 - Rust formatting, documentation formatting and `git diff --check`: passed.
@@ -955,7 +955,7 @@ They also prove that reserved installer shutdown keeps firmware admission closed
 
 Local validation on Andress-MacBook-Air:
 
-- `cargo test -p kivori-desktop --lib --test firmware_flash --test updater_policy --test firmware_offer --test runtime --locked -j 2`:
+- `cargo test -p solmarin-desktop --lib --test firmware_flash --test updater_policy --test firmware_offer --test runtime --locked -j 2`:
   307 library tests and 72 integration tests passed; three library tests intentionally ignored.
 - Native Clippy with warnings denied, Rust/document formatting and `git diff --check`: passed.
 - Independent review passed for admission, lock ordering, production callers and guard lifetime.
@@ -993,7 +993,7 @@ old-session regression also failed before the capture-time guard was added.
 Local validation on Andress-MacBook-Air:
 
 - Full firmware host simulation: 202 passed (49 library and 153 integration tests), no failures or
-  ignored tests, using `cargo test --manifest-path firmware/pip/Cargo.toml --locked --features host-sim --target aarch64-apple-darwin`.
+  ignored tests, using `cargo test --manifest-path firmware/capstan/Cargo.toml --locked --features host-sim --target aarch64-apple-darwin`.
 - Host-sim Clippy for all targets and RISC-V `physical-st7789` library Clippy, both with warnings
   denied: passed.
 - Shipping `physical-st7789` release firmware compiled and linked for `riscv32imc-unknown-none-elf`.
@@ -1034,7 +1034,7 @@ renders on cadence and requests reboot on time even though reads never return em
 Local validation on Andress-MacBook-Air:
 
 - Full firmware host simulation: 207 passed (49 library and 158 integration tests), no failures or
-  ignored tests, using `cargo test --manifest-path firmware/pip/Cargo.toml --locked --features host-sim --target aarch64-apple-darwin`.
+  ignored tests, using `cargo test --manifest-path firmware/capstan/Cargo.toml --locked --features host-sim --target aarch64-apple-darwin`.
 - Host all-target and RISC-V `physical-st7789` library Clippy with warnings denied: passed.
 - Shipping `physical-st7789` release firmware compiled and linked for RISC-V using the consistent
   rustup/LLVM environment described above; the existing local optional debug-strip warning remains.
@@ -1069,7 +1069,7 @@ serialization check.
 
 Local validation on Andress-MacBook-Air:
 
-- `cargo test -p kivori-desktop --lib --test config_store --test config_persistence --test runtime --locked -j 2`:
+- `cargo test -p solmarin-desktop --lib --test config_store --test config_persistence --test runtime --locked -j 2`:
   307 library and 52 integration tests passed; three library tests intentionally ignored.
 - Native Clippy for the desktop library and tests with warnings denied: passed.
 - Independent review passed; the reviewer separately ran the 43 configuration tests.
@@ -1110,7 +1110,7 @@ these are deterministic guard checks, rather than real OS permission/antivirus t
 
 Local validation on Andress-MacBook-Air:
 
-- `cargo test -p kivori-desktop --lib --test config_store --test config_persistence --test runtime --test ipc_vocabulary --locked -j 2`:
+- `cargo test -p solmarin-desktop --lib --test config_store --test config_persistence --test runtime --test ipc_vocabulary --locked -j 2`:
   314 library and 53 integration tests passed; three library tests intentionally ignored.
 - Targeted frontend IPC, Controls and legacy-settings tests: 110 passed, including the new notice.
 - Native Clippy with warnings denied, targeted frontend ESLint, desktop TypeScript, Rust/document
@@ -1142,7 +1142,7 @@ existing invalid-config preservation/recovery path rather than retaining a non-r
 
 Local validation on Andress-MacBook-Air:
 
-- `cargo test -p kivori-desktop --lib --test config_store --test config_persistence --test runtime --test ipc_vocabulary --locked -j 2`:
+- `cargo test -p solmarin-desktop --lib --test config_store --test config_persistence --test runtime --test ipc_vocabulary --locked -j 2`:
   316 library and 54 integration tests passed; three library tests intentionally ignored.
 - Native desktop library/tests Clippy with warnings denied: passed.
 - Isolated Windows-target Clippy compiled the production shortcut parser, sender and their tests
@@ -1220,7 +1220,7 @@ unmount and malformed reply payloads.
 
 Local validation on Andress-MacBook-Air:
 
-- `cargo test -p kivori-desktop --lib --test config_store --test config_persistence --test runtime --test ipc_vocabulary --test firmware_flash --locked -j 2`:
+- `cargo test -p solmarin-desktop --lib --test config_store --test config_persistence --test runtime --test ipc_vocabulary --test firmware_flash --locked -j 2`:
   319 library and 79 integration tests passed; three library tests intentionally ignored.
 - Native desktop library/tests Clippy with warnings denied: passed.
 - `bun run --cwd apps/desktop test src/features/controls/__tests__/controls.test.tsx src/lib/ipc/__tests__/ipc.test.ts src/features/device-studio/__tests__/test-action.test.tsx`:
@@ -1269,7 +1269,7 @@ receive keyboard focus and scroll with End; repeated Page Up returned recovery i
 the top. Measurements waited for CSS transitions/focus restoration and allowed a one-pixel scroll
 rounding tolerance. Screenshots were captured for every combination; the 200% screenshots at both
 sizes were visually inspected, including recovery instructions and footer actions. Artifacts remain
-local under `/tmp/kivori-m29-dialog-browser-4a4b63f`. The Browser skill reported no connected browser;
+local under `/tmp/solmarin-m29-dialog-browser-4a4b63f`. The Browser skill reported no connected browser;
 automated Chromium supplied these local checks instead.
 
 Local validation:
@@ -1317,7 +1317,7 @@ Local validation on Andress-MacBook-Air:
   verified separately with the injected D1 stand-in rather than the browser stub.
 
 No real signup, deployment, production D1 write or live Turnstile verification was performed.
-Browser evidence remains local under `/tmp/kivori-m29-attribution-browser-c304f63`. The initial browser
+Browser evidence remains local under `/tmp/solmarin-m29-attribution-browser-c304f63`. The initial browser
 attempt on 127.0.0.1 timed out; the checks passed on the server’s advertised `localhost` origin
 without changing dev security configuration. Next dev generated an untracked AGENTS.md, moved to the local evidence directory
 after shutdown. Native/firmware code was unchanged. Real public widget/secret/contact configuration,
@@ -1338,7 +1338,7 @@ Current completion status is tracked in [the roadmap](./roadmap.md#m29-reliabili
 | Committed configuration   | `apps/web/wrangler.jsonc` uses the always-pass test site key and an empty `CONTACT_EMAIL`.                                                                                                                                                                                                                                                 |
 | Active production version | Wrangler deployment/version inspection reports version `cdd9f9bb-99c3-4e63-977a-1a22b9f76529`, deployed 2026-10-10 at 03:45:20 UTC with 100% traffic. Reported bindings are `ASSETS`, `DOWNLOADS` and `WORKER_SELF_REFERENCE`. No waitlist database, limiter, signup analytics, Turnstile/contact variables or secret binding is reported. |
 | Worker secrets            | `bunx wrangler secret list` returned `[]`. No secret values were retrieved.                                                                                                                                                                                                                                                                |
-| D1 database               | `bunx wrangler d1 info kivori-web --json` confirms the configured database exists with two tables. This metadata does not verify the waitlist schema, contents or production binding. No signup rows were queried.                                                                                                                         |
+| D1 database               | `bunx wrangler d1 info solmarin-web --json` confirms the configured database exists with two tables. This metadata does not verify the waitlist schema, contents or production binding. No signup rows were queried.                                                                                                                         |
 | Turnstile widget          | `bunx wrangler turnstile widget list --json` failed with authentication error 10000; local OAuth reports missing `challenge-widgets.write`. Widget existence/configuration remains unverified.                                                                                                                                             |
 | Anonymous public access   | GET requests to `https://kivori-web.andres12holivin.workers.dev/` and `/privacy` returned HTTP 403 from this environment. The root response identified Cloudflare Access, including with a browser User-Agent. Live form/privacy content could not be inspected.                                                                           |
 | Deployment path           | `.github/workflows/web.yml` uploads PR preview versions; pushes to main migrate D1 and deploy. The feature branch is not the active production release.                                                                                                                                                                                    |
@@ -1385,7 +1385,7 @@ was not retrieved or modified. Owner credential configuration is needed before r
 No merge, production deployment, real signup or deletion was performed.
 
 Preview permission retry resolved, 2026-10-29: after the owner updated the GitHub Actions token
-permissions, [web CI attempt 5](https://github.com/cunilab/Kivori/actions/runs/40830450454/attempts/5)
+permissions, [web CI attempt 5](https://github.com/cunilab/Solmarin/actions/runs/40830450454/attempts/5)
 at `27297ee` passed and uploaded version `d86bf21e-f561-4e1b-adb3-8038389bdec2`.
 The [branch preview](https://d86bf21e-kivori-web.andres12holivin.workers.dev) returned HTTP 200
 for `/` and `/privacy`; the privacy page includes the configured contact link and the homepage
@@ -1477,9 +1477,9 @@ discarded, and analytics excludes the address, test IP and token. It exercises t
 bound-parameter SQL, not an email-based deletion service. The local runtime and temporary
 configuration are cleaned up after the suite.
 
-Validation: `bun --filter kivori-web test` passed 111 tests across 15 files, including these seven.
+Validation: `bun --filter solmarin-web test` passed 111 tests across 15 files, including these seven.
 Website typecheck, targeted ESLint/Prettier and `git diff --check` also passed. Run only this fixture
-with `bun --filter kivori-web test lib/waitlist.integration.test.ts`.
+with `bun --filter solmarin-web test lib/waitlist.integration.test.ts`.
 
 Clean-checkout follow-up: CI on `8da593e` failed website build and frontend typecheck because the
 fixture referenced `D1Database`, available locally only through the ignored generated
@@ -1506,7 +1506,7 @@ and placed first on PATH for child scripts. Frozen-lockfile install passed witho
 | Local check                                                                                                          | Final result                                                                                                                                                                     |
 | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cargo test --workspace --locked --no-fail-fast -j 2 -- --test-threads=1`                                            | 887 passed, 4 intentionally ignored; includes native, shared crates, golden frames, asset compiler and host end-to-end suites.                                                   |
-| `cargo test --manifest-path firmware/pip/Cargo.toml --locked --features host-sim --target aarch64-apple-darwin -j 2` | 207 passed, none ignored.                                                                                                                                                        |
+| `cargo test --manifest-path firmware/capstan/Cargo.toml --locked --features host-sim --target aarch64-apple-darwin -j 2` | 207 passed, none ignored.                                                                                                                                                        |
 | `bun run --cwd apps/desktop test --maxWorkers=2`                                                                     | 417 passed across 36 files.                                                                                                                                                      |
 | `bun run --cwd apps/web test`                                                                                        | 104 passed across 14 files.                                                                                                                                                      |
 | Firmware recipe/catalog tests                                                                                        | 34 passed: `bun test scripts/build-firmware.test.mjs scripts/build-firmware-set.test.mjs scripts/check-product-identifiers.test.mjs`.                                            |
@@ -1530,14 +1530,14 @@ Failed/interrupted attempts are retained rather than counted as passing runs:
   optimized performance were not established at that baseline. No threshold, renderer or test skip was changed.
 - Earlier native/firmware and release-tool runs stopped during resource isolation are incomplete
   attempts, not additional failures or acceptance evidence. Logs remain local under
-  `/tmp/kivori-m29-baseline-*.log`; final sequential exit codes are in
-  `/tmp/kivori-m29-baseline-sequential-results.json`.
+  `/tmp/solmarin-m29-baseline-*.log`; final sequential exit codes are in
+  `/tmp/solmarin-m29-baseline-sequential-results.json`.
 
-All applicable GitHub checks passed on the exact tested commit: [host Linux/Windows and startup](https://github.com/cunilab/Kivori/actions/runs/40163852422),
-[firmware isolation and host simulation](https://github.com/cunilab/Kivori/actions/runs/40163852407),
-[cross-platform determinism/assets](https://github.com/cunilab/Kivori/actions/runs/40163852413),
-[website build/preview](https://github.com/cunilab/Kivori/actions/runs/40163852424), and
-[Windows packaging and firmware release builds](https://github.com/cunilab/Kivori/actions/runs/40163852446).
+All applicable GitHub checks passed on the exact tested commit: [host Linux/Windows and startup](https://github.com/cunilab/Solmarin/actions/runs/40163852422),
+[firmware isolation and host simulation](https://github.com/cunilab/Solmarin/actions/runs/40163852407),
+[cross-platform determinism/assets](https://github.com/cunilab/Solmarin/actions/runs/40163852413),
+[website build/preview](https://github.com/cunilab/Solmarin/actions/runs/40163852424), and
+[Windows packaging and firmware release builds](https://github.com/cunilab/Solmarin/actions/runs/40163852446).
 Luna independently checked the exact head and final results. The Linux release-surface guard
 passed every absence check and positive control; the Windows release artifact check also passed.
 RISC-V adapter/feature builds were verified by CI, not repeated locally. Optional macOS release
@@ -1554,7 +1554,7 @@ close the website, Windows hardware, recovery, sustained-use or unfamiliar-user 
 On 2026-10-26, Andress-MacBook-Air ran the existing test without changing the renderer or threshold:
 
 ```sh
-CARGO_BUILD_JOBS=2 cargo test --release -p kivori-desktop --test preview_stream per_frame_render_fits_the_30fps_budget -- --exact --test-threads=1
+CARGO_BUILD_JOBS=2 cargo test --release -p solmarin-desktop --test preview_stream per_frame_render_fits_the_30fps_budget -- --exact --test-threads=1
 ```
 
 The optimized Device Studio preview test passed. The resulting test binary then passed all eleven
@@ -1637,7 +1637,7 @@ the firmware recipe/catalog suites then passed 35 tests with Bun 1.4.2. A mocked
 actual Bash recipe checks unset, empty and supplied keys, child failure propagation and temporary
 firmware cleanup. Independent Sol review passed and reran the focused test successfully.
 `just --show bundle-windows`, targeted ESLint/Prettier and `git diff --check` passed. Local logs:
-`/tmp/kivori-m29-local-bundle-red.log` and `/tmp/kivori-m29-local-bundle-tests.log`.
+`/tmp/solmarin-m29-local-bundle-red.log` and `/tmp/solmarin-m29-local-bundle-tests.log`.
 The Bash fixture is skipped on Windows; no actual Windows package, key validation, installer or
 updater was executed. The live acceptance rows below remain NOT RUN.
 
@@ -1653,7 +1653,7 @@ handshake on the reserved recovery port completes it, records the recovered iden
 one verification event; native details stay out of activity metadata.
 
 Validation on Andress-MacBook-Air:
-`cargo test -p kivori-desktop --test firmware_flash --test recovery_target --test updater_policy -- --test-threads=1`
+`cargo test -p solmarin-desktop --test firmware_flash --test recovery_target --test updater_policy -- --test-threads=1`
 passed 58 tests (26 flash, 9 target policy, 23 updater policy). Rust formatting, targeted Clippy with
 warnings denied and diff checks passed. The test injects failure classes directly; it does not
 run an espflash child, exercise USB/BOOT, validate an installer signature or perform an app update.
@@ -1667,7 +1667,7 @@ No production code changed. Item 16 and all live acceptance rows remain open; pr
   prerequisite or mark installation/recovery accepted.
 - Windows code signing is an unimplemented placeholder in `.github/workflows/release.yml`;
   setting `WINDOWS_SIGNING=true` currently fails deliberately. Owner certificates/provider setup
-  and the signing implementation remain open in [issue #36](https://github.com/cunilab/Kivori/issues/36).
+  and the signing implementation remain open in [issue #36](https://github.com/cunilab/Solmarin/issues/36).
   A signed-beta acceptance run needs reviewed signing integration and trusted signed artifacts first.
 - Tauri updater signing is separate. The release config has a public verification key and requires
   signed updates, but the PR workflow explicitly omits the updater private key and builds without
@@ -1686,7 +1686,7 @@ No production code changed. Item 16 and all live acceptance rows remain open; pr
 On Windows, these read-only checks record artifact hashes and Windows signature status:
 
 ```powershell
-$installerPath = 'C:\QA\Kivori_VERSION_x64-setup.exe' # replace with the reviewed candidate
+$installerPath = 'C:\QA\Solmarin_VERSION_x64-setup.exe' # replace with the reviewed candidate
 Get-FileHash -LiteralPath $installerPath -Algorithm SHA256
 Get-AuthenticodeSignature -LiteralPath $installerPath |
     Select-Object Status, StatusMessage, SignerCertificate, TimeStamperCertificate
@@ -1711,7 +1711,7 @@ each row. Redact machine paths/usernames from shared logs. Missing prerequisites
 | Installed firmware update / 8.1, 8.6, 8.8     | On the dev-tool-free machine, flash the exact bundled product/board image through the installed app. Observe progress, updating display, reconnect, identity and reported version. Confirm version-based offers are accurate.                                                                                                             | NOT RUN |
 | Interrupted flash and BOOT restore / 8.2, 8.7 | On the test unit, disconnect USB during a real flash. Record failure/retry feedback and actual sidecar error. Follow the app's BOOT/Restore instructions, explicitly select the matching target if needed, and verify successful reconnect/identity/version plus normal controls. Retain redacted real errors for classifier regressions. | NOT RUN |
 | Install/flash exclusion / M2.9 S1             | Exercise both admission orders with an update ready: active firmware flash blocks installer start; admitted installation blocks flash/restore. Observe child processes, progress and runtime shutdown where the app exits. No flasher and installer overlap; after a failed operation the appropriate retry becomes usable.               | NOT RUN |
-| Uninstall / 9.3                               | Uninstall and verify the app is gone and both Kivori startup registry values are removed. Record settings retention/removal behavior and actual sign-in result; preserve evidence before resetting the test machine.                                                                                                                      | NOT RUN |
+| Uninstall / 9.3                               | Uninstall and verify the app is gone and both Solmarin startup registry values are removed. Record settings retention/removal behavior and actual sign-in result; preserve evidence before resetting the test machine.                                                                                                                      | NOT RUN |
 
 The current CI smoke installs/uninstalls silently and tests a ten-second `--autostart` process; it
 manually inserts a Run entry to test cleanup. It does not observe a real login, manual trust prompts,
@@ -1728,7 +1728,7 @@ stale-input rejection or reconnect, every detent arrived, the paired turns left 
 press after the wrap still ran. A real Windows session wraps after roughly 65,536 frames, well within
 the soak and a workday. A second run on 2026-10-31, on modelled ESP32-C3 timing, passed with 201,286
 detents in 805 s (host 1, device 3 wraps) and the same checks; heartbeat round trip at most 94 ms.
-See [virtual-pip.md](./virtual-pip.md#endurance-run).
+See [virtual-capstan.md](./virtual-capstan.md#endurance-run).
 
 Item 17 preparation, 2026-10-25, Andress-MacBook-Air. No Windows soak or workday was started here.
 Soak: NOT RUN, 0 verified hours. Workdays: 0/10. Item 17 remains unchecked; M2.9 remains 13/19.
@@ -1764,7 +1764,7 @@ threshold; reopening clears old RTT/uptime, advances connection generation, hand
 and resynchronizes the previous Busy desired state.
 
 On Andress-MacBook-Air,
-`cargo test -p kivori-desktop --test session --test reconnect --test runtime_connection_deadlines -- --test-threads=1`
+`cargo test -p solmarin-desktop --test session --test reconnect --test runtime_connection_deadlines -- --test-threads=1`
 passed 51 tests (43 session, 6 reconnect, 2 deadlines). Targeted Clippy with warnings denied,
 Rust formatting and diff checks passed. No production code changed or failure was found in this
 scenario. The timestamps are synthetic; this is not elapsed soak time or a memory/CPU, renderer,
@@ -1847,7 +1847,7 @@ Progress remains 13/19.
 
 ### Session setup
 
-Use someone who has not developed or previously learned Kivori. Record an anonymous participant
+Use someone who has not developed or previously learned Solmarin. Record an anonymous participant
 label, Windows experience, date, app/firmware/artifact and unit metadata, guide revision, machine
 setup and delivered materials. Use the actual [user guide](./user-guide.md) and intended quick-start
 materials; record missing packaging/instructions rather than silently supplying developer knowledge.
@@ -1864,7 +1864,7 @@ unassisted attempt. Record task start/end, attempts, outcome, help and observed 
 
 | Neutral goal prompt                                                                           | Evaluator observation (keep separate from participant prompts)                                                                                                                                                                                                                                | Result / time / help / evidence |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Get Kivori ready to use on this computer.                                                     | Install and complete setup, identify connection readiness and understand Tour guidance. Observe trust prompts, cable confusion, permission/setup errors and reliance on developer help.                                                                                                       | NOT RUN                         |
+| Get Solmarin ready to use on this computer.                                                     | Install and complete setup, identify connection readiness and understand Tour guidance. Observe trust prompts, cable confusion, permission/setup errors and reliance on developer help.                                                                                                       | NOT RUN                         |
 | Adjust the sound and control playback, then silence the sound.                                | Observe knob turn, Press versus Hold discovery, actual OS state and accidental repeats/holds. Record what the participant expected before interpreting feedback.                                                                                                                              | NOT RUN                         |
 | Give a button a second action and show both actions working.                                  | Find the Hold binding in Controls, distinguish Press/Hold, save, test in a scratch app and confirm the physical bindings. Observe shortcut countdown/focus and whether pending feedback is understood.                                                                                        | NOT RUN                         |
 | Keep these controls the same while you switch between apps, then restore automatic switching. | Discover middle-button profile pin/cycle and return to Auto. Record confusion about active, edited and pinned profiles or the on-device labels.                                                                                                                                               | NOT RUN                         |
@@ -1917,7 +1917,7 @@ Local FreeCAD 1.1.4 regenerated original and corrected models in separate tempor
   document contains fourteen valid, nonempty single solids; every object's bounds are unchanged.
 - The original regeneration matched all nine pre-fix tracked exports at `918d2d4` byte-for-byte. After the fix, only
   `Carrier.stl` differs; the seven other STLs and `pcb-outline.dxf` remain byte-identical. Only that
-  STL and the complete `kivori-case.FCStd` document were replaced. Carrier volume changes by
+  STL and the complete `solmarin-case.FCStd` document were replaced. Carrier volume changes by
   +20.066403 mm³; the other thirteen object volumes are unchanged.
 - The actual Carrier back projection was inspected for revised routes near the SuperMini and
   updated B1/B2/B3 labels. This does not verify wire accessibility, insulation, groove capacity or
@@ -1929,7 +1929,7 @@ Local FreeCAD 1.1.4 regenerated original and corrected models in separate tempor
 
 Checks: Python unittest, targeted workflow Prettier, new links/anchors, nine NOT MEASURED rows,
 13/19 checklist and `git diff --check` passed. Desktop/firmware runtime suites were not rerun for
-this CAD/source-guard increment. Local evidence remains under `/tmp/kivori-m29-enclosure-*`;
+this CAD/source-guard increment. Local evidence remains under `/tmp/solmarin-m29-enclosure-*`;
 models, reports and images there are not cross-device memory or physical observations.
 
 The selected variant must be explicit: this checkout's `hardware/enclosure/` is hand-wired and
@@ -1956,8 +1956,8 @@ The document SHA-256 before/after is
 The source/firmware pin-map unittest and diff checks also passed; no CAD or export changed.
 The FreeCAD connector could not locate its headless executable, so the installed application at
 `/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd` ran the check directly. The one-off
-script and JSON evidence are local-only at `/tmp/kivori-m29-enclosure-access.py` and
-`/tmp/kivori-m29-enclosure-access.json`.
+script and JSON evidence are local-only at `/tmp/solmarin-m29-enclosure-access.py` and
+`/tmp/solmarin-m29-enclosure-access.json`.
 
 This verifies access only to nominal stand-ins along the modeled axes. It does not establish
 real switch positions/labels, printable tolerances, tool angle or actuation force, wiring clearance
@@ -2005,7 +2005,7 @@ Local checks on 2026-10-29, on the working changes based on `8d9bb4aa`:
   button, production-runtime and rotary tests passed again afterward. Strict firmware and runner
   Clippy, Rust formatting and launcher formatting passed. The RISC-V library build passed, and
   the physical `physical-st7789` release build passed again after the final runtime change.
-- The final `node firmware/pip/simulator/run.mjs --smoke` passed all 15 stages, including 18
+- The final `node firmware/capstan/simulator/run.mjs --smoke` passed all 15 stages, including 18
   simulator tests, ten Node report/boundary tests, the unchanged replay goldens and the new `io`
   stage requiring four `PASS IO` assertions. It exercises the buffered production Runtime and
   transmit queue with a 64-byte FIFO, scheduled raw input and modeled SPI payload time.
@@ -2019,9 +2019,49 @@ Local checks on 2026-10-29, on the working changes based on `8d9bb4aa`:
   race and assertion improvements, then approved the hardened result with no remaining actionable
   issues, subject to the final test runs above finishing green; those runs subsequently passed.
 
-The final local ignored report is `firmware/pip/simulator/target/reports/run-UhtSOs/report.json`;
+The final local ignored report is `firmware/capstan/simulator/target/reports/run-UhtSOs/report.json`;
 its logs retain the actual assertions and source fingerprint at execution. This evidence note
 followed that run. Two earlier standalone boundary-test attempts hit existing deadlines under
 concurrent builds; all ten Node report/boundary tests passed in both full runs without changing
 those deadlines. No new CI, physical I/O, real OS action, flashing or production acceptance is
 claimed. Paid simulation services are not used.
+
+## Device-first desktop window
+
+The window was redesigned around a live figure of the device (three pages: the device, Macros and
+Settings). Rows above that name the Home, Controls, Display or Device page describe the window as it
+was then; the same functions are now on the device page and in Settings
+([capability surfaces](./desktop-capabilities.md#the-window)).
+
+Checked on Linux with the browser mock and jsdom: every panel and message, setup, keyboard use,
+drag-to-assign, undo, and products without a figure. Headless renders of the pages were looked at in
+light, dark and narrow sizes with a stand-in WebGL 1 context. **Not checked:** a real WebView2,
+WKWebView or WebKitGTK window, a real device, and a real screen reader. Open rows:
+
+- [ ] D.1 Open the window on Windows, macOS and Linux | the device draws in 3D within about a second,
+      moves smoothly, and rests (no steady GPU use) when nothing moves; reduced motion stops the lean
+- [ ] D.2 Turn off hardware acceleration or run in a VM without WebGL2 | the flat figure shows and
+      every control is still reachable
+- [ ] D.3 Drag, scroll and arrow-key the knob with a volume binding | the system volume follows and
+      the figure's screen shows the read-back; with a shortcut binding nothing is sent
+- [ ] D.4 Open Solmarin from a browser, then from a player | the device stays on that app's profile
+      while the window is in front, and follows again when another app comes forward
+- [ ] D.5 Click a cap, drag a cap onto a key, Undo | the real device's label updates within a moment
+      each time
+- [ ] D.6 Firmware update from the message, then unplug during a second one | the steps follow the
+      device; the failure names what to do next
+- [ ] D.7 First run on a clean user, Windows and macOS | setup ends on the device page; Finish applies
+      launch at login, Skip setup does not
+
+### Bobber's page
+
+Checked the same way, with the sample accounts of the browser mock. **Not checked:** a real window, a
+real reading or alert on this page, and Bobber itself, which has no hardware yet. Open rows:
+
+- [ ] D.8 Open Bobber from Settings with real Claude Code and Codex sign-ins | the first search runs only
+      then, and the accounts, the alerts question and the folders left out show as they are
+- [ ] D.9 Move the mouse over Bobber on Windows, macOS and Linux | the body leans, the screen stays exactly
+      on the glass with sharp text, the water tilts and the eyes follow
+- [ ] D.10 Let an agent ask for approval with the page open, then with another page open | Bobber hops and
+      shows who waits; the Bobber tab says "Needs you"
+- [ ] D.11 Use Capstan while an agent waits | Capstan's profile, knob and keys are not affected

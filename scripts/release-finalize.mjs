@@ -177,7 +177,7 @@ export function main(argv, root = process.cwd()) {
     throw new Error('The release PR branch version does not match its merged workspace version.');
   const products = releaseCatalog(root);
   requireVersionOnly(root, sha, products);
-  const directory = mkdtempSync(join(tmpdir(), 'kivori-finalize-'));
+  const directory = mkdtempSync(join(tmpdir(), 'solmarin-finalize-'));
   try {
     let existing = '';
     try {

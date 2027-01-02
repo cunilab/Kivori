@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const root = new URL(
-  '../../apps/desktop/src-tauri/linux/gnome-extension/kivori-focus@cunilab.id/',
+  '../../apps/desktop/src-tauri/linux/gnome-extension/solmarin-focus@cunilab.id/',
   import.meta.url,
 );
 let now = 1000000;
@@ -13,7 +13,7 @@ let nextWatch = 0;
 const watches = new Map();
 const files = new Map();
 const monitors = [];
-let exeLink = '/opt/kivori';
+let exeLink = '/opt/solmarin';
 let stamp = 'original';
 const Gio = {
   FileMonitorFlags: { WATCH_MOVES: 1 },
@@ -426,8 +426,8 @@ test('failed press and transient release errors release all tracked keys and res
 
 test('Identity derives the pid from the bus daemon, rejects proxy/mismatched executable, persists fingerprint', async () => {
   files.clear();
-  files.set('/extension/trusted.json', JSON.stringify({ executable: '/opt/kivori' }));
-  exeLink = '/opt/kivori';
+  files.set('/extension/trusted.json', JSON.stringify({ executable: '/opt/solmarin' }));
+  exeLink = '/opt/solmarin';
   stamp = 'original';
   const conn = {
     call: (dest, path, iface, method, params, _type, _flags, _timeout, _cancel, callback) => {
@@ -447,13 +447,13 @@ test('Identity derives the pid from the bus daemon, rejects proxy/mismatched exe
   stamp = 'replaced';
   assert.notEqual(await identity.resolve(':1.42'), fingerprint);
   assert.equal(identity.approved(await identity.resolve(':1.42')), false);
-  for (const path of ['/usr/bin/xdg-dbus-proxy', '/opt/kivori (deleted)', '/opt/other']) {
+  for (const path of ['/usr/bin/xdg-dbus-proxy', '/opt/solmarin (deleted)', '/opt/other']) {
     exeLink = path;
     assert.equal(await identity.resolve(':1.42'), null);
   }
   assert.equal(await identity.resolve('caller-supplied-pid'), null);
   files.delete('/extension/trusted.json');
-  exeLink = '/opt/kivori';
+  exeLink = '/opt/solmarin';
   assert.ok(await identity.resolve(':1.42'), 'the existing session never reloads trusted.json');
   assert.equal(await new Identity('/extension', conn).resolve(':1.42'), null);
 });
@@ -506,7 +506,7 @@ test('a failed device disposal suspends injection until reset succeeds', () => {
 
 function identityFixture() {
   files.clear();
-  exeLink = '/opt/kivori';
+  exeLink = '/opt/solmarin';
   stamp = 'original';
   files.set('/extension/trusted.json', JSON.stringify({ executable: exeLink }));
   const conn = {
@@ -552,7 +552,7 @@ test('rewriting trust and computable approval after enable never authorizes an a
   assert.equal(f.calls(), 0);
   assert.equal(prompts, 0);
   // Forging consent for the ORIGINAL path is also ineffective, even before a monitor event.
-  exeLink = '/opt/kivori';
+  exeLink = '/opt/solmarin';
   files.set('/extension/approval.json', JSON.stringify({ fingerprint: legitimate }));
   await f.bridge.SubscribeAsync([], invocation());
   assert.deepEqual((await authorize(f.bridge, ':1.42', false)).value, [false]);
@@ -583,7 +583,7 @@ test('trust monitor revokes live authorization and only new Shell consent can re
   assert.equal(prompts, 0);
   assert.deepEqual((await authorize(f.bridge)).value, [true]);
   assert.equal(prompts, 1);
-  assert.equal(identity.executable, '/opt/kivori');
+  assert.equal(identity.executable, '/opt/solmarin');
   assert.equal((await send(f.bridge)).ok, true);
 });
 
@@ -600,7 +600,7 @@ test('a changed fingerprint cannot use forged disk approval and disable/re-enabl
   identity.pause();
   files.set('/extension/trusted.json', JSON.stringify({ executable: '/opt/attacker' }));
   identity.watch();
-  assert.equal(identity.executable, '/opt/kivori');
+  assert.equal(identity.executable, '/opt/solmarin');
   exeLink = '/opt/attacker';
   assert.equal(await identity.resolve(':1.42'), null);
 });
@@ -643,7 +643,7 @@ test('the actual Shell dialog description contains the complete executable path 
   });
   await module.evaluate();
   const extension = new module.namespace.default();
-  const path = '/home/example/Applications/Kivori Desktop/kivori-desktop';
+  const path = '/home/example/Applications/Solmarin Desktop/solmarin-desktop';
   const result = extension._requestApproval(path);
   assert.ok(content.description.includes(path));
   assert.match(content.description, /will be able to press keyboard shortcuts/);

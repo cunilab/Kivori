@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactElement, ReactNode } from 'react';
-import { Button } from '@kivori/ui/components/button';
+import { Button } from '@solmarin/ui/components/button';
 import {
   Sheet,
   SheetContent,
@@ -9,7 +9,7 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@kivori/ui/components/sheet';
+} from '@solmarin/ui/components/sheet';
 
 interface BuyBarProps {
   name: string;

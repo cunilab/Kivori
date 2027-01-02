@@ -1,0 +1,157 @@
+{
+  "history": [
+    {
+      "path": "docs/adr/",
+      "reason": "Decision records keep the words of their day."
+    },
+    {
+      "path": "docs/validation.md",
+      "reason": "Dated test records with links to old runs, releases and addresses."
+    },
+    {
+      "path": "apps/web/content/releases/0.1.0.md",
+      "reason": "Notes of a release published under the old name."
+    },
+    {
+      "path": "docs/web-platform-release-proposal.md",
+      "reason": "A dated proposal about released 0.3.1."
+    },
+    {
+      "path": "apps/desktop/src-tauri/src/config/legacy_names.rs",
+      "reason": "Finds and carries over the old settings."
+    },
+    {
+      "path": "apps/desktop/src-tauri/src/runtime/legacy_names.rs",
+      "reason": "Moves the old start-with-system entry."
+    },
+    {
+      "path": "apps/desktop/src-tauri/src/ai/hooks/legacy_names.rs",
+      "reason": "Finds and replaces old alert lines and the old plugin."
+    },
+    {
+      "path": "apps/desktop/src-tauri/nsis/legacy.nsh",
+      "reason": "Removes the old install when the installer replaces it."
+    },
+    {
+      "path": "apps/desktop/src/lib/legacy-names.ts",
+      "reason": "Carries over choices stored under old keys."
+    },
+    {
+      "path": "apps/desktop/src/lib/__tests__/legacy-names.test.ts",
+      "reason": "Tests that carry-over."
+    },
+    {
+      "path": "apps/web/lib/legacy-names.ts",
+      "reason": "Old release file names, product ids and page addresses."
+    },
+    {
+      "path": "scripts/legacy-names.mjs",
+      "reason": "Earlier tag prefixes and folders of the same firmware."
+    },
+    {
+      "path": "scripts/legacy-names.test.mjs",
+      "reason": "Tests that an old install is replaced."
+    },
+    {
+      "path": "scripts/product-identifier-exceptions.json",
+      "reason": "Quotes the carry-over lines the product name check excepts."
+    }
+  ],
+  "identifiers": [
+    {
+      "text": "KIVORI-FW-",
+      "reason": "Markers inside firmware images. Old and new apps read them, so the bytes stay."
+    },
+    {
+      "text": "kivori-device-id-v1",
+      "reason": "Salt of the device id: a new one would give every unit a new id."
+    },
+    {
+      "text": "kivori-buoy-device-id-v1",
+      "reason": "The same salt for the second device."
+    },
+    {
+      "text": "id.cunilab.kivori",
+      "reason": "Settings folder of the app before the rename."
+    },
+    {
+      "text": "id.immer.kivori",
+      "reason": "Settings folder of the app before 2026-10-30."
+    },
+    {
+      "text": "Software\\immer\\Kivori",
+      "reason": "Registry key of that publisher; the installer removes it."
+    },
+    {
+      "text": "cunilab/Kivori",
+      "reason": "Repository address of earlier releases; installed apps still ask it."
+    },
+    {
+      "text": "Kivori_",
+      "reason": "File names of releases published before the rename; they keep downloading."
+    },
+    {
+      "text": "Kivori-",
+      "paths": ["apps/web/lib/download.test.ts"],
+      "reason": "Download names of those releases."
+    },
+    {
+      "text": "'pip'",
+      "paths": ["apps/web/lib/releases.test.ts"],
+      "reason": "The product id of a release list stored before the rename."
+    },
+    {
+      "text": "/Kivori/",
+      "paths": ["apps/web/lib/releases.test.ts"],
+      "reason": "The repository part of an old release address."
+    },
+    {
+      "text": "kivori",
+      "paths": ["apps/web/lib/release-notes.ts"],
+      "reason": "Release notes of earlier releases name the old repository."
+    },
+    {
+      "text": "\"kivori\"",
+      "paths": ["apps/desktop/src-tauri/tauri.release.linux.conf.json"],
+      "reason": "Name of the Linux package the new one replaces."
+    },
+    {
+      "text": "Kivori",
+      "paths": ["apps/desktop/src-tauri/nsis/hooks.nsh"],
+      "reason": "Installer comments about the app it replaces."
+    },
+    {
+      "text": "Kivori",
+      "paths": ["docs/user-guide.md"],
+      "reason": "Tells people with the old app what updating does."
+    },
+    {
+      "text": "KIVORI_MACOS_RELEASE_P12",
+      "reason": "Names of the existing repository secrets; only the owner can rename them."
+    },
+    {
+      "text": "Kivori Release",
+      "reason": "Name of the existing macOS signing certificate; a new one would reset approvals."
+    },
+    {
+      "text": "kivori-updater.key",
+      "reason": "File name of the owner’s existing update signing key."
+    },
+    {
+      "text": "kivori-web",
+      "reason": "Live Cloudflare worker, database and web address; publishing stays as it is."
+    },
+    {
+      "text": "kivori_downloads",
+      "reason": "Live Cloudflare analytics dataset."
+    },
+    {
+      "text": "kivori_signups",
+      "reason": "Live Cloudflare analytics dataset."
+    },
+    {
+      "text": "pala",
+      "reason": "First codename of that firmware: its tags, folder and released history."
+    }
+  ]
+}

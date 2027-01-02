@@ -1,10 +1,10 @@
 //! T042 — determinism: reproducible frames, tiled-vs-full parity, and tile-signature change
 //! detection (SC-005, SC-009, FR-013).
 
-use kivori_framebuffer::{TileBand, TileSignature};
-use kivori_golden_frames::{render_full, TestScene, DIM};
-use kivori_model::{Rect, Rgb565};
-use kivori_renderer::{frame_hash, render_tile};
+use solmarin_framebuffer::{TileBand, TileSignature};
+use solmarin_golden_frames::{render_full, TestScene, DIM};
+use solmarin_model::{Rect, Rgb565};
+use solmarin_renderer::{frame_hash, render_tile};
 
 #[test]
 fn rendering_is_reproducible() {

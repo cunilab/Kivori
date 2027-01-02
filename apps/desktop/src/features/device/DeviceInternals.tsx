@@ -6,9 +6,9 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@kivori/ui/components/card';
-import { Progress } from '@kivori/ui/components/progress';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@kivori/ui/components/tooltip';
+} from '@solmarin/ui/components/card';
+import { Progress } from '@solmarin/ui/components/progress';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@solmarin/ui/components/tooltip';
 import { getDeviceInternals } from '@/lib/ipc';
 import type { ConnectionStatusDto, DeviceInfoDto, DeviceInternalsDto } from '@/lib/ipc/types';
 import { strings } from '@/lib/i18n/strings';
@@ -20,7 +20,7 @@ const t = strings.internals;
  * Short hash of the virtual device's fixed raw device id (set by the product's simulator), as
  * `hash_device_id_short` computes it. Pinned to the id by a test.
  */
-export const VIRTUAL_DEVICE_ID_HASH = '847c795d';
+export const VIRTUAL_DEVICE_ID_HASH = '4887be7c';
 
 type Snapshot = NonNullable<DeviceInternalsDto['snapshot']>;
 

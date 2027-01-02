@@ -1,9 +1,9 @@
 // Draws the demo device's 240x240 screen (at 2x) from a DemoState: the volume gauge and browser tab
-// strip are drawn here; buddy, media, clock and system use the real frames from public/media/screens.
+// strip are drawn here; asa, media, clock and system use the real frames from public/media/screens.
 import { TAB_COUNT, moodFor, screenLabels, type DemoState } from './demo';
 
 export const SCREEN_NAMES = [
-  'buddy',
+  'asa',
   'clock',
   'media',
   'system',
@@ -16,13 +16,13 @@ export type ScreenName = (typeof SCREEN_NAMES)[number];
 export type ScreenImages = Partial<Record<ScreenName, HTMLImageElement>>;
 
 const S = 2;
-const MINT = '#7df2c4';
+const SEA = '#55b4e4';
 const DIM = '#8f9bb0';
 const FAINT = '#6c7891';
 const TRACK = '#1d2840';
 const SKY = '#4fb7ff';
-const AMBER = '#f5a524';
-export const FALLBACK_BG = '#080c16';
+const AMBER = '#ffb547';
+export const FALLBACK_BG = '#0b1220';
 
 function ready(image: HTMLImageElement | undefined): image is HTMLImageElement {
   return Boolean(image && image.complete && image.naturalWidth > 0);
@@ -49,7 +49,7 @@ export interface ScreenContext {
   background: string;
   /** CSS font-family list for the pixel font (next/font variable), resolved by the component. */
   family: string;
-  /** Wall-clock label for the buddy view. */
+  /** Wall-clock label for Asa view. */
   time: string;
 }
 
@@ -78,13 +78,13 @@ function clear(c: ScreenContext): void {
   c.ctx.fillRect(0, 0, 240 * S, 240 * S);
 }
 
-function drawBuddy(c: ScreenContext, state: DemoState): void {
+function drawAsa(c: ScreenContext, state: DemoState): void {
   clear(c);
   const face = c.images[moodFor(state)];
   if (ready(face)) c.ctx.drawImage(face, 30 * S, 22 * S, 180 * S, 180 * S);
   const labels = screenLabels(state);
   text(c, c.time, 120, 13, 9, DIM);
-  if (labels.profileLabel) text(c, labels.profileLabel, 8, 13, 8, MINT, 'left', 700);
+  if (labels.profileLabel) text(c, labels.profileLabel, 8, 13, 8, SEA, 'left', 700);
   if (labels.muted) text(c, 'MUTED', 232, 13, 8, AMBER, 'right', 700);
   for (const [x, heading, value] of labels.columns) {
     text(c, heading, x, 205, 6.5, FAINT);
@@ -136,10 +136,10 @@ function drawTabs(c: ScreenContext, state: DemoState): void {
   const w = 30;
   const gap = 6;
   const x0 = (240 - (TAB_COUNT * w + (TAB_COUNT - 1) * gap)) / 2;
-  text(c, 'BROWSER', 8, 13, 8, MINT, 'left', 700);
+  text(c, 'BROWSER', 8, 13, 8, SEA, 'left', 700);
   for (let i = 0; i < TAB_COUNT; i++) {
     const on = i === state.tab;
-    ctx.fillStyle = on ? MINT : TRACK;
+    ctx.fillStyle = on ? SEA : TRACK;
     ctx.beginPath();
     ctx.roundRect((x0 + i * (w + gap)) * S, (on ? 92 : 98) * S, w * S, (on ? 34 : 26) * S, 6 * S);
     ctx.fill();
@@ -165,6 +165,6 @@ export function drawScreen(c: ScreenContext, state: DemoState): void {
     case 'system':
       return drawFrame(c, state.view);
     default:
-      return drawBuddy(c, state);
+      return drawAsa(c, state);
   }
 }

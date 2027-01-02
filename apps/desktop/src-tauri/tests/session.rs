@@ -5,16 +5,16 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use kivori_desktop::device::fsm::ConnectionManager;
-use kivori_desktop::device::nonce::{FailingNonceSource, FixedNonceSource};
-use kivori_desktop::device::session::{Session, SessionConfig, SessionError};
-use kivori_desktop::device::transport::SerialLink;
-use kivori_desktop::device::ManagerEvent;
-use kivori_desktop::orchestrator::Orchestrator;
-use kivori_model::{
+use solmarin_desktop::device::fsm::ConnectionManager;
+use solmarin_desktop::device::nonce::{FailingNonceSource, FixedNonceSource};
+use solmarin_desktop::device::session::{Session, SessionConfig, SessionError};
+use solmarin_desktop::device::transport::SerialLink;
+use solmarin_desktop::device::ManagerEvent;
+use solmarin_desktop::orchestrator::Orchestrator;
+use solmarin_model::{
     Capabilities, ConnectionState, MascotAction, MascotPersonality, ProtocolVersion, SendableState,
 };
-use kivori_protocol::{
+use solmarin_protocol::{
     decode_message, encode_message, Bye, ByeReason, FirmwareVersion, HelloAck, MascotActionApplied,
     Message, Pong, PROTOCOL_MAJOR, PROTOCOL_MINOR,
 };
@@ -50,7 +50,7 @@ impl SerialLink for FakeLink {
 
 /// Encodes a device→desktop message (at `version`, sequence `seq`) into the link.
 fn device_push(link: &mut FakeLink, msg: &Message, version: ProtocolVersion, seq: u16) {
-    let mut wire: heapless::Vec<u8, { kivori_protocol::MAX_WIRE }> = heapless::Vec::new();
+    let mut wire: heapless::Vec<u8, { solmarin_protocol::MAX_WIRE }> = heapless::Vec::new();
     encode_message(msg, version, seq, &mut wire).expect("encode");
     link.from_device.extend(wire.iter().copied());
 }
@@ -59,7 +59,7 @@ fn device_push(link: &mut FakeLink, msg: &Message, version: ProtocolVersion, seq
 fn desktop_drain(link: &mut FakeLink) -> Vec<Message> {
     let bytes: Vec<u8> = link.to_device.drain(..).collect();
     let mut out = Vec::new();
-    let mut scratch: heapless::Vec<u8, { kivori_protocol::MAX_FRAME }> = heapless::Vec::new();
+    let mut scratch: heapless::Vec<u8, { solmarin_protocol::MAX_FRAME }> = heapless::Vec::new();
     for packet in bytes.split(|&b| b == 0) {
         if packet.is_empty() {
             continue;
@@ -154,14 +154,14 @@ fn handshake_reaches_connected_and_resyncs_desired_state() {
 }
 
 #[test]
-fn buoy_data_requires_a_confirmed_identity_and_pip_state_is_never_sent_to_buoy() {
-    use kivori_protocol::{buoy, Identity, IdentitySource};
+fn bobber_data_requires_a_confirmed_identity_and_capstan_state_is_never_sent_to_bobber() {
+    use solmarin_protocol::{bobber, Identity, IdentitySource};
 
-    let caps = Capabilities::PRODUCT_IDENTITY_V1.union(Capabilities::BUOY_LINK_V1);
+    let caps = Capabilities::PRODUCT_IDENTITY_V1.union(Capabilities::BOBBER_LINK_V1);
     let (mut link, mut session, mut manager, mut orch) =
         connect_with_caps(SendableState::Idle, caps);
     let nonce = session.current_session().unwrap();
-    let usage = Message::BuoyUsage(buoy::Usage {
+    let usage = Message::BobberUsage(bobber::Usage {
         session: nonce,
         ..Default::default()
     });
@@ -169,7 +169,7 @@ fn buoy_data_requires_a_confirmed_identity_and_pip_state_is_never_sent_to_buoy()
         desktop_drain(&mut link).as_slice(),
         [Message::Ready(_)]
     ));
-    session.send_buoy(&mut link, &usage).unwrap();
+    session.send_bobber(&mut link, &usage).unwrap();
     assert!(desktop_drain(&mut link).is_empty());
 
     device_push(
@@ -186,17 +186,17 @@ fn buoy_data_requires_a_confirmed_identity_and_pip_state_is_never_sent_to_buoy()
     );
     session.pump(&mut link, &mut manager, &mut orch).unwrap();
     assert!(desktop_drain(&mut link).is_empty());
-    session.send_buoy(&mut link, &usage).unwrap();
+    session.send_bobber(&mut link, &usage).unwrap();
     assert_eq!(desktop_drain(&mut link), [usage]);
 }
 
 #[test]
-fn pip_claiming_buoy_cannot_send_actions_or_receive_buoy_data() {
-    use kivori_protocol::buoy;
+fn capstan_claiming_bobber_cannot_send_actions_or_receive_bobber_data() {
+    use solmarin_protocol::bobber;
 
     let caps = Capabilities::MASCOT_INTERACTION
         .union(Capabilities::PRODUCT_IDENTITY_V1)
-        .union(Capabilities::BUOY_LINK_V1);
+        .union(Capabilities::BOBBER_LINK_V1);
     let (mut link, mut session, mut manager, mut orch) =
         connect_with_caps(SendableState::Idle, caps);
     let nonce = session.current_session().unwrap();
@@ -204,10 +204,10 @@ fn pip_claiming_buoy_cannot_send_actions_or_receive_buoy_data() {
     device_push(&mut link, &identity_message(nonce, 1, 2), wire_version(), 1);
     device_push(
         &mut link,
-        &Message::BuoyAction(buoy::Action {
+        &Message::BobberAction(bobber::Action {
             session: nonce,
             id: 1,
-            kind: buoy::ActionKind::OpenAgent(1),
+            kind: bobber::ActionKind::OpenAgent(1),
         }),
         wire_version(),
         2,
@@ -218,29 +218,29 @@ fn pip_claiming_buoy_cannot_send_actions_or_receive_buoy_data() {
         Some(SendableState::Idle)
     );
     session
-        .send_buoy(
+        .send_bobber(
             &mut link,
-            &Message::BuoyUsage(buoy::Usage {
+            &Message::BobberUsage(bobber::Usage {
                 session: nonce,
                 ..Default::default()
             }),
         )
         .unwrap();
-    assert!(!session.supports_buoy());
+    assert!(!session.supports_bobber());
     assert!(desktop_drain(&mut link).is_empty());
-    assert!(session.take_buoy_actions().is_empty());
+    assert!(session.take_bobber_actions().is_empty());
 }
 
 #[test]
-fn pip_wire_minor_five_and_six_keep_state_sync_and_build_reports_do_not_trigger_an_offer() {
-    use kivori_desktop::firmware_marker::ImageIdentity;
-    use kivori_desktop::firmware_offer::{decide, FirmwareOffer, OfferDevice, OfferInputs};
-    use kivori_desktop::identity::{missing_required_capabilities, CAPABILITY_NAMES};
-    use kivori_protocol::{buoy, BuildInfo};
+fn capstan_wire_minor_five_and_six_keep_state_sync_and_build_reports_do_not_trigger_an_offer() {
+    use solmarin_desktop::firmware_marker::ImageIdentity;
+    use solmarin_desktop::firmware_offer::{decide, FirmwareOffer, OfferDevice, OfferInputs};
+    use solmarin_desktop::identity::{missing_required_capabilities, CAPABILITY_NAMES};
+    use solmarin_protocol::{bobber, BuildInfo};
 
     let caps = CAPABILITY_NAMES
         .iter()
-        .filter(|(_, cap)| *cap != Capabilities::BUOY_LINK_V1)
+        .filter(|(_, cap)| *cap != Capabilities::BOBBER_LINK_V1)
         .fold(Capabilities::BUILD_INFO_V1, |caps, (_, cap)| {
             caps.union(*cap)
         });
@@ -277,9 +277,9 @@ fn pip_wire_minor_five_and_six_keep_state_sync_and_build_reports_do_not_trigger_
         assert_eq!(set_state_desired(&sent), Some(SendableState::Busy));
         assert_eq!(session.negotiated_caps(), caps);
         session
-            .send_buoy(
+            .send_bobber(
                 &mut link,
-                &Message::BuoyUsage(buoy::Usage {
+                &Message::BobberUsage(bobber::Usage {
                     session: nonce,
                     ..Default::default()
                 }),
@@ -298,7 +298,7 @@ fn pip_wire_minor_five_and_six_keep_state_sync_and_build_reports_do_not_trigger_
             min_protocol: (0, 1),
         };
         let device = OfferDevice::Connected {
-            hash: "pip".into(),
+            hash: "capstan".into(),
             firmware: image.version.clone(),
             identity: Some(identity),
             missing_capabilities: missing_required_capabilities(
@@ -801,7 +801,7 @@ fn a_stray_hello_ack_while_connected_does_not_tear_down_the_session() {
 // `InputIngress`, not reach a backend write. Mirrors the firmware's own receive-side gate on
 // `Presentation` (`proto.rs`).
 
-use kivori_protocol::{ControlId, InputEvent, InputKind};
+use solmarin_protocol::{ControlId, InputEvent, InputKind};
 
 fn detent_event(session: u32) -> Message {
     Message::InputEvent(InputEvent {
@@ -936,6 +936,53 @@ fn recovery_zero_writes_never_report_a_successful_hello() {
 }
 
 #[test]
+fn opening_terminates_an_interrupted_frame_on_a_legacy_device() {
+    let mut link = FakeLink::default();
+    link.to_device.push_back(0xff);
+    let mut session = Session::new(SessionConfig::default());
+    session
+        .open(&mut link, &mut ConnectionManager::new())
+        .unwrap();
+    assert!(matches!(
+        desktop_drain(&mut link).as_slice(),
+        [Message::Hello(_)]
+    ));
+}
+
+#[test]
+fn legacy_hello_ack_recovers_after_a_full_partial_packet_and_rejects_a_stale_nonce() {
+    let mut link = FakeLink::default();
+    let mut session = Session::new(SessionConfig::default());
+    let mut manager = ConnectionManager::new();
+    let mut orch = Orchestrator::new();
+    session.open(&mut link, &mut manager).unwrap();
+    let nonce = hello_nonce(&desktop_drain(&mut link));
+    link.from_device.push_back(0xff);
+    device_push(
+        &mut link,
+        &device_ack(nonce.wrapping_add(1)),
+        wire_version(),
+        0,
+    );
+    session.pump(&mut link, &mut manager, &mut orch).unwrap();
+    assert_eq!(manager.state(), ConnectionState::Connecting);
+
+    link.from_device
+        .extend(std::iter::repeat_n(0xff, solmarin_protocol::MAX_WIRE - 1));
+    let Message::HelloAck(mut ack) = device_ack(nonce) else {
+        unreachable!()
+    };
+    ack.firmware_version = FirmwareVersion {
+        major: 0,
+        minor: 1,
+        patch: 5,
+    };
+    device_push(&mut link, &Message::HelloAck(ack), wire_version(), 1);
+    session.pump(&mut link, &mut manager, &mut orch).unwrap();
+    assert!(manager.state().can_drive_device());
+}
+
+#[test]
 fn recovery_oversized_frame_resynchronizes_at_the_delimiter() {
     let mut link = FakeLink::default();
     let mut session = Session::new(SessionConfig::default());
@@ -944,7 +991,7 @@ fn recovery_oversized_frame_resynchronizes_at_the_delimiter() {
     session.open(&mut link, &mut manager).unwrap();
     let nonce = hello_nonce(&desktop_drain(&mut link));
     link.from_device
-        .extend(std::iter::repeat_n(1, kivori_protocol::MAX_WIRE * 20));
+        .extend(std::iter::repeat_n(1, solmarin_protocol::MAX_WIRE * 20));
     link.from_device.push_back(0);
     device_push(&mut link, &device_ack(nonce), wire_version(), 0);
     for _ in 0..100 {
@@ -1026,7 +1073,7 @@ fn takeover_byes_are_sent_only_to_a_device_that_negotiated_them() {
         .any(|m| matches!(m, Message::Bye(bye) if bye.reason == ByeReason::FirmwareUpdate)));
 }
 
-fn feedback_kinds(msgs: &[Message]) -> Vec<kivori_model::desk::FeedbackKind> {
+fn feedback_kinds(msgs: &[Message]) -> Vec<solmarin_model::desk::FeedbackKind> {
     msgs.iter()
         .filter_map(|m| match m {
             Message::Feedback(f) => Some(f.kind),
@@ -1037,7 +1084,7 @@ fn feedback_kinds(msgs: &[Message]) -> Vec<kivori_model::desk::FeedbackKind> {
 
 #[test]
 fn triggered_feedback_goes_out_as_unverified_unless_quiet_ack_was_negotiated() {
-    use kivori_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
+    use solmarin_model::desk::{ActionFeedback, ActionKind, FeedbackKind};
     let triggered = ActionFeedback {
         action: ActionKind::PlayPause,
         kind: FeedbackKind::Triggered,
@@ -1070,8 +1117,8 @@ fn internals_request_session(msgs: &[Message]) -> Option<u32> {
     })
 }
 
-fn sample_internals() -> kivori_model::internals::DeviceInternals {
-    kivori_model::internals::DeviceInternals {
+fn sample_internals() -> solmarin_model::internals::DeviceInternals {
+    solmarin_model::internals::DeviceInternals {
         app_image_bytes: Some(700_000),
         fps: Some(30),
         ..Default::default()
@@ -1111,7 +1158,7 @@ fn the_latest_internals_reply_is_cached_and_forgotten_with_the_connection() {
     // A snapshot for some other session is dropped unseen.
     device_push(
         &mut link,
-        &Message::Internals(kivori_protocol::InternalsReport {
+        &Message::Internals(solmarin_protocol::InternalsReport {
             session: nonce.wrapping_add(1),
             internals: sample_internals(),
         }),
@@ -1126,7 +1173,7 @@ fn the_latest_internals_reply_is_cached_and_forgotten_with_the_connection() {
 
     device_push(
         &mut link,
-        &Message::Internals(kivori_protocol::InternalsReport {
+        &Message::Internals(solmarin_protocol::InternalsReport {
             session: nonce,
             internals: sample_internals(),
         }),
@@ -1144,7 +1191,7 @@ fn the_latest_internals_reply_is_cached_and_forgotten_with_the_connection() {
     session.set_host_instant(next_at);
     device_push(
         &mut link,
-        &Message::Internals(kivori_protocol::InternalsReport {
+        &Message::Internals(solmarin_protocol::InternalsReport {
             session: nonce,
             internals: sample_internals(),
         }),
@@ -1176,7 +1223,7 @@ fn an_unnegotiated_internals_reply_is_ignored() {
     let _ = desktop_drain(&mut link);
     device_push(
         &mut link,
-        &Message::Internals(kivori_protocol::InternalsReport {
+        &Message::Internals(solmarin_protocol::InternalsReport {
             session: 1,
             internals: sample_internals(),
         }),
@@ -1190,22 +1237,22 @@ fn an_unnegotiated_internals_reply_is_ignored() {
     assert_eq!(session.internals_received_at(), None);
 }
 
-fn buddy_settings(msgs: &[Message]) -> Vec<kivori_protocol::BuddySettings> {
+fn asa_settings(msgs: &[Message]) -> Vec<solmarin_protocol::AsaSettings> {
     msgs.iter()
         .filter_map(|m| match m {
-            Message::BuddySettings(settings) => Some(*settings),
+            Message::AsaSettings(settings) => Some(*settings),
             _ => None,
         })
         .collect()
 }
 
 #[test]
-fn buddy_settings_go_only_to_a_device_that_runs_idle_life() {
+fn asa_settings_go_only_to_a_device_that_runs_idle_life() {
     let (mut link, mut session, _manager, _orch) = connect(SendableState::Idle);
     let _ = desktop_drain(&mut link);
     assert!(!session.supports_idle_life());
     assert!(!session
-        .send_buddy_settings(&mut link, MascotPersonality::Calm, true, 3)
+        .send_asa_settings(&mut link, MascotPersonality::Calm, true, 3)
         .expect("send"));
     assert!(desktop_drain(&mut link).is_empty(), "nothing sent");
 
@@ -1216,9 +1263,9 @@ fn buddy_settings_go_only_to_a_device_that_runs_idle_life() {
     let _ = desktop_drain(&mut link);
     assert!(session.supports_idle_life());
     assert!(session
-        .send_buddy_settings(&mut link, MascotPersonality::Calm, false, 2)
+        .send_asa_settings(&mut link, MascotPersonality::Calm, false, 2)
         .expect("send"));
-    let sent = buddy_settings(&desktop_drain(&mut link));
+    let sent = asa_settings(&desktop_drain(&mut link));
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].session, session.current_session().unwrap());
     assert_eq!(sent[0].personality, MascotPersonality::Calm);
@@ -1228,12 +1275,12 @@ fn buddy_settings_go_only_to_a_device_that_runs_idle_life() {
 
 #[test]
 fn mic_state_goes_only_to_a_device_that_negotiated_it() {
-    use kivori_model::desk::MicState;
+    use solmarin_model::desk::MicState;
     let state = MicState {
         muted: Some(true),
         in_use: None,
     };
-    let mics = |msgs: &[Message]| -> Vec<kivori_protocol::MicStateUpdate> {
+    let mics = |msgs: &[Message]| -> Vec<solmarin_protocol::MicStateUpdate> {
         msgs.iter()
             .filter_map(|m| match m {
                 Message::MicState(update) => Some(*update),
@@ -1259,29 +1306,29 @@ fn mic_state_goes_only_to_a_device_that_negotiated_it() {
 }
 
 fn identity_message(session: u32, product: u16, board: u16) -> Message {
-    Message::Identity(kivori_protocol::Identity {
+    Message::Identity(solmarin_protocol::Identity {
         session,
         product,
         board,
         hw_rev: Some(2),
-        source: kivori_protocol::IdentitySource::Chip,
+        source: solmarin_protocol::IdentitySource::Chip,
     })
 }
 
 #[test]
-fn a_device_without_the_identity_capability_is_the_legacy_pip() {
-    use kivori_desktop::identity::{DeviceIdentity, IdentitySource};
+fn a_device_without_the_identity_capability_is_the_legacy_capstan() {
+    use solmarin_desktop::identity::{DeviceIdentity, IdentitySource};
     let (_link, session, _manager, _orch) = connect(SendableState::Idle);
     let identity = session.identity().expect("legacy identity");
     assert_eq!(identity, DeviceIdentity::legacy());
     assert_eq!(identity.source, IdentitySource::Legacy);
     assert_eq!(identity.hw_rev, None);
-    assert_eq!(identity.label(), "Kivori Pip on C3 SuperMini");
+    assert_eq!(identity.label(), "Solmarin Capstan on C3 SuperMini");
 }
 
 #[test]
 fn identity_is_pending_until_the_message_arrives_then_scoped_to_the_connection() {
-    use kivori_desktop::identity::IdentitySource;
+    use solmarin_desktop::identity::IdentitySource;
     let (mut link, mut session, mut manager, mut orch) = connect_with_caps(
         SendableState::Idle,
         Capabilities::MASCOT_INTERACTION.union(Capabilities::PRODUCT_IDENTITY_V1),
@@ -1325,7 +1372,7 @@ fn identity_is_pending_until_the_message_arrives_then_scoped_to_the_connection()
 }
 
 fn build_message(session: u32, dirty: bool) -> Message {
-    Message::BuildInfo(kivori_protocol::BuildInfo {
+    Message::BuildInfo(solmarin_protocol::BuildInfo {
         session,
         source_id: Some([0xc2, 0xff, 0x8c, 0x4f, 0x68, 0xde]),
         dirty,
@@ -1364,7 +1411,7 @@ fn the_device_build_is_scoped_to_the_session_and_the_connection() {
     let build = session.build_info().expect("build");
     assert!(build.dirty);
     assert_eq!(build.source_id, Some([0xc2, 0xff, 0x8c, 0x4f, 0x68, 0xde]));
-    let dto = kivori_desktop::ipc::dto::build_dto(&build);
+    let dto = solmarin_desktop::ipc::dto::build_dto(&build);
     assert_eq!(dto.source_id.as_deref(), Some("c2ff8c4f68de"));
 
     // The first report of a session wins; a repeat cannot rewrite it.
@@ -1533,10 +1580,10 @@ fn unknown_and_identity_only_firmware_never_receive_normal_state() {
 
 #[test]
 fn every_feature_writer_is_inert_for_pending_and_unknown_identity() {
-    use kivori_model::desk::{
+    use solmarin_model::desk::{
         ActionFeedback, ActionKind, ControlLabels, DeskStatus, FeedbackKind, MicState,
     };
-    use kivori_protocol::Presentation;
+    use solmarin_protocol::Presentation;
     let caps = SessionConfig::default().capabilities;
     let (mut link, mut session, mut manager, mut orch) =
         connect_with_caps(SendableState::Idle, caps);
@@ -1570,7 +1617,7 @@ fn every_feature_writer_is_inert_for_pending_and_unknown_identity() {
             .expect("feedback"));
         assert!(!session.request_internals(&mut link).expect("internals"));
         assert!(!session
-            .send_buddy_settings(&mut link, MascotPersonality::Calm, true, 3)
+            .send_asa_settings(&mut link, MascotPersonality::Calm, true, 3)
             .expect("settings"));
         assert!(!session
             .play_mascot_action(
@@ -1587,7 +1634,7 @@ fn every_feature_writer_is_inert_for_pending_and_unknown_identity() {
                 Presentation {
                     session: nonce,
                     revision: 1,
-                    primary: kivori_model::presentation::PrimaryState::Idle,
+                    primary: solmarin_model::presentation::PrimaryState::Idle,
                     value: None,
                     transient_ms: 0,
                 },
@@ -1684,9 +1731,11 @@ fn reactions_require_current_identity_and_rejected_requests_are_never_replayed()
 
 #[test]
 fn runtime_display_and_flash_admission_follow_current_session_support() {
-    use kivori_desktop::firmware::FlashFailure;
-    use kivori_desktop::firmware_bundle::FirmwareBundle;
-    use kivori_desktop::runtime::device_task::{admits_display_mode, select_ordinary_flash_image};
+    use solmarin_desktop::firmware::FlashFailure;
+    use solmarin_desktop::firmware_bundle::FirmwareBundle;
+    use solmarin_desktop::runtime::device_task::{
+        admits_display_mode, select_ordinary_flash_image,
+    };
 
     let mut bytes = vec![0; 52];
     bytes[..6].copy_from_slice(b"\x7fELF\x01\x01");
@@ -1772,13 +1821,13 @@ fn runtime_display_and_flash_admission_follow_current_session_support() {
 
 #[test]
 fn desk_session_starts_after_identity_and_invalidates_cached_output() {
-    use kivori_desktop::desk::DeskRuntime;
-    use kivori_desktop::platform::system::NoSystemProbe;
-    use kivori_desktop::platform::{
+    use solmarin_desktop::desk::DeskRuntime;
+    use solmarin_desktop::platform::system::NoSystemProbe;
+    use solmarin_desktop::platform::{
         FakeAppVolumeBackend, FakeForeground, FakeInputSynth, FakeMediaObserver, FakeMicBackend,
         FakeVolumeBackend, OsServices,
     };
-    use kivori_desktop::runtime::device_task::{synchronize_session, RotaryPipeline};
+    use solmarin_desktop::runtime::device_task::{synchronize_session, RotaryPipeline};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -1871,7 +1920,7 @@ fn input_requires_the_specific_control_and_gesture_capabilities() {
         (
             Capabilities::BUTTON_INPUT_V1.union(Capabilities::HELD_TURN_MODE_V1),
             ControlId::PressedRotary,
-            InputKind::Detent(kivori_model::input::Direction::Cw),
+            InputKind::Detent(solmarin_model::input::Direction::Cw),
             true,
         ),
         (
@@ -1977,8 +2026,8 @@ fn held_turn_mode_is_sent_only_when_the_device_negotiated_it() {
 
 #[test]
 fn a_profile_pick_counts_only_from_this_session_with_the_picker_negotiated() {
-    use kivori_model::picker::ProfilePick;
-    use kivori_protocol::ProfilePickReport;
+    use solmarin_model::picker::ProfilePick;
+    use solmarin_protocol::ProfilePickReport;
     for (caps, session_offset, accepted) in [
         (Capabilities::NONE, 0, 0),
         (Capabilities::PROFILE_PICKER_V1, 1, 0),
@@ -2068,4 +2117,26 @@ fn preview_mirror_never_stages_state_for_an_unresolved_or_later_device() {
         assert_eq!(orch.user_desired(), SendableState::Idle);
         assert!(desktop_drain(&mut link).is_empty());
     }
+}
+
+#[test]
+fn a_frame_that_cannot_be_read_is_no_sign_of_life_from_a_capstan() {
+    let (mut link, mut session, mut manager, mut orch) = connect(SendableState::Idle);
+    for ping in 0..3 {
+        // A message number this app does not know, in an intact frame.
+        let payload = [127, 1, 2, 3];
+        let header = solmarin_protocol::Header {
+            version: wire_version(),
+            seq: 10 + ping,
+            payload_len: payload.len() as u16,
+        };
+        let mut wire: heapless::Vec<u8, { solmarin_protocol::MAX_WIRE }> = heapless::Vec::new();
+        solmarin_protocol::encode_frame(&header, &payload, &mut wire).expect("encode");
+        link.from_device.extend(wire.iter().copied());
+        session
+            .pump(&mut link, &mut manager, &mut orch)
+            .expect("pump");
+        session.send_ping(&mut link, u32::from(ping)).expect("ping");
+    }
+    assert!(session.heartbeat_timed_out());
 }

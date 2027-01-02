@@ -6,11 +6,11 @@
 
 use std::collections::BTreeMap;
 
-use kivori_model::desk::{DisplayMode, BRIGHTNESS_DEFAULT, BRIGHTNESS_STEPS};
-use kivori_model::MascotPersonality;
 use serde::de::{self, Deserializer};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
+use solmarin_model::desk::{DisplayMode, BRIGHTNESS_DEFAULT, BRIGHTNESS_STEPS};
+use solmarin_model::MascotPersonality;
 
 /// The schema version this build reads and writes.
 pub const CONFIG_VERSION: u32 = 3;
@@ -32,7 +32,7 @@ pub struct ConfigFile {
     #[serde(default)]
     pub display: DisplaySettings,
     #[serde(default)]
-    pub buddy: BuddySettings,
+    pub asa: AsaSettings,
     /// First-run setup. An absent field loads as not completed; [`super::store::ConfigStore::open`]
     /// treats a pre-existing valid file without it as an existing user who has already set up.
     #[serde(default)]
@@ -50,7 +50,7 @@ impl Default for ConfigFile {
             custom_profiles: Vec::new(),
             macros: Vec::new(),
             display: DisplaySettings::default(),
-            buddy: BuddySettings::default(),
+            asa: AsaSettings::default(),
             onboarding: OnboardingState::default(),
             updates: UpdateSettings::default(),
         }
@@ -64,7 +64,7 @@ impl Default for ConfigFile {
 pub struct OnboardingState {
     #[serde(default)]
     pub completed: bool,
-    /// Kivori has shown its Accessibility ask on this install (the setup step or the one-time
+    /// Solmarin has shown its Accessibility ask on this install (the setup step or the one-time
     /// card). Set once and never cleared; after it nothing asks by itself again. A file from
     /// before this field loads as not asked, so an existing install is asked once, if needed.
     #[serde(default)]
@@ -448,11 +448,11 @@ pub enum StepSpec {
     Delay { ms: u16 },
 }
 
-/// A device view, mirrored here so `kivori-model` stays untouched.
+/// A device view, mirrored here so `solmarin-model` stays untouched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
-    Buddy,
+    Asa,
     Clock,
     Volume,
     Media,
@@ -463,7 +463,7 @@ impl View {
     #[must_use]
     pub const fn mode(self) -> DisplayMode {
         match self {
-            Self::Buddy => DisplayMode::Buddy,
+            Self::Asa => DisplayMode::Asa,
             Self::Clock => DisplayMode::Clock,
             Self::Volume => DisplayMode::Volume,
             Self::Media => DisplayMode::Media,
@@ -474,7 +474,7 @@ impl View {
     #[must_use]
     pub const fn from_mode(mode: DisplayMode) -> Self {
         match mode {
-            DisplayMode::Buddy => Self::Buddy,
+            DisplayMode::Asa => Self::Asa,
             DisplayMode::Clock => Self::Clock,
             DisplayMode::Volume => Self::Volume,
             DisplayMode::Media => Self::Media,
@@ -533,7 +533,7 @@ const fn default_brightness() -> u8 {
 impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
-            default_view: View::Buddy,
+            default_view: View::Asa,
             secondary_view: SecondaryView::View(View::System),
             brightness: BRIGHTNESS_DEFAULT,
         }
@@ -560,7 +560,7 @@ impl DisplaySettings {
     }
 }
 
-/// How lively the buddy is.
+/// How lively Asa is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Intensity {
@@ -581,16 +581,16 @@ impl Intensity {
     }
 }
 
-/// The buddy's ambient behaviour.
+/// Asa's ambient behaviour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BuddySettings {
-    /// Whether the buddy plays reactions on its own while idle.
+pub struct AsaSettings {
+    /// Whether Asa plays reactions on its own while idle.
     pub reactions: bool,
     pub intensity: Intensity,
 }
 
-impl Default for BuddySettings {
+impl Default for AsaSettings {
     fn default() -> Self {
         Self {
             reactions: true,

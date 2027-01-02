@@ -2,20 +2,20 @@
 //! the machine lacks, such as an audio server or a session bus; tests that change the user's
 //! volume or microphone mute are `#[ignore]` and restore the original state via a Drop guard.
 //!
-//! Run the opt-in ones with `cargo test -p kivori-desktop --test linux_platform -- --ignored`.
+//! Run the opt-in ones with `cargo test -p solmarin-desktop --test linux_platform -- --ignored`.
 #![cfg(target_os = "linux")]
 
 use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use kivori_desktop::platform::host_events::HostEventsError;
-use kivori_desktop::platform::linux::{
+use solmarin_desktop::platform::host_events::HostEventsError;
+use solmarin_desktop::platform::linux::{
     local_time, session_kind, LinuxForeground, LinuxMediaObserver, LinuxMicBackend,
     LinuxSystemProbe, LinuxVolumeBackend, Mpris, SessionKind,
 };
-use kivori_desktop::platform::system::{cpu_percent, SystemProbe};
-use kivori_desktop::platform::{
+use solmarin_desktop::platform::system::{cpu_percent, SystemProbe};
+use solmarin_desktop::platform::{
     mics_muted, ActionAvailability, AppVolumeBackend, AppVolumeError, ChangeOrigin,
     ConfirmationClass, Foreground, ForegroundObserver, InputGuard, MediaObserver, MicBackend,
     MicMute, VolumeBackend, VolumeChange,
@@ -52,7 +52,7 @@ fn an_app_with_no_stream_has_no_session() {
         eprintln!("skipped: no audio server");
         return;
     }
-    let app = "kivori-no-such-app";
+    let app = "solmarin-no-such-app";
     assert_eq!(
         AppVolumeBackend::read(&backend, app),
         Err(AppVolumeError::NoSession)
@@ -188,8 +188,8 @@ fn foreground_is_unknown_on_wayland_and_never_a_stale_guess() {
 /// `Available` only when the X server is reachable with XTEST (never from `DISPLAY` alone).
 #[test]
 fn shortcut_availability_is_honest_for_this_session() {
-    let synth = kivori_desktop::platform::linux::LinuxInputSynth::new(Arc::new(Mpris::new()));
-    let availability = kivori_desktop::platform::InputSynth::keyboard_availability(&synth)
+    let synth = solmarin_desktop::platform::linux::LinuxInputSynth::new(Arc::new(Mpris::new()));
+    let availability = solmarin_desktop::platform::InputSynth::keyboard_availability(&synth)
         .expect("Linux reports its own");
     eprintln!("session {:?}: shortcuts {availability:?}", session_kind());
     match session_kind() {
@@ -210,7 +210,7 @@ fn shortcut_availability_is_honest_for_this_session() {
 #[test]
 fn host_events_start_and_stop_promptly() {
     let (tx, _rx) = std::sync::mpsc::channel();
-    match kivori_desktop::platform::start_host_events(tx) {
+    match solmarin_desktop::platform::start_host_events(tx) {
         Ok(guard) => {
             let t = Instant::now();
             drop(guard);
@@ -318,8 +318,8 @@ fn write_round_trips_and_classifies_echo_versus_external() {
     let echo = collect(&backend, Duration::from_millis(500), |s| !s.is_empty());
     eprintln!("after own set({t}): {echo:?}");
     assert!(
-        echo.iter().all(|c| c.origin == ChangeOrigin::Kivori),
-        "own write must echo as Kivori or not at all: {echo:?}"
+        echo.iter().all(|c| c.origin == ChangeOrigin::Solmarin),
+        "own write must echo as Solmarin or not at all: {echo:?}"
     );
 
     // External change through WirePlumber.
@@ -365,7 +365,7 @@ fn write_round_trips_and_classifies_echo_versus_external() {
         "the mute toggle is observed: {echo:?}"
     );
     assert!(
-        echo.iter().all(|c| c.origin == ChangeOrigin::Kivori),
+        echo.iter().all(|c| c.origin == ChangeOrigin::Solmarin),
         "{echo:?}"
     );
     assert_eq!(
@@ -394,13 +394,13 @@ fn write_round_trips_and_classifies_echo_versus_external() {
 }
 
 /// Per-app volume on a stream that exists right now: set to one value, every stream of the app
-/// agrees, then restore. Names the app with `KIVORI_TEST_APP` (default `brave`); with no stream it
+/// agrees, then restore. Names the app with `SOLMARIN_TEST_APP` (default `brave`); with no stream it
 /// reports so and passes.
 #[test]
 #[ignore = "changes one app's real volume (restored afterwards)"]
 fn app_volume_round_trips_on_a_live_stream() {
     let backend = LinuxVolumeBackend::new();
-    let app = std::env::var("KIVORI_TEST_APP").unwrap_or_else(|_| "brave".to_string());
+    let app = std::env::var("SOLMARIN_TEST_APP").unwrap_or_else(|_| "brave".to_string());
     let Ok(volume) = AppVolumeBackend::read(&backend, &app) else {
         eprintln!("no audio stream for {app:?}: nothing to round-trip");
         return;

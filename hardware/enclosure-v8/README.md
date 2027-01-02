@@ -1,4 +1,4 @@
-# Kivori enclosure v8 — Terrace, display raised and tilted
+# Solmarin enclosure v8 — Terrace, display raised and tilted
 
 V8 is v7 with the display **raised and tilted 12° towards the user** (concept "B, raised, tilted"): the screen faces the seated user, a slim white lip replaces the 2 mm bezel, and the glass sits 1.2 mm under the cowl top (0.6 mm of air, 0.6 mm of roof). The display is still carried by its **own four pillars** (no wedge bracket): the pillars are of different heights, their tops are cut square to the tilted board and the pegs lean with it. The carrier is 2.0 mm thick and prints flat; the later revisions slim its far-east display pillar and widen the lip’s bed-contact face. The back plate, RP2040-Zero position and pin map stay fixed.
 
@@ -82,7 +82,7 @@ Solder the full male header strips to the board: **all 23 pins**, i.e. the nine-
 | 3V3 | Display VCC |
 | GND | Display GND |
 
-GPIO0-2, 9-11 and 27-29 are free. Encoder 3V3 and GND and the key ground are taken from the display's VCC and GND pins (see "Before you print"). No RP2040 firmware is in this branch; the pin map above is the original one, which the firmware on `feat/rp2040-zero-board-179` (`firmware/pip/src/physical_st7789.rs`) uses (not checked from here). SPI1 uses SCK on GPIO26 and TX on GPIO15 ([Raspberry Pi's RP2040 datasheet, Table 3](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf)), RES, DC and BLK are plain outputs, and the encoder and key inputs need pull-ups.
+GPIO0-2, 9-11 and 27-29 are free. Encoder 3V3 and GND and the key ground are taken from the display's VCC and GND pins (see "Before you print"). No RP2040 firmware is in this branch; the pin map above is the original one, which the firmware on `feat/rp2040-zero-board-179` (`firmware/capstan/src/physical_st7789.rs`) uses (not checked from here). SPI1 uses SCK on GPIO26 and TX on GPIO15 ([Raspberry Pi's RP2040 datasheet, Table 3](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf)), RES, DC and BLK are plain outputs, and the encoder and key inputs need pull-ups.
 
 Wrap steps (3 turns, tight, tail trimmed; bare wire, so check isolation between neighbours after each group):
 

@@ -10,7 +10,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use kivori_model::{MascotAction, SendableState};
+use solmarin_model::{MascotAction, SendableState};
 
 use crate::activity::{ActivityEvent, ActivityEventKind, ActivityLog};
 use crate::config::{ConfigStore, ResolvedConfig};
@@ -34,13 +34,13 @@ pub enum DeviceCommand {
     MirrorDesired(SendableState),
     /// Pin a profile, or return to automatic foreground matching.
     PinProfile(Option<crate::config::ProfileRef>),
-    /// Adopt a saved config: the buddy's intensity and reactions, and the display views.
+    /// Adopt a saved config: Asa's intensity and reactions, and the display views.
     ApplyConfig(Arc<ResolvedConfig>),
     /// Play one immediate social reaction using current companion settings.
     PlayMascotAction(MascotAction),
     /// Flash the fixed firmware image embedded in this desktop build.
     FlashFirmware,
-    /// Restore the bundled firmware on the one Kivori device present, even one that cannot
+    /// Restore the bundled firmware on the one Solmarin device present, even one that cannot
     /// handshake (wrong-major firmware, or a unit held in ROM download mode).
     RestoreFirmware,
     /// The same restore, for an explicit product and optional board chosen by the user.
@@ -58,7 +58,7 @@ pub enum DeviceCommand {
     /// Ask the device for one internals snapshot (developer mode, while the card is visible).
     RequestInternals,
     /// Show another full-screen view on the device.
-    SetDisplayMode(kivori_model::desk::DisplayMode),
+    SetDisplayMode(solmarin_model::desk::DisplayMode),
     /// Try one desk action now, exactly as if its control fired (the Test button). A protected
     /// foreground still suspends everything but system actions.
     TestAction(crate::desk::Action, crate::desk::actions::TestReply),
@@ -372,7 +372,7 @@ impl AppState {
         self.reserve_and_queue(DeviceCommand::FlashFirmware)
     }
 
-    /// Queues recovery of the one Kivori device present, whatever its connection state. The device
+    /// Queues recovery of the one Solmarin device present, whatever its connection state. The device
     /// thread refuses unless exactly one allowlisted port exists.
     pub fn queue_firmware_restore(&self) -> Result<(), String> {
         self.reserve_and_queue(DeviceCommand::RestoreFirmware)
@@ -540,7 +540,7 @@ mod installation_tests {
                 assert!(state.queue_firmware_flash().is_err());
                 assert!(state.queue_firmware_restore().is_err());
                 assert!(state
-                    .queue_firmware_restore_for("pip".into(), "rp2040-zero".into(), 1)
+                    .queue_firmware_restore_for("capstan".into(), "rp2040-zero".into(), 1)
                     .is_err());
             });
         });

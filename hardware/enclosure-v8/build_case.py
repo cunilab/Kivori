@@ -1,4 +1,4 @@
-"""Kivori enclosure v8, "Terrace" with the display raised and tilted 12° towards the user (approved concept B): parametric build script
+"""Solmarin enclosure v8, "Terrace" with the display raised and tilted 12° towards the user (approved concept B): parametric build script
 (FreeCAD 1.1, Part workbench, no GUI needed).
 
 Run it inside FreeCAD (GUI Python console, the FreeCAD MCP, or freecadcmd):
@@ -322,7 +322,7 @@ OVH_MAX = 45.0              # steepest overhang that prints without support: deg
 BRIDGE_MAX = 10.0           # longest bridge accepted (mm)
 OVH_LEDGE = 0.5             # a flat ledge this narrow (about a line width) needs no support either
 
-DOC_NAME = "KivoriCaseV8"
+DOC_NAME = "SolmarinCaseV8"
 EXPORT = True
 
 # ---------------------------------------------------------------------------------------------
@@ -1874,7 +1874,7 @@ def export(doc, here):
     comp = Part.makeCompound(section)
     comp.translate(V(0, 0, -zc))
     write_dxf(comp, os.path.join(exp, "pcb-outline.dxf"))
-    doc.saveAs(os.path.join(here, "kivori-case-v8.FCStd"))
+    doc.saveAs(os.path.join(here, "solmarin-case-v8.FCStd"))
 
 
 def check_usb_hole():

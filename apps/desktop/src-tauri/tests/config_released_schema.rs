@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use kivori_desktop::config::{
+use solmarin_desktop::config::{
     ActionSpec, ConfigStore, DisplaySettings, Intensity, MacroSpec, ProfileId, SecondaryView,
     SlotSpec, StepSpec, View,
 };
@@ -46,7 +46,7 @@ fn save_personal_settings(store: &mut ConfigStore) {
             secondary_view: SecondaryView::Cycle,
             brightness: 2,
         };
-        file.buddy.intensity = Intensity::High;
+        file.asa.intensity = Intensity::High;
         file.onboarding.completed = true;
         file.updates.auto_check = false;
     });
@@ -75,12 +75,12 @@ fn remembering_a_device_keeps_the_released_config_byte_for_byte() {
     assert!(store.remembered_product().is_none());
     save_personal_settings(&mut store);
     let mut store = ConfigStore::open(dir.path());
-    let legacy = kivori_desktop::identity::DeviceIdentity::legacy();
+    let legacy = solmarin_desktop::identity::DeviceIdentity::legacy();
     assert_eq!(store.remembered_product().unwrap().number, legacy.product);
     let original = fs::read(dir.path().join("config.json")).unwrap();
 
-    let product = kivori_desktop::catalog::Catalog::embedded()
-        .product("buoy")
+    let product = solmarin_desktop::catalog::Catalog::embedded()
+        .product("bobber")
         .unwrap();
     store.remember_product(product).unwrap();
     assert!(dir.path().join("device-selection.json").is_file());
@@ -103,8 +103,8 @@ fn corrupt_device_selection_does_not_fall_back_to_the_legacy_product() {
     let mut store = ConfigStore::open(dir.path());
     assert!(store.remembered_product().is_none());
     assert!(ConfigStore::open(dir.path()).remembered_product().is_none());
-    let product = kivori_desktop::catalog::Catalog::embedded()
-        .product("buoy")
+    let product = solmarin_desktop::catalog::Catalog::embedded()
+        .product("bobber")
         .unwrap();
     store.remember_product(product).unwrap();
     assert_eq!(
@@ -122,7 +122,7 @@ fn a_selection_from_a_newer_build_is_preserved_before_a_new_save() {
     let mut store = ConfigStore::open(dir.path());
     assert!(store.remembered_product().is_none());
     assert_eq!(fs::read_to_string(&file).unwrap(), future);
-    let (product, _) = kivori_desktop::identity::DeviceIdentity::legacy()
+    let (product, _) = solmarin_desktop::identity::DeviceIdentity::legacy()
         .resolve()
         .unwrap();
     store.remember_product(product).unwrap();
@@ -145,18 +145,14 @@ fn a_selection_from_a_newer_build_is_preserved_before_a_new_save() {
 fn a_migrated_file_is_read_by_the_released_app() {
     for original in [
         r#"{"version":1,"onboarding":{"completed":true}}"#,
-        r#"{"version":3,"buddy":{"reactions":false,"intensity":"low"}}"#,
+        r#"{"version":3,"asa":{"reactions":false,"intensity":"low"}}"#,
         // An earlier test build of the display link wrote its preferences into the shared file.
-        r#"{"version":4,"buddy":{"reactions":false,"intensity":"low"},"buoy":{"volume":30}}"#,
+        r#"{"version":4,"asa":{"reactions":false,"intensity":"low"},"bobber":{"volume":30}}"#,
     ] {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("config.json"), original).unwrap();
         let store = ConfigStore::open(dir.path());
         let read = released_reads(dir.path());
-        assert_eq!(
-            read.buddy.reactions,
-            store.file().buddy.reactions,
-            "{original}"
-        );
+        assert_eq!(read.asa.reactions, store.file().asa.reactions, "{original}");
     }
 }

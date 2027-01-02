@@ -13,11 +13,11 @@ pub mod profile;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kivori_model::desk::{
+use solmarin_model::desk::{
     ActionFeedback, ActionKind, ClockTime, ControlLabels, DeskStatus, DisplayMode, FeedbackKind,
     MediaInfo, MediaStatus, MediaText, MicState,
 };
-use kivori_model::picker::{HoldActions, ProfileChoices};
+use solmarin_model::picker::{HoldActions, ProfileChoices};
 
 use crate::activity::{ActivityEventKind, ActivityMetadata, SessionActivity};
 use crate::config::{DisplaySettings, ResolvedConfig, SecondaryView};
@@ -29,8 +29,8 @@ use crate::platform::{
 };
 pub use actions::{Action, ActionWorker, Bindings, ButtonSlots, Finished, Outcome, Platform, Slot};
 pub use catalog::ActionToken;
-use kivori_model::input::Direction;
 use profile::{Context, Resolved, RotateBinding};
+use solmarin_model::input::Direction;
 
 /// Show Processing when an action has not finished after this long.
 pub const PROCESSING_AFTER: Duration = Duration::from_millis(500);
@@ -460,7 +460,7 @@ impl DeskRuntime {
     /// answer still goes out, so the device sees the real state and confirms nothing it did not get.
     /// In a protected context nothing is changed either: the answer says what is in force, so the
     /// device shows "not confirmed" instead of claiming a profile that Protected overrides.
-    pub fn on_profile_pick(&mut self, pick: kivori_model::picker::ProfilePick) {
+    pub fn on_profile_pick(&mut self, pick: solmarin_model::picker::ProfilePick) {
         if pick.generation == self.picker_generation && !self.context.protected() {
             match usize::from(pick.index).checked_sub(1) {
                 None => self.context.pin(None),
@@ -500,7 +500,7 @@ impl DeskRuntime {
         &self.context.profile().bindings
     }
 
-    /// Whether the active profile makes Kivori press keys (shortcuts), which macOS allows only
+    /// Whether the active profile makes Solmarin press keys (shortcuts), which macOS allows only
     /// with Accessibility.
     #[must_use]
     pub fn needs_key_events(&self) -> bool {
@@ -1099,7 +1099,7 @@ impl DeskRuntime {
                 .context
                 .name_of(id)
                 .map_or_else(String::new, ToString::to_string);
-            *slot = kivori_model::picker::PickerName::from_text(&name);
+            *slot = solmarin_model::picker::PickerName::from_text(&name);
         }
         choices
     }
@@ -1768,7 +1768,7 @@ mod tests {
             seen.push(desk.mode());
         }
         assert_eq!(&seen[..5], &DisplayMode::ALL);
-        assert_eq!(seen[5], DisplayMode::Buddy, "wraps back to the buddy");
+        assert_eq!(seen[5], DisplayMode::Asa, "wraps back to Asa");
         assert!(
             desk.tick(ms(0), &mut |_| {}).feedback.is_empty(),
             "not an action"
@@ -1841,13 +1841,13 @@ mod tests {
         let mut desk = runtime(Arc::default());
         assert_eq!(
             desk.mode(),
-            DisplayMode::Buddy,
-            "default config starts on the buddy"
+            DisplayMode::Asa,
+            "default config starts on Asa"
         );
         double_press(&mut desk, 1);
         assert_eq!(desk.mode(), DisplayMode::System);
         double_press(&mut desk, 2);
-        assert_eq!(desk.mode(), DisplayMode::Buddy);
+        assert_eq!(desk.mode(), DisplayMode::Asa);
     }
 
     #[test]
@@ -2115,7 +2115,7 @@ mod tests {
 
     #[test]
     fn the_picker_offers_the_pinned_profiles_and_a_pick_pins_one_and_is_answered() {
-        use kivori_model::picker::ProfilePick;
+        use solmarin_model::picker::ProfilePick;
         let fg = Arc::new(FakeForeground::default());
         let synth = Arc::new(FakeInputSynth::new(Ok(())));
         let mut desk = desk_with(&fg, &synth);
@@ -2183,7 +2183,7 @@ mod tests {
 
     #[test]
     fn a_pick_that_drops_the_desktops_own_pin_from_the_list_is_still_confirmable() {
-        use kivori_model::picker::ProfilePick;
+        use solmarin_model::picker::ProfilePick;
         let fg = Arc::new(FakeForeground::default());
         let synth = Arc::new(FakeInputSynth::new(Ok(())));
         let mut desk = desk_with(&fg, &synth);
@@ -2231,7 +2231,7 @@ mod tests {
 
     #[test]
     fn a_pick_in_a_protected_context_changes_nothing_and_confirms_nothing() {
-        use kivori_model::picker::ProfilePick;
+        use solmarin_model::picker::ProfilePick;
         let fg = Arc::new(FakeForeground::default());
         let synth = Arc::new(FakeInputSynth::new(Ok(())));
         let mut desk = desk_with(&fg, &synth);
@@ -2564,7 +2564,7 @@ mod tests {
         let feedback = settle(&mut desk, ms(30), |f| !f.is_empty());
         assert!(feedback
             .iter()
-            .any(|f| f.action == kivori_model::desk::ActionKind::Mute));
+            .any(|f| f.action == solmarin_model::desk::ActionKind::Mute));
         assert_eq!(sent(&synth).len(), 1);
     }
 

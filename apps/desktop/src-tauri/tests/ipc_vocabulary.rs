@@ -8,7 +8,7 @@ use std::path::Path;
 fn rust_tokens_match_the_shared_vocabulary_file() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/ipc/__tests__/vocabulary.json");
-    let actual = kivori_desktop::ipc::dto::vocabulary_json();
+    let actual = solmarin_desktop::ipc::dto::vocabulary_json();
     if std::env::var_os("UPDATE_VOCABULARY").is_some() {
         // Sorted, whatever order the keys were written in.
         let mut sorted = actual.clone();

@@ -1,4 +1,4 @@
-"""Kivori experimental enclosure: square body, a turning ring round a static screen, 4 buttons.
+"""Solmarin experimental enclosure: square body, a turning ring round a static screen, 4 buttons.
 
 FreeCAD 1.1, Part workbench, no GUI needed. Run it inside FreeCAD (GUI Python console, the FreeCAD
 MCP, or freecadcmd):
@@ -331,7 +331,7 @@ SM_BTN = (3.0, 4.0, 1.5)
 
 FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 TEXT_D = 0.4
-DOC_NAME = "KivoriCaseExperiment"
+DOC_NAME = "SolmarinCaseExperiment"
 EXPORT = True
 
 # ---------------------------------------------------------------------------------------------
@@ -1119,7 +1119,7 @@ def make_floor():
         )
     for x, y in dot_positions():
         cuts.append(cyl(DOT_SOCKET_D, x, y, -1, DOT_PEG_L + 0.2))
-    t = text_solid("KIVORI", 0.0, 0.0, 7.0, -0.1, TEXT_D + 0.1, mirror=True)
+    t = text_solid("SOLMARIN", 0.0, 0.0, 7.0, -0.1, TEXT_D + 0.1, mirror=True)
     if t:
         cuts.append(t)
     return p.cut(cuts).removeSplitter()
@@ -1800,7 +1800,7 @@ def export(doc, here):
         mesh = MeshPart.meshFromShape(Shape=print_pose(name, shp), LinearDeflection=0.02,
                                       AngularDeflection=math.radians(10), Relative=False)
         mesh.write(os.path.join(exp, "%s.stl" % name))
-    doc.saveAs(os.path.join(here, "kivori-case-experiment.FCStd"))
+    doc.saveAs(os.path.join(here, "solmarin-case-experiment.FCStd"))
 
 
 def heights():

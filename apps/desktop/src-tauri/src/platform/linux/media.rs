@@ -5,10 +5,10 @@
 //! WHICH PLAYER: every `org.mpris.MediaPlayer2.*` name on the bus is a candidate. [`pick_player`]
 //! prefers one that is Playing (the one that played most recently, when several are), then a
 //! paused one (again the most recent), then any other. The observer polls once a second on its own
-//! `kivori-media` thread and remembers which player last played; keys use the same memory.
+//! `solmarin-media` thread and remembers which player last played; keys use the same memory.
 //!
 //! WHAT IS KNOWN: no player registered on the bus is `Stopped` (nothing is playing), a session bus
-//! that cannot be reached is `None` (unknown). A player whose status Kivori does not recognise
+//! that cannot be reached is `None` (unknown). A player whose status Solmarin does not recognise
 //! ranks last, never guessed. A player that is registered but did not answer (hung, or too slow) is
 //! NOT "no player": unless another player is seen Playing, the status is unknown (`None`), so an
 //! unreadable player that is really playing never reads as Stopped. Titles and artists are never
@@ -25,7 +25,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use kivori_model::desk::MediaStatus;
+use solmarin_model::desk::MediaStatus;
 use zbus::blocking::fdo::{DBusProxy, PropertiesProxy};
 use zbus::blocking::{Connection, Proxy};
 use zbus::proxy::CacheProperties;
@@ -46,7 +46,7 @@ const SEND_BUDGET: Duration = Duration::from_secs(2);
 /// More registered players than this are not queried (and count as unreadable).
 const MAX_QUERIED: usize = 8;
 
-/// What one player says, after mapping. `status` is `None` for a status Kivori does not know.
+/// What one player says, after mapping. `status` is `None` for a status Solmarin does not know.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PlayerView {
     pub name: String,
@@ -316,7 +316,7 @@ impl Mpris {
         for (index, name) in names.into_iter().take(MAX_QUERIED).enumerate() {
             let (bus, tx) = (Arc::clone(&self.bus), tx.clone());
             let spawned = std::thread::Builder::new()
-                .name("kivori-mpris-query".to_string())
+                .name("solmarin-mpris-query".to_string())
                 .spawn(move || {
                     let _ = tx.send((index, bus.view(&name)));
                 });
@@ -405,7 +405,7 @@ impl Default for Mpris {
 type View = (Option<MediaStatus>, Option<NowPlaying>);
 type Shared = Arc<Mutex<(View, Instant)>>;
 
-/// Observes playback through MPRIS on a `kivori-media` thread that stops when this is dropped.
+/// Observes playback through MPRIS on a `solmarin-media` thread that stops when this is dropped.
 pub struct LinuxMediaObserver {
     view: Shared,
     stop: Arc<AtomicBool>,
@@ -419,7 +419,7 @@ impl LinuxMediaObserver {
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_view, thread_stop) = (Arc::clone(&view), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
-            .name("kivori-media".to_string())
+            .name("solmarin-media".to_string())
             .spawn(move || poll_loop(&mpris, &thread_view, &thread_stop))
             .ok();
         // A failed spawn leaves the status at `None`: unknown, not a panic.
@@ -797,7 +797,7 @@ mod tests {
         assert_eq!(observed(&[], 0, None).0, None);
     }
 
-    /// Real session bus: `cargo test -p kivori-desktop -- --ignored --nocapture mpris_now`.
+    /// Real session bus: `cargo test -p solmarin-desktop -- --ignored --nocapture mpris_now`.
     #[test]
     #[ignore = "reads the live MPRIS players"]
     fn mpris_now() {

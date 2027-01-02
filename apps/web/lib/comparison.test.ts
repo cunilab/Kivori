@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { kivori } from '@/content/products/kivori';
+import { solmarin } from '@/content/products/solmarin';
 import type { Product } from '@/content/products/types';
 import { buildComparison } from './comparison';
 
 const other: Product = {
-  ...kivori,
-  slug: 'kivori-mini',
-  name: 'Kivori Mini',
+  ...solmarin,
+  slug: 'solmarin-mini',
+  name: 'Solmarin Mini',
   price: '$99',
   specs: [
     { group: 'Display', rows: [{ label: 'Display', value: 'Smaller colour screen' }] },
@@ -16,8 +16,8 @@ const other: Product = {
 
 describe('buildComparison', () => {
   it('renders a single product cleanly', () => {
-    const c = buildComparison([kivori]);
-    expect(c.columns).toEqual([{ slug: 'kv-p1', name: 'Kivori KV-P1', edition: 'Beta' }]);
+    const c = buildComparison([solmarin]);
+    expect(c.columns).toEqual([{ slug: 'slm-cp', name: 'Solmarin SLM-CP', edition: 'Beta' }]);
     expect(c.groups[0]).toEqual({
       group: 'Overview',
       rows: [
@@ -31,7 +31,7 @@ describe('buildComparison', () => {
   });
 
   it('lines shared rows up and leaves gaps for rows only one product has', () => {
-    const c = buildComparison([kivori, other]);
+    const c = buildComparison([solmarin, other]);
     const display = c.groups.find((g) => g.group === 'Display');
     expect(display?.rows.find((r) => r.label === 'Display')?.values).toEqual([
       'Bright colour screen',

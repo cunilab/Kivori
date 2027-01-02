@@ -2,9 +2,9 @@
 
 use crate::rasterize::svg_to_rgb565_alpha;
 use heapless::Vec as HVec;
-use kivori_assets::manifest::{BitmapEntry, LayerDef, Manifest, PoolRef, SceneDef};
-use kivori_assets::{FORMAT_VERSION, MAGIC, MAX_BITMAPS, MAX_SCENES, MAX_STRINGS};
-use kivori_model::{
+use solmarin_assets::manifest::{BitmapEntry, LayerDef, Manifest, PoolRef, SceneDef};
+use solmarin_assets::{FORMAT_VERSION, MAGIC, MAX_BITMAPS, MAX_SCENES, MAX_STRINGS};
+use solmarin_model::{
     CompanionState, DeviceProfile, FrameRate, Keyframe, LayerKind, LayerRole, Point, Rgb565, Size,
 };
 
@@ -17,8 +17,8 @@ const PACKED_ALPHA_MAX: usize = 131_072;
 /// (96,134 48x24) roomier boxes; they are stored trimmed to their drawn pixels to fit the 128 KiB
 /// budget. Trimming is lossless: anchored sampling depends only on absolute art coordinates.
 /// The eye crop stays as specified because blinks squash about the crop's centre (the eye centre).
-const BODY_CROP: (u32, u32, u32, u32) = (44, 88, 152, 118);
-const CAP_CROP: (u32, u32, u32, u32) = (42, 56, 156, 112);
+const BODY_CROP: (u32, u32, u32, u32) = (44, 109, 152, 89);
+const CAP_CROP: (u32, u32, u32, u32) = (44, 46, 152, 145);
 const EYE_CROP: (u32, u32, u32, u32) = (88, 96, 32, 40);
 const MOUTH_CROP: (u32, u32, u32, u32) = (108, 139, 24, 13);
 /// The right eye reuses the left-eye sheet, shifted by one eye crop width.
@@ -166,7 +166,7 @@ impl BlobBuilder {
         self.scenes
             .push(SceneDef {
                 id: state,
-                background: Rgb565::from_rgb888(10, 14, 24),
+                background: Rgb565::from_rgb888(11, 18, 32),
                 fps: FrameRate::fps(30),
                 frame_count: 120,
                 layers,
@@ -224,7 +224,7 @@ fn compile_layer(source: &str, id: &str, crop: (u32, u32, u32, u32)) -> (Vec<u8>
 #[must_use]
 pub fn compile_default_blob() -> Vec<u8> {
     let source = include_str!("../../../assets/mascot.svg");
-    let mut builder = BlobBuilder::new(DeviceProfile::KIVORI_240);
+    let mut builder = BlobBuilder::new(DeviceProfile::SOLMARIN_240);
     let (body_pixels, body_alpha) = compile_layer(source, "body", BODY_CROP);
     let body = builder.add_masked_bitmap(crop_size(BODY_CROP), 1, &body_pixels, &body_alpha);
     let (cap_pixels, cap_alpha) = compile_layer(source, "cap", CAP_CROP);

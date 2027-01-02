@@ -1,7 +1,7 @@
 //! Cross-process connection regressions; every timeout here uses real elapsed time.
 use super::*;
-use kivori_model::ProtocolVersion;
-use kivori_protocol::{
+use solmarin_model::ProtocolVersion;
+use solmarin_protocol::{
     encode_message, ControlId, InputEvent, InputKind, Message, PROTOCOL_MAJOR, PROTOCOL_MINOR,
 };
 

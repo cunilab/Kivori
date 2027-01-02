@@ -1,13 +1,13 @@
-//! Issue #13: the buddy's observed-state faces. One Idle-scene frame per new face (plus the
+//! Issue #13: Asa's observed-state faces. One Idle-scene frame per new face (plus the
 //! celebrate frame: Happy face with the deep press), pinned here and in `manifest.toml`
 //! `[mascot_faces]`. Export reviewable PNG sources with `--example mascot_review`.
 
-use kivori_asset_compiler::compile_default_blob;
-use kivori_assets::AssetBlob;
-use kivori_framebuffer::TileBand;
-use kivori_model::mascot::HAPPY_PRESS_Q8;
-use kivori_model::{CompanionState, MascotExpression, MascotPose, Rect, Rgb565};
-use kivori_renderer::{frame_hash, render_pose, render_scene};
+use solmarin_asset_compiler::compile_default_blob;
+use solmarin_assets::AssetBlob;
+use solmarin_framebuffer::TileBand;
+use solmarin_model::mascot::HAPPY_PRESS_Q8;
+use solmarin_model::{CompanionState, MascotExpression, MascotPose, Rect, Rgb565};
+use solmarin_renderer::{frame_hash, render_pose, render_scene};
 
 fn render(blob: &AssetBlob, state: CompanionState, pose: &MascotPose) -> Vec<Rgb565> {
     let mut pixels = vec![Rgb565::from_raw(0); 240 * 240];
@@ -28,37 +28,37 @@ fn observed_state_faces_render_to_committed_hashes() {
     let bytes = compile_default_blob();
     let blob = AssetBlob::parse(&bytes).unwrap();
     let cases = [
-        ("error", MascotExpression::Error, 0, 0x1437_D156_6FB3_8AB2),
+        ("error", MascotExpression::Error, 0, 0xD255_D708_9C88_B491),
         (
             "strained",
             MascotExpression::Strained,
             0,
-            0x1FAF_9685_20A5_64AD,
+            0x1459_603A_2C9D_D3B2,
         ),
-        ("muted", MascotExpression::Muted, 0, 0xF002_D0A8_222C_3523),
+        ("muted", MascotExpression::Muted, 0, 0xF5A3_4CD4_7E68_2EEF),
         (
             "listening",
             MascotExpression::Listening,
             0,
-            0xDC32_707D_6C37_C51D,
+            0x3015_6225_73EF_AEA1,
         ),
         (
             "attentive",
             MascotExpression::Attentive,
             0,
-            0x3CEA_C170_7B97_941D,
+            0xB8B0_D0D1_0955_8E48,
         ),
         (
             "mic_muted",
             MascotExpression::MicMuted,
             0,
-            0x9722_5C37_D69E_6901,
+            0xDEB9_D5A4_C04D_0551,
         ),
         (
             "celebrate",
             MascotExpression::Happy,
             HAPPY_PRESS_Q8,
-            0xF27A_470A_3F4D_6B85,
+            0xBF17_82BD_7ADA_122C,
         ),
     ];
     let mut seen = Vec::new();
@@ -74,7 +74,7 @@ fn observed_state_faces_render_to_committed_hashes() {
     }
 }
 
-/// Connection truth (invariant 21): a disconnected buddy must never be mistaken for a sleeping
+/// Connection truth (invariant 21): a disconnected asa must never be mistaken for a sleeping
 /// one, so the two must differ in the eye region of their rendered scenes.
 #[test]
 fn offline_and_sleeping_differ_in_the_eye_region() {

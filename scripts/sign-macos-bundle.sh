@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Signs a Kivori.app with a STABLE identity, so the macOS Accessibility approval survives updates.
+# Signs a Solmarin.app with a STABLE identity, so the macOS Accessibility approval survives updates.
 #
-#   scripts/sign-macos-bundle.sh path/to/Kivori.app
+#   scripts/sign-macos-bundle.sh path/to/Solmarin.app
 #
 # macOS ties an approval (TCC) to the app's designated requirement: bundle identifier plus signing
 # certificate. A linker ad-hoc signature changes with every build, so every build or update would
 # lose the approval. Signing every build with the same identity keeps it.
 #
-# Identity: KIVORI_MACOS_SIGNING_IDENTITY (a keychain identity name, or `-` for ad-hoc). Unset: "Kivori Dev" when it is
+# Identity: SOLMARIN_MACOS_SIGNING_IDENTITY (a keychain identity name, or `-` for ad-hoc). Unset: "Solmarin Dev" when it is
 # in the keychain (`just macos-dev-identity` creates it), else ad-hoc (`-`) with a warning. A named
 # identity that is set but missing, or any signing/verification failure, is an error: it never
 # silently falls back to ad-hoc.
-# KIVORI_MACOS_EXPECT_LEAF (optional, certificate SHA-1): the designated requirement must pin that
+# SOLMARIN_MACOS_EXPECT_LEAF (optional, certificate SHA-1): the designated requirement must pin that
 # leaf (or root, for a self-signed identity), so a swapped key is caught.
 #
 # No hardened runtime: the app sends Apple Events (now-playing fallback) and has no entitlements to
@@ -19,7 +19,7 @@
 # signs with that instead and never calls this.
 set -euo pipefail
 
-app="${1:?usage: sign-macos-bundle.sh path/to/Kivori.app}"
+app="${1:?usage: sign-macos-bundle.sh path/to/Solmarin.app}"
 [ -d "$app" ] || { echo "error: $app is not a directory" >&2; exit 1; }
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -36,11 +36,11 @@ has_identity() {
   grep -Fq "\"$1\"" <<<"$found"
 }
 
-identity="${KIVORI_MACOS_SIGNING_IDENTITY:-}"
+identity="${SOLMARIN_MACOS_SIGNING_IDENTITY:-}"
 if [ -n "$identity" ]; then
   [ "$identity" = - ] || has_identity "$identity" || { echo "error: signing identity '$identity' is not in the keychain" >&2; exit 1; }
-elif has_identity "Kivori Dev"; then
-  identity="Kivori Dev"
+elif has_identity "Solmarin Dev"; then
+  identity="Solmarin Dev"
 else
   identity="-"
   warn "signing ad-hoc: this build's Accessibility approval will not survive the next build or update. Run 'just macos-dev-identity' for a stable local identity."
@@ -62,9 +62,9 @@ details="$(codesign -dv "$app" 2>&1)"
 printf '%s\n' "$details" | grep -Fxq "Identifier=$bundle_id" ||
   { echo "error: the signature does not carry the identifier $bundle_id" >&2; exit 1; }
 requirement="$(codesign -d -r- "$app" 2>&1)"
-if [ -n "${KIVORI_MACOS_EXPECT_LEAF:-}" ]; then
+if [ -n "${SOLMARIN_MACOS_EXPECT_LEAF:-}" ]; then
   # A self-signed identity is its own root, so codesign may pin it as "certificate root" instead.
-  hash="H\"$(printf '%s' "$KIVORI_MACOS_EXPECT_LEAF" | tr 'A-F' 'a-f')\""
+  hash="H\"$(printf '%s' "$SOLMARIN_MACOS_EXPECT_LEAF" | tr 'A-F' 'a-f')\""
   expected="certificate leaf = $hash"
   case "$requirement" in
     *"$expected"* | *"certificate root = $hash"*) echo "Signing certificate matches the pinned leaf." ;;

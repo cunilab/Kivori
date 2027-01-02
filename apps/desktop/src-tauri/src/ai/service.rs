@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,7 @@ const STALE_AFTER: u64 = 3 * POLL_EVERY;
 /// The longest one tool may take to answer.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_secs(5);
+const AUTO_READ_GAP: u64 = TICK.as_millis() as u64;
 /// How long "last event" may lag behind before the webview is told again.
 const HEARD_EVERY: u64 = 60_000;
 /// The timer runs every few seconds, so a longer silence means the computer slept.
@@ -48,6 +49,7 @@ const VERSIONS_EVERY: u64 = 60 * 60_000;
 const CLOCK_SET: u64 = 1_000;
 /// How many folders a search asks about at the same time.
 const ASKED_AT_ONCE: usize = 4;
+const DISCOVERY_READ_GAP: Duration = Duration::from_millis(250);
 const TEST_ALERT_MS: u64 = 5_000;
 const TEST_ALERT_RECEIPT: Duration = Duration::from_secs(2);
 
@@ -63,7 +65,7 @@ pub enum TestAlertResult {
 
 #[derive(Debug)]
 struct PendingTestAlert {
-    request: super::buoy::TestAlert,
+    request: super::bobber::TestAlert,
     until: u64,
     receipt: Option<mpsc::Sender<TestAlertResult>>,
 }
@@ -72,7 +74,7 @@ struct PendingTestAlert {
 pub type Reader = dyn Fn(Provider, Option<&Path>, Option<&Alerts>) -> Result<UsageRead, UsageProblem>
     + Send
     + Sync;
-/// Has the tool trust Kivori's own alert lines and says how they stand. Replaced in tests.
+/// Has the tool trust Solmarin's own alert lines and says how they stand. Replaced in tests.
 pub type Truster = dyn Fn(Provider, Option<&Path>, &Alerts) -> HookTrust + Send + Sync;
 /// Told about every new snapshot.
 pub type Notify = dyn Fn(&Snapshot) + Send + Sync;
@@ -90,9 +92,9 @@ pub type Clock = dyn Fn() -> Now + Send + Sync;
 pub struct Places {
     /// The person's home folder, where the tools keep their default folders.
     pub home: PathBuf,
-    /// Kivori's own data folder. `None` when there is none: nothing is then saved.
+    /// Solmarin's own data folder. `None` when there is none: nothing is then saved.
     pub data: Option<PathBuf>,
-    /// Kivori's own program, which the hook lines run.
+    /// Solmarin's own program, which the hook lines run.
     pub program: PathBuf,
     /// Where a search for sign-ins looks besides the home folder.
     pub around: Around,
@@ -152,7 +154,7 @@ pub struct AccountDto {
     pub usage: UsageDto,
     pub hooks: HookState,
     /// Whether the tool will run the lines, for a tool that asks for them to be trusted. `None`: it
-    /// does not ask, or has not been asked since Kivori started.
+    /// does not ask, or has not been asked since Solmarin started.
     pub hook_trust: Option<HookTrust>,
     /// The oldest version alerts are made for, when the installed one is known to be older.
     pub alerts_need_version: Option<String>,
@@ -258,6 +260,7 @@ struct Reading {
     started: u64,
     day: Option<LocalDay>,
     generation: u32,
+    device_epoch: u64,
     /// The accounts that take the answer. None while a search asks about a folder that is no account.
     accounts: Vec<String>,
 }
@@ -265,7 +268,7 @@ struct Reading {
 /// What reserving an account's read left to do.
 enum Reserved {
     /// Ask the tool about this folder.
-    Ask(Key, Option<PathBuf>, u32),
+    Ask(Key, Option<PathBuf>, u64),
     /// A read of the folder is running, and its answer is this account's too.
     Joined,
 }
@@ -273,6 +276,8 @@ enum Reserved {
 #[derive(Debug)]
 struct State {
     generation: Option<u32>,
+    device_epoch: u64,
+    next_auto_read: u64,
     stopping: bool,
     reading: HashMap<Key, Reading>,
     store: AccountStore,
@@ -297,7 +302,7 @@ struct State {
     search: Search,
 }
 
-/// The search for sign-ins, since Kivori started.
+/// The search for sign-ins, since Solmarin started.
 #[derive(Debug, Default)]
 struct Search {
     running: Option<u32>,
@@ -326,6 +331,49 @@ impl State {
             .is_some_and(|test| test.request.account == id)
         {
             self.cancel_test_alert(TestAlertResult::AlertsOff);
+        }
+    }
+
+    /// The accounts and sessions as the device link reads them, without a test alert.
+    fn device_data(&self, now: Now) -> super::bobber::Snapshot {
+        use super::bobber::{AgentKey, AgentReading, Reading, Snapshot};
+
+        let day = LocalDay::at(now.wall);
+        let accounts = self
+            .store
+            .accounts()
+            .iter()
+            .map(|account| Reading {
+                id: account.id.clone(),
+                name: account.name.clone(),
+                provider: account.provider,
+                enabled: account.usage_enabled,
+                usage: self.usage_dto(account, now.up, day),
+            })
+            .collect();
+        let sessions = self
+            .sessions
+            .list()
+            .iter()
+            .filter(|session| {
+                self.store
+                    .get(&session.account_id)
+                    .is_some_and(|account| account.alerts_enabled)
+            })
+            .map(|session| AgentReading {
+                key: AgentKey {
+                    account: session.account_id.clone(),
+                    session: session.id.clone(),
+                },
+                state: session.state,
+                since: session.since,
+                started_at: session.started_at,
+            })
+            .collect();
+        Snapshot {
+            accounts,
+            sessions,
+            test: None,
         }
     }
 
@@ -473,7 +521,7 @@ struct Shared {
     truster: Box<Truster>,
     version: Box<VersionReader>,
     notify: Box<Notify>,
-    buoy_revision: std::sync::atomic::AtomicU64,
+    bobber_revision: std::sync::atomic::AtomicU64,
     /// Held while a snapshot is taken and sent, so that an older one never arrives last.
     publishing: Mutex<()>,
     /// Serializes edits to AI settings, including Codex recording its trust.
@@ -574,7 +622,7 @@ fn may_forget(
             | HookError::ReplacedNewer { .. }
             | HookError::SharedPosition(_)),
         ) => Err(error),
-        // With alerts never on there is nothing of Kivori's in a file it cannot read.
+        // With alerts never on there is nothing of Solmarin's in a file it cannot read.
         Err(_) if !alerts_enabled => Ok(()),
         Err(HookError::SettingsUnreadable | HookError::SettingsLinkBroken) if keep_lines => Ok(()),
         Err(error) => Err(error),
@@ -603,6 +651,8 @@ impl AiService {
             shared: Arc::new(Shared {
                 state: Mutex::new(State {
                     generation: Some(0),
+                    device_epoch: 0,
+                    next_auto_read: 0,
                     stopping: false,
                     reading: HashMap::new(),
                     store,
@@ -628,7 +678,7 @@ impl AiService {
                 truster,
                 version,
                 notify,
-                buoy_revision: std::sync::atomic::AtomicU64::default(),
+                bobber_revision: std::sync::atomic::AtomicU64::default(),
                 publishing: Mutex::new(()),
                 hook_writes: Arc::default(),
                 clock,
@@ -668,6 +718,7 @@ impl AiService {
             Box::new(Now::read),
         );
         service.set_demand(None);
+        service.carry_over_alerts();
         if let Some(data) = &service.shared.places.data {
             let _ = std::fs::remove_file(data.join(ENDPOINT_FILE));
         }
@@ -681,21 +732,58 @@ impl AiService {
         service
     }
 
-    /// Active demand comes from an identified, negotiated device session, never a saved product.
-    pub fn set_demand(&self, generation: Option<u32>) {
+    /// Renews the alert lines written under the app's earlier name: they run a program that is
+    /// gone, so the alerts the person had switched on would stay silent.
+    fn carry_over_alerts(&self) {
+        let places = &self.shared.places;
+        if places.data.is_none() || places.program.as_os_str().is_empty() {
+            return;
+        }
         let mut state = lock(&self.shared.state);
+        let targets: Vec<Target> = state
+            .store
+            .accounts()
+            .iter()
+            .filter(|account| account.alerts_enabled)
+            .map(|account| self.target(&state, account))
+            .collect();
+        for target in targets {
+            // No error detail: it names the person's folders (ADR-0005).
+            match hooks::legacy_names::carry_over(&target) {
+                Ok(carried) => {
+                    if let Some(plugin) = carried.plugin {
+                        if state.store.set_opencode_plugin(Some(&plugin)).is_err() {
+                            tracing::warn!("the OpenCode plugin's new place was not saved");
+                        }
+                    }
+                }
+                Err(_) => tracing::warn!("alert lines of the earlier name were not renewed"),
+            }
+        }
+    }
+
+    /// Active demand comes from an identified, negotiated device session, never a saved product.
+    pub(crate) fn set_demand(&self, demand: Option<(u32, u64)>) {
+        let mut state = lock(&self.shared.state);
+        let generation = demand.map(|(generation, _)| generation);
         if state.stopping || state.generation == generation {
             return;
+        }
+        if let Some((_, device_epoch)) = demand {
+            if state.device_epoch != device_epoch {
+                state.device_epoch = device_epoch;
+                state.usage.clear();
+                state.versions.clear();
+                state.versions_at = None;
+                // Trust belongs to the tool on this computer: the same device keeps it.
+                state.trust.clear();
+                state.trust_turn.clear();
+            }
         }
         state.generation = generation;
         state.cancel_test_alert(TestAlertResult::Disconnected);
         state.sessions = Sessions::default();
-        state.usage.clear();
         state.heard.clear();
-        state.versions.clear();
-        state.versions_at = None;
-        state.trust.clear();
-        state.trust_turn.clear();
         state.search = Search {
             running: state.search.running,
             ..Search::default()
@@ -778,7 +866,7 @@ impl AiService {
 
     fn update_device_revision(&self) {
         self.shared
-            .buoy_revision
+            .bobber_revision
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -884,18 +972,15 @@ impl AiService {
 
     /// The native device only needs in-memory data. This read never looks up hook files or tools.
     #[must_use]
-    pub fn buoy_revision(&self) -> u64 {
+    pub fn bobber_revision(&self) -> u64 {
         self.shared
-            .buoy_revision
+            .bobber_revision
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The native device only needs in-memory data. This read never looks up hook files or tools.
-    pub fn buoy_snapshot(&self) -> super::buoy::Snapshot {
-        use super::buoy::{AgentKey, AgentReading, Reading, Snapshot};
-
+    pub fn bobber_snapshot(&self) -> super::bobber::Snapshot {
         let now = (self.shared.clock)();
-        let day = LocalDay::at(now.wall);
         let mut state = lock(&self.shared.state);
         if state
             .test_alert
@@ -904,44 +989,18 @@ impl AiService {
         {
             state.cancel_test_alert(TestAlertResult::NotReceived);
         }
-        let accounts = state
-            .store
-            .accounts()
-            .iter()
-            .map(|account| Reading {
-                id: account.id.clone(),
-                name: account.name.clone(),
-                provider: account.provider,
-                enabled: account.usage_enabled,
-                usage: state.usage_dto(account, now.up, day),
-            })
-            .collect();
-        let sessions = state
-            .sessions
-            .list()
-            .iter()
-            .filter(|session| {
-                state
-                    .store
-                    .get(&session.account_id)
-                    .is_some_and(|account| account.alerts_enabled)
-            })
-            .map(|session| AgentReading {
-                key: AgentKey {
-                    account: session.account_id.clone(),
-                    session: session.id.clone(),
-                },
-                state: session.state,
-                since: session.since,
-                started_at: session.started_at,
-            })
-            .collect();
         let test = state.test_alert.as_ref().map(|test| test.request.clone());
-        Snapshot {
-            accounts,
-            sessions,
+        super::bobber::Snapshot {
             test,
+            ..state.device_data(now)
         }
+    }
+
+    /// The data the device is sent, for the window's preview of its screens. It changes nothing.
+    pub fn preview_data(&self) -> (super::bobber::Snapshot, Now) {
+        let now = (self.shared.clock)();
+        let data = lock(&self.shared.state).device_data(now);
+        (data, now)
     }
 
     pub fn test_alert(&self, account: &str) -> TestAlertResult {
@@ -984,7 +1043,7 @@ impl AiService {
         state.next_test_alert = state.next_test_alert.wrapping_add(1);
         let id = state.next_test_alert;
         state.test_alert = Some(PendingTestAlert {
-            request: super::buoy::TestAlert {
+            request: super::bobber::TestAlert {
                 id,
                 account: account.to_string(),
             },
@@ -1029,9 +1088,9 @@ impl AiService {
     }
 
     /// Looks up local process metadata only for an action targeting this agent.
-    pub fn buoy_agent_origin(
+    pub fn bobber_agent_origin(
         &self,
-        key: &super::buoy::AgentKey,
+        key: &super::bobber::AgentKey,
     ) -> Option<super::wire::AgentOrigin> {
         lock(&self.shared.state).sessions.origin(key).cloned()
     }
@@ -1070,6 +1129,11 @@ impl AiService {
 
     fn is_current(&self, generation: u32) -> bool {
         lock(&self.shared.state).generation == Some(generation)
+    }
+
+    fn serves_device(&self, device_epoch: u64) -> bool {
+        let state = lock(&self.shared.state);
+        !state.stopping && state.device_epoch == device_epoch
     }
 
     pub(crate) fn serves_session(&self, generation: u32) -> bool {
@@ -1113,7 +1177,8 @@ impl AiService {
         let mut seen = HashSet::new();
         candidates.retain(|c| seen.insert((c.provider, identity(&self.folder_of(c)))));
         let (copies, own): (Vec<_>, Vec<_>) = candidates.into_iter().partition(|c| c.copy);
-        self.ask(&own, generation);
+        let mut last_launch = None;
+        self.ask(&own, generation, &mut last_launch);
         if !self.is_current(generation) {
             return;
         }
@@ -1121,7 +1186,7 @@ impl AiService {
             .into_iter()
             .filter(|copy| self.may_ask_copy(copy.provider))
             .collect();
-        self.ask(&copies, generation);
+        self.ask(&copies, generation, &mut last_launch);
     }
 
     fn folder_of(&self, candidate: &Candidate) -> PathBuf {
@@ -1159,7 +1224,7 @@ impl AiService {
     }
 
     /// Asks the tools about these folders, a few at a time, and adds what is signed in.
-    fn ask(&self, candidates: &[Candidate], generation: u32) {
+    fn ask(&self, candidates: &[Candidate], generation: u32, last_launch: &mut Option<Instant>) {
         for some in candidates.chunks(ASKED_AT_ONCE) {
             {
                 let mut state = lock(&self.shared.state);
@@ -1175,7 +1240,11 @@ impl AiService {
                 let asking: Vec<_> = some
                     .iter()
                     .filter_map(|candidate| {
+                        if let Some(last) = *last_launch {
+                            std::thread::sleep(DISCOVERY_READ_GAP.saturating_sub(last.elapsed()));
+                        }
                         let (key, started) = self.reserve(candidate, generation)?;
+                        *last_launch = Some(Instant::now());
                         let one = scope.spawn(move || {
                             if !self.is_current(generation) {
                                 return (Err(UsageProblem::Failed), None);
@@ -1227,6 +1296,7 @@ impl AiService {
             return None;
         }
         let key = (provider, state.store.folder_identity(provider, folder));
+        let device_epoch = state.device_epoch;
         match state.reading.entry(key.clone()) {
             Entry::Occupied(_) => None,
             Entry::Vacant(free) => {
@@ -1236,6 +1306,7 @@ impl AiService {
                         .then(|| LocalDay::at(now.wall))
                         .flatten(),
                     generation,
+                    device_epoch,
                     accounts: Vec::new(),
                 });
                 Some((key, started))
@@ -1257,7 +1328,18 @@ impl AiService {
         let Some(read) = state.reading.remove(key) else {
             return;
         };
-        if state.generation != Some(read.generation) {
+        let current = state.generation == Some(read.generation);
+        if current && folder.is_none() && answer == Err(UsageProblem::SignedOut) {
+            state.search.signed_out.insert(provider);
+        }
+        if state.device_epoch == read.device_epoch && !state.stopping && !read.accounts.is_empty() {
+            // A saved account joined the read while the search was asking about its folder.
+            for id in read.accounts {
+                state.apply(&id, answer.clone());
+            }
+            return;
+        }
+        if !current {
             if answer == Err(UsageProblem::CostReported) {
                 if read.accounts.is_empty() {
                     let _ = state.store.set_costly(provider, folder);
@@ -1265,17 +1347,6 @@ impl AiService {
                 for id in read.accounts {
                     let _ = state.store.set_billed(&id, true);
                 }
-            }
-            return;
-        }
-        if folder.is_none() && answer == Err(UsageProblem::SignedOut) {
-            state.search.signed_out.insert(provider);
-        }
-        let waiting = read.accounts;
-        // Added by hand while it was being asked about: this answer is that account's first read.
-        if !waiting.is_empty() {
-            for id in waiting {
-                state.apply(&id, answer.clone());
             }
             return;
         }
@@ -1337,7 +1408,7 @@ impl AiService {
     pub fn tick(&self) {
         let now = (self.shared.clock)();
         let day = LocalDay::at(now.wall);
-        let (changed, due) = {
+        let (changed, reserved) = {
             let mut state = lock(&self.shared.state);
             if state.generation.is_none() {
                 return;
@@ -1366,6 +1437,7 @@ impl AiService {
                 .store
                 .accounts()
                 .iter()
+                .filter(|_| now.up >= state.next_auto_read && state.search.running.is_none())
                 .filter(|account| account.usage_enabled && !account.usage_billed)
                 .filter(|account| {
                     let day = day.filter(|_| account.provider == Provider::OpenCode);
@@ -1376,13 +1448,19 @@ impl AiService {
                 })
                 .map(|account| account.id.clone())
                 .collect();
-            (changed, due)
+            let reserved = due
+                .into_iter()
+                .find_map(|id| self.reserve_read(&mut state, &id));
+            if matches!(reserved, Some(Reserved::Ask(..))) {
+                state.next_auto_read = now.up.saturating_add(AUTO_READ_GAP);
+            }
+            (changed, reserved)
         };
         if changed {
             self.publish();
         }
-        for id in due {
-            self.read(&id);
+        if let Some(reserved) = reserved {
+            self.start_read(reserved);
         }
         let versions_at = lock(&self.shared.state).versions_at;
         if versions_at.is_none_or(|at| now.up.saturating_sub(at) >= VERSIONS_EVERY) {
@@ -1395,11 +1473,11 @@ impl AiService {
     /// older answer never takes the place of a newer one.
     fn check_versions(&self) {
         let now = (self.shared.clock)().up;
-        let (generation, wanted) = {
+        let (device_epoch, wanted) = {
             let mut state = lock(&self.shared.state);
-            let Some(generation) = state.generation else {
+            if state.generation.is_none() {
                 return;
-            };
+            }
             state.versions_at = Some(now);
             let accounts = state.store.accounts();
             let used: Vec<Provider> = Provider::ALL
@@ -1412,7 +1490,7 @@ impl AiService {
                 .into_iter()
                 .filter(|provider| state.versions_checking.insert(*provider))
                 .collect();
-            (generation, wanted)
+            (state.device_epoch, wanted)
         };
         if wanted.is_empty() {
             return;
@@ -1422,12 +1500,12 @@ impl AiService {
             let mut changed = false;
             for provider in wanted {
                 let found = service
-                    .is_current(generation)
+                    .serves_device(device_epoch)
                     .then(|| (service.shared.version)(provider))
                     .flatten();
                 let mut state = lock(&service.shared.state);
                 state.versions_checking.remove(&provider);
-                if state.generation != Some(generation) {
+                if state.device_epoch != device_epoch || state.stopping {
                     state.versions_at = None;
                     continue;
                 }
@@ -1455,6 +1533,7 @@ impl AiService {
     /// Marks an account as being read and reserves its folder. `None`: there is nothing to read.
     fn reserve_read(&self, state: &mut State, id: &str) -> Option<Reserved> {
         let generation = state.generation?;
+        let device_epoch = state.device_epoch;
         let account = state.store.get(id)?;
         if !account.usage_enabled || account.usage_billed {
             return None;
@@ -1467,7 +1546,7 @@ impl AiService {
         if state
             .reading
             .get(&key)
-            .is_some_and(|read| read.generation != generation)
+            .is_some_and(|read| read.device_epoch != device_epoch)
         {
             return None;
         }
@@ -1496,9 +1575,10 @@ impl AiService {
                     started: now.up,
                     day: usage.started_day,
                     generation,
+                    device_epoch,
                     accounts: vec![id.to_string()],
                 });
-                Reserved::Ask(key, folder, generation)
+                Reserved::Ask(key, folder, device_epoch)
             }
         })
     }
@@ -1507,20 +1587,25 @@ impl AiService {
     /// the lock: the tool takes its time.
     fn start_read(&self, reserved: Reserved) {
         self.publish();
-        let Reserved::Ask(key, folder, generation) = reserved else {
+        let Reserved::Ask(key, folder, device_epoch) = reserved else {
             return;
         };
         let service = self.clone();
         std::thread::spawn(move || {
-            if !service.is_current(generation) {
+            if !service.serves_device(device_epoch) {
                 service.finish_read(&key, &Err(UsageProblem::Failed), None);
                 return;
             }
             let lines = service.lines_to_check(&key);
             let alerts = lines.as_ref().map(|(_, _, alerts)| alerts);
             let result = or_if_panicked(Err(UsageProblem::Failed), || {
-                if service.is_current(generation) {
-                    (service.shared.reader)(key.0, folder.as_deref(), alerts)
+                if service.serves_device(device_epoch) {
+                    tracing::trace!(target: "solmarin_link", device_epoch, provider = ?key.0,
+                        "usage read started");
+                    let result = (service.shared.reader)(key.0, folder.as_deref(), alerts);
+                    tracing::trace!(target: "solmarin_link", device_epoch, provider = ?key.0,
+                        "usage read finished");
+                    result
                 } else {
                     Err(UsageProblem::Failed)
                 }
@@ -1566,7 +1651,7 @@ impl AiService {
             let Some(read) = state.reading.remove(key) else {
                 return;
             };
-            if state.generation != Some(read.generation) {
+            if state.device_epoch != read.device_epoch || state.stopping {
                 if result == &Err(UsageProblem::CostReported) {
                     for id in read.accounts {
                         let _ = state.store.set_billed(&id, true);
@@ -1578,7 +1663,7 @@ impl AiService {
                 state.apply(&id, result.clone());
             }
             if let Some((id, turn, stands)) = stands {
-                if turn == state.trust_turn(&id) {
+                if state.generation == Some(read.generation) && turn == state.trust_turn(&id) {
                     match stands {
                         TrustRead::Known(known) => state.take_trust(&id, known),
                         TrustRead::TimedOut => state.take_trust(&id, HookTrust::Needed),
@@ -1621,7 +1706,7 @@ impl AiService {
             );
             if let Some(origin) = report.origin.as_ref().filter(|origin| origin.valid()) {
                 state.sessions.observe_origin(
-                    super::buoy::AgentKey {
+                    super::bobber::AgentKey {
                         account: report.account.clone(),
                         session: report.session.clone(),
                     },
@@ -1690,8 +1775,9 @@ impl AiService {
                 if let Some(usage) = state.usage.get_mut(&change.id) {
                     *usage = Usage {
                         reading: usage.reading,
-                        started: usage.started,
-                        started_day: usage.started_day,
+                        // Without one the account is due at once, also if no read can start now.
+                        started: usage.started.filter(|_| usage.reading),
+                        started_day: usage.started_day.filter(|_| usage.reading),
                         ..Usage::default()
                     };
                 }
@@ -1765,7 +1851,7 @@ impl AiService {
             .get(id)
             .ok_or_else(|| AccountError::Unknown.code().to_string())?;
         if self.shared.places.data.is_none() || self.shared.places.program.as_os_str().is_empty() {
-            // The lines would have nothing to run, or the forwarder nowhere to look for Kivori.
+            // The lines would have nothing to run, or the forwarder nowhere to look for Solmarin.
             return Err(HookError::Failed.report());
         }
         Ok(self.target(state, account))
@@ -2064,7 +2150,7 @@ mod tests {
         Places {
             home: root.join("home"),
             data: Some(root.join("data")),
-            program: root.join("kivori-desktop"),
+            program: root.join("solmarin-desktop"),
             around: Around::default(),
         }
     }
@@ -2322,11 +2408,11 @@ mod tests {
             .unwrap();
         assert!(std::fs::read_to_string(backup)
             .unwrap()
-            .contains("\"kivori\""));
-        assert!(enabled, "the settings already contained Kivori's hooks");
+            .contains("\"solmarin\""));
+        assert!(enabled, "the settings already contained Solmarin's hooks");
         assert!(
             !setup.dto(&id).alerts_enabled,
-            "the settings no longer contain Kivori's hooks"
+            "the settings no longer contain Solmarin's hooks"
         );
     }
 
@@ -2412,7 +2498,7 @@ mod tests {
             None,
         );
         assert!(setup.dto(&id).usage.tokens_today.is_none());
-        assert!(service.buoy_snapshot().accounts[0]
+        assert!(service.bobber_snapshot().accounts[0]
             .usage
             .tokens_today
             .is_none());
@@ -2465,7 +2551,7 @@ mod tests {
 
         setup.pass(86_400_000);
         assert!(setup.dto(&id).usage.tokens_today.is_none());
-        assert!(service.buoy_snapshot().accounts[0]
+        assert!(service.bobber_snapshot().accounts[0]
             .usage
             .tokens_today
             .is_none());
@@ -2513,7 +2599,7 @@ mod tests {
         assert_eq!(usage.tokens_read_at, tokens_at);
         assert_eq!(usage.tokens_today.unwrap().total, 27);
         assert!(usage.tokens_stale);
-        assert!(service.buoy_snapshot().accounts[0].usage.tokens_stale);
+        assert!(service.bobber_snapshot().accounts[0].usage.tokens_stale);
 
         for tries in [1, 2] {
             setup.pass(1_000);
@@ -2550,16 +2636,142 @@ mod tests {
             assert!(Instant::now() < end, "the old read did not return");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(setup.dto(&id).usage.windows.is_empty());
+        assert_eq!(setup.dto(&id).usage.windows, window(25.0));
 
-        setup.service.set_demand(Some(1));
+        setup.service.set_demand(Some((1, 0)));
         setup.service.sync_listener(Some(1));
         assert!(endpoint.is_file());
         setup.service.tick();
-        setup.answer(&id, Ok(window(50.0)));
-        assert_eq!(setup.dto(&id).usage.windows[0].used_percent, 50.0);
+        setup.no_ask();
         setup.service.shutdown();
         assert!(!endpoint.exists());
+    }
+
+    #[test]
+    fn the_same_bobber_keeps_its_usage_and_read_schedule_across_reconnect() {
+        let setup = setup();
+        setup.service.set_demand(Some((1, 1)));
+        let id = setup.account("work");
+        setup.answer(&id, Ok(window(10.0)));
+        let first_at = setup.dto(&id).usage.read_at;
+        setup.hear(&id, "agent", AgentEvent::NeedsYou);
+
+        setup.pass(POLL_EVERY);
+        setup.service.tick();
+        let (_, reading) = setup.next_ask();
+        let second_started = setup.now().wall;
+        setup.service.set_demand(None);
+        assert!(setup.service.bobber_snapshot().sessions.is_empty());
+        assert_eq!(setup.dto(&id).usage.read_at, first_at);
+        assert_eq!(setup.dto(&id).usage.windows, window(10.0));
+
+        setup.pass(2_000);
+        reading.send(Ok(window(20.0))).unwrap();
+        setup.wait_until_read(&id);
+        setup.service.set_demand(Some((2, 1)));
+        assert_eq!(setup.dto(&id).usage.read_at, Some(second_started));
+        assert_eq!(
+            setup.service.bobber_snapshot().accounts[0].usage.windows,
+            window(20.0)
+        );
+        setup.service.tick();
+        setup.no_ask();
+
+        setup.pass(POLL_EVERY - 2_001);
+        setup.service.tick();
+        setup.no_ask();
+        setup.pass(1);
+        setup.service.tick();
+        setup.answer(&id, Ok(window(30.0)));
+    }
+
+    #[test]
+    fn usage_turned_off_and_on_while_the_bobber_is_identified_is_read_soon() {
+        let setup = setup();
+        setup.service.set_demand(Some((1, 1)));
+        let id = setup.account("work");
+        setup.answer(&id, Ok(window(10.0)));
+        // Unplugged and plugged in again: no demand until the Bobber has said who it is.
+        setup.service.set_demand(None);
+        for usage_enabled in [false, true] {
+            let account = setup.dto(&id);
+            setup
+                .service
+                .update(&AccountChange {
+                    id: id.clone(),
+                    name: account.name,
+                    usage_enabled,
+                    alerts_enabled: account.alerts_enabled,
+                })
+                .unwrap();
+        }
+        setup.no_ask();
+        setup.service.set_demand(Some((2, 1)));
+        setup.pass(5_000);
+        setup.service.tick();
+        setup.answer(&id, Ok(window(20.0)));
+    }
+
+    #[test]
+    fn a_different_bobber_cannot_use_the_old_device_readings_or_its_pending_answer() {
+        let setup = setup();
+        setup.service.set_demand(Some((1, 1)));
+        let id = setup.account("work");
+        setup.answer(&id, Ok(window(10.0)));
+        setup.service.refresh(&id).unwrap();
+        let (_, old) = setup.next_ask();
+
+        setup.service.set_demand(None);
+        setup.service.set_demand(Some((2, 2)));
+        assert!(setup.dto(&id).usage.windows.is_empty());
+        setup.service.tick();
+        setup.no_ask();
+        old.send(Ok(window(20.0))).unwrap();
+        let end = Instant::now() + WAIT;
+        while !lock(&setup.service.shared.state).reading.is_empty() {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(setup.service.bobber_snapshot().accounts[0]
+            .usage
+            .windows
+            .is_empty());
+        setup.service.tick();
+        setup.answer(&id, Ok(window(30.0)));
+    }
+
+    #[test]
+    fn saved_accounts_start_one_at_a_time_at_startup_and_at_the_next_poll() {
+        let setup = setup();
+        let accounts: Vec<_> = {
+            let mut state = lock(&setup.service.shared.state);
+            Provider::ALL
+                .iter()
+                .map(|&provider| {
+                    state
+                        .store
+                        .add(provider, provider.token(), None)
+                        .unwrap()
+                        .id
+                })
+                .collect()
+        };
+        let advance_round = |percent| {
+            for (index, id) in accounts.iter().enumerate() {
+                if index > 0 {
+                    setup.pass(AUTO_READ_GAP - 1);
+                    setup.service.tick();
+                    setup.no_ask();
+                    setup.pass(1);
+                }
+                setup.service.tick();
+                setup.answer(id, Ok(window(percent)));
+                assert_eq!(setup.dto(id).usage.read_at, Some(setup.now().wall));
+            }
+        };
+        advance_round(10.0);
+        setup.pass(POLL_EVERY - AUTO_READ_GAP * (accounts.len() as u64 - 1));
+        advance_round(20.0);
     }
 
     impl Setup {
@@ -2719,12 +2931,33 @@ mod tests {
     }
 
     #[test]
+    fn a_search_never_starts_the_tools_it_asks_in_the_same_moment() {
+        let (setup, _) = gated(&["a", "b"]);
+        setup.service.search(false);
+        let asks: Vec<_> = (0..3)
+            .map(|_| {
+                let ask = setup.next_ask();
+                (Instant::now(), ask)
+            })
+            .collect();
+        for pair in asks.windows(2) {
+            let gap = pair[1].0 - pair[0].0;
+            // A little under the gap itself, as the test may hear of a start late.
+            assert!(gap >= DISCOVERY_READ_GAP * 4 / 5, "{gap:?} apart");
+        }
+        for (_, (_, answer)) in asks {
+            answer.send(Ok(window(10.0))).unwrap();
+        }
+        assert_eq!(setup.search_ends().search.state, SearchState::Done);
+    }
+
+    #[test]
     fn a_search_requested_after_reconnect_waits_for_the_old_search_then_runs_once() {
         let (setup, _) = gated(&[]);
         setup.service.search(false);
         let (_, old) = setup.next_ask();
         setup.service.set_demand(None);
-        setup.service.set_demand(Some(1));
+        setup.service.set_demand(Some((1, 0)));
         setup.service.search(false);
         setup.service.search(false);
         setup.no_ask();
@@ -3221,8 +3454,8 @@ mod tests {
     }
 
     #[test]
-    fn both_codex_question_tools_use_the_normal_buoy_alert_once() {
-        use kivori_protocol::{buoy::AlertKind, Message};
+    fn both_codex_question_tools_use_the_normal_bobber_alert_once() {
+        use solmarin_protocol::{bobber::AlertKind, Message};
 
         for (question, clear) in [
             (AgentEvent::QuestionShown, AgentEvent::QuestionAnswered),
@@ -3231,7 +3464,7 @@ mod tests {
             let setup = setup();
             let id = setup.codex("work", false);
             setup.turn_on(&id);
-            let mut host = super::super::buoy::Host::default();
+            let mut host = super::super::bobber::Host::default();
             let mut send = |event| {
                 setup.pass(1_000);
                 setup.service.report(&Report {
@@ -3246,10 +3479,10 @@ mod tests {
                     at: setup.now().up,
                     origin: None,
                 });
-                host.refresh(1, &setup.service.buoy_snapshot(), setup.now(), None)
+                host.refresh(1, &setup.service.bobber_snapshot(), setup.now(), None)
                     .into_iter()
                     .find_map(|message| match message {
-                        Message::BuoyAlert(alert) => Some(alert),
+                        Message::BobberAlert(alert) => Some(alert),
                         _ => None,
                     })
             };
@@ -3269,8 +3502,8 @@ mod tests {
 
     #[test]
     fn an_acknowledged_test_alert_expires_without_creating_agent_work() {
-        use kivori_protocol::buoy::{Action, ActionKind, AlertKind};
-        use kivori_protocol::Message;
+        use solmarin_protocol::bobber::{Action, ActionKind, AlertKind};
+        use solmarin_protocol::Message;
 
         let setup = setup();
         let id = setup.account("work");
@@ -3278,14 +3511,14 @@ mod tests {
         let other = setup.account("play");
         setup.answer(&other, Ok(window(10.0)));
         let initial = setup.dto(&id);
-        let mut host = super::super::buoy::Host::default();
-        let refresh = |host: &mut super::super::buoy::Host| {
-            let messages = host.refresh(1, &setup.service.buoy_snapshot(), setup.now(), None);
+        let mut host = super::super::bobber::Host::default();
+        let refresh = |host: &mut super::super::bobber::Host| {
+            let messages = host.refresh(1, &setup.service.bobber_snapshot(), setup.now(), None);
             assert!(messages.iter().any(|message| {
-                matches!(message, Message::BuoyAgents(agents) if agents.total == 0)
+                matches!(message, Message::BobberAgents(agents) if agents.total == 0)
             }));
             messages.into_iter().find_map(|message| match message {
-                Message::BuoyAlert(alert) => Some(alert),
+                Message::BobberAlert(alert) => Some(alert),
                 _ => None,
             })
         };
@@ -3330,7 +3563,7 @@ mod tests {
         setup.service.remove_hooks(&id).unwrap();
         assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::AlertsOff);
         assert_eq!(setup.service.test_alert(&id), TestAlertResult::AlertsOff);
-        assert!(setup.service.buoy_snapshot().test.is_none());
+        assert!(setup.service.bobber_snapshot().test.is_none());
         setup
             .service
             .update(&AccountChange {
@@ -3345,14 +3578,14 @@ mod tests {
         assert!(receipt.try_recv().is_err());
         setup.service.finish_test_alert(second, false);
         assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::NotReceived);
-        assert!(setup.service.buoy_snapshot().test.is_none());
+        assert!(setup.service.bobber_snapshot().test.is_none());
         let (_, receipt) = setup.service.begin_test_alert(&id).unwrap();
         setup.service.finish_test_alert(second, true);
         assert!(receipt.try_recv().is_err());
         setup.service.set_demand(None);
         assert_eq!(receipt.try_recv().unwrap(), TestAlertResult::Disconnected);
         assert_eq!(setup.service.test_alert(&id), TestAlertResult::Disconnected);
-        assert!(setup.service.buoy_snapshot().test.is_none());
+        assert!(setup.service.bobber_snapshot().test.is_none());
     }
 
     #[test]
@@ -3493,6 +3726,24 @@ mod tests {
             let account = snapshot.accounts.iter().find(|a| a.id == id).unwrap();
             account.hook_trust
         }
+    }
+
+    #[test]
+    fn the_same_bobber_keeps_what_codex_trusts_and_another_does_not() {
+        let setup = setup();
+        setup.service.set_demand(Some((1, 1)));
+        let id = setup.codex("work", false);
+        setup.turn_on(&id);
+        assert_eq!(setup.trust_of(&id), Some(HookTrust::Trusted));
+
+        setup.service.set_demand(None);
+        setup.service.set_demand(Some((2, 1)));
+        assert_eq!(setup.trust_of(&id), Some(HookTrust::Trusted));
+        assert_eq!(lock(&setup.trusted).len(), 1, "no tool is asked again");
+
+        setup.service.set_demand(None);
+        setup.service.set_demand(Some((3, 2)));
+        assert_eq!(setup.trust_of(&id), None);
     }
 
     #[test]

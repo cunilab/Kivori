@@ -13,11 +13,11 @@ export function hasCapability(
 }
 
 export function canReadAiAccounts(connection: ConnectionStatusDto | null): boolean {
-  return hasCapability(connection, 'buoyLinkV1');
+  return hasCapability(connection, 'bobberLinkV1');
 }
 
 export function canApplyUsageDisplaySettings(connection: ConnectionStatusDto | null): boolean {
-  return hasCapability(connection, 'buoyDisplaysV1');
+  return hasCapability(connection, 'bobberDisplaysV1');
 }
 
 /** Baseline state sync predates capability negotiation; preserve the backend's legacy path. */

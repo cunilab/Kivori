@@ -1,16 +1,25 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { Button } from '@kivori/ui/components/button';
-import { Page } from '@/components/kivori/page';
-import { useAiSnapshot } from '@/hooks/use-kivori';
-import { brandIconUrl } from '@/lib/brand';
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import logoDay from '@brand/logo/solmarin-on-light.svg?url';
+import logoNight from '@brand/logo/solmarin-on-navy.svg?url';
+import { SeaDesk } from '@/components/solmarin/SeaDesk';
+import { Act, TextAct } from '@/components/solmarin/parts';
+import type { PuckEvents, PuckState } from '@/components/live-device/puck-engine';
+import { DEFAULT_SHOT } from '@/components/live-device/shot';
+import { useAiSnapshot } from '@/hooks/use-solmarin';
 import { canReadAiAccounts, hasCapability } from '@/lib/device-support';
 import { format, strings } from '@/lib/i18n/strings';
 import { searchAiAccounts, simulateUsageTap } from '@/lib/ipc';
 import type { AiAccountDto, ConnectionStatusDto } from '@/lib/ipc/types';
+import { useTheme } from '@/lib/theme';
 import { usageSimulationEnabled } from '@/lib/usage-simulation';
 import { AlertsQuestion } from '../ai/AlertsQuestion';
+import { LiveBobber } from '../ai/LiveBobber';
 import { FirmwareUpdate } from '../device/FirmwareUpdate';
-import { FirstDisplayChoice } from './DisplaysPage';
+import type { Product } from '../desk/use-product';
+import { StepFrame } from '../onboarding/steps/frame';
+import { FrameCanvas, useDeviceScreen } from './device-screen';
+import { faceExamples } from './face-examples';
+import { FirstDisplayChoice } from './DisplaysPanel';
 import type { UsageDisplaySettings } from './settings';
 import { useUsageScreen } from './use-usage-screen';
 
@@ -42,12 +51,10 @@ function AccountsStep(): ReactElement {
           ? strings.ai.search.none
           : strings.ai.search.notStarted;
   return (
-    <div className="grid gap-3">
-      <p role="status" className="text-sm">
-        {status}
-      </p>
+    <div>
+      <p role="status">{status}</p>
       {searchError && (
-        <p role="alert" className="text-sm">
+        <p role="alert" className="bad field">
           {searchError}
         </p>
       )}
@@ -68,17 +75,66 @@ function AccountsStep(): ReactElement {
   );
 }
 
+const STILL: PuckEvents = { onFlip: () => {}, onAway: () => {}, onLayout: () => {} };
+
+/** Bobber beside the questions: its own screen once it reports one, else the chosen face. */
+function SetupPicture({
+  connection,
+  preferences,
+  name,
+}: {
+  connection: ConnectionStatusDto | null;
+  preferences: UsageDisplaySettings;
+  name: string;
+}): ReactElement {
+  const { resolved } = useTheme();
+  const device = useDeviceScreen(connection);
+  const state = useMemo<PuckState>(
+    () => ({
+      dark: resolved === 'dark',
+      shot: { ...DEFAULT_SHOT, above: 64, distance: 640, up: -0.03 },
+    }),
+    [resolved],
+  );
+  const face = preferences.settings?.usageFace ?? 'livingSeaB';
+  return (
+    <div className="setup__picture" data-device="bobber">
+      <SeaDesk />
+      <LiveBobber
+        label={name}
+        state={state}
+        events={STILL}
+        screen={
+          device.picture ? (
+            <FrameCanvas picture={device.picture} name={device.name} />
+          ) : (
+            <img src={faceExamples[face]} alt="" className="device-frame" />
+          )
+        }
+      />
+    </div>
+  );
+}
+
+/** A Bobber's first setup, laid out like the knob's: the device on one side, a question on the other. */
 export function UsageSetup({
   connection,
   preferences,
+  product,
+  updates,
+  showFirmware = true,
   onFinish,
 }: {
   connection: ConnectionStatusDto | null;
   preferences: UsageDisplaySettings;
+  product?: Product | undefined;
+  updates?: ReactNode;
+  showFirmware?: boolean;
   onFinish: () => void;
 }): ReactElement {
   const [index, setIndex] = useState(0);
   const [finishError, setFinishError] = useState(false);
+  const { resolved } = useTheme();
   const step = steps[index]!;
   const connected =
     connection?.connection === 'connected' && connection.device?.identity?.known === true;
@@ -100,10 +156,6 @@ export function UsageSetup({
   }, [frame, generation, step]);
   const confirmed = connected && frame !== null && verifiedGeneration === generation;
   const version = connection?.device?.firmwareVersion;
-  useEffect(() => {
-    document.querySelector<HTMLElement>('[data-page-title]')?.focus();
-  }, [index]);
-
   const finish = (): void => {
     try {
       onFinish();
@@ -127,30 +179,33 @@ export function UsageSetup({
         ? t.waitingForTap
         : t.tapNeedsUpdate;
   return (
-    <div className="min-h-svh bg-background text-foreground">
-      <header className="flex items-center gap-3 border-b px-4 py-3 sm:px-6">
-        <img src={brandIconUrl} alt="" className="-m-1 size-10 select-none" />
-        <span className="font-semibold">{strings.appTitle}</span>
-        {usageSimulationEnabled() && (
-          <span className="text-xs text-muted-foreground">{strings.developer.simulated}</span>
-        )}
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={finish}>
-          {t.skip}
-        </Button>
-      </header>
-      <main className="mx-auto max-w-2xl">
-        <Page title={t[step]} description={details[step]}>
-          <p className="text-sm text-muted-foreground">
-            {format(t.progress, { current: index + 1, total: steps.length })}
-          </p>
+    <main className="setup" aria-label={strings.onboarding.label}>
+      <SetupPicture
+        connection={connection}
+        preferences={preferences}
+        name={product?.name ?? strings.navigation.bobber}
+      />
+      <div className="setup__say">
+        <img
+          className="setup__brand"
+          src={resolved === 'dark' ? logoNight : logoDay}
+          alt="Solmarin"
+        />
+        <p className="small">
+          {format(t.progress, { current: index + 1, total: steps.length })}
+          {usageSimulationEnabled() ? ` · ${strings.developer.simulated}` : null}
+        </p>
+        <StepFrame key={step} title={t[step]} body={details[step]}>
           {step === 'firmware' && (
             <>
-              <p className="text-sm">{version ? format(t.version, { version }) : t.reconnect}</p>
-              <FirmwareUpdate
-                connected={connected}
-                incompatible={connection?.connection === 'incompatible'}
-                setup={{ installedVersion: version || null }}
-              />
+              <p>{version ? format(t.version, { version }) : t.reconnect}</p>
+              {showFirmware && !updates ? (
+                <FirmwareUpdate
+                  connected={connected}
+                  incompatible={connection?.connection === 'incompatible'}
+                  setup={{ installedVersion: version || null }}
+                />
+              ) : null}
             </>
           )}
           {step === 'accounts' &&
@@ -161,36 +216,31 @@ export function UsageSetup({
             ))}
           {step === 'displays' && <FirstDisplayChoice preferences={preferences} />}
           {step === 'tap' && (
-            <div className="grid justify-items-start gap-3">
+            <div>
               <p role="status">{tapStatus}</p>
               {usageSimulationEnabled() && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!frame}
-                  onClick={() => void simulateUsageTap()}
-                >
+                <Act disabled={!frame} onClick={() => void simulateUsageTap()}>
                   {strings.developer.simulatedTap}
-                </Button>
+                </Act>
               )}
             </div>
           )}
-          {finishError && <p role="alert">{t.failed}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            {index > 0 && (
-              <Button variant="outline" onClick={() => setIndex(index - 1)}>
-                {t.back}
-              </Button>
-            )}
-            <Button variant="ghost" className="ml-auto" onClick={next}>
-              {t.skipStep}
-            </Button>
-            <Button onClick={next} disabled={!canContinue}>
-              {step === 'tap' ? t.finish : t.next}
-            </Button>
-          </div>
-        </Page>
-      </main>
-    </div>
+          {finishError && (
+            <p role="alert" className="bad field">
+              {t.failed}
+            </p>
+          )}
+        </StepFrame>
+        {updates}
+        <div className="setup__end">
+          {index > 0 ? <Act onClick={() => setIndex(index - 1)}>{t.back}</Act> : <span />}
+          <TextAct onClick={finish}>{t.skip}</TextAct>
+          <TextAct onClick={next}>{t.skipStep}</TextAct>
+          <Act main onClick={next} disabled={!canContinue}>
+            {step === 'tap' ? t.finish : t.next}
+          </Act>
+        </div>
+      </div>
+    </main>
   );
 }

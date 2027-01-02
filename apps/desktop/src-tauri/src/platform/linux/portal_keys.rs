@@ -69,7 +69,7 @@ fn token() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
     Ok(format!(
-        "kivori{}",
+        "solmarin{}",
         bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
     ))
 }

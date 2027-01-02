@@ -4,22 +4,22 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::io::{Error, ErrorKind};
 
-use kivori_desktop::activity::{
+use solmarin_desktop::activity::{
     ActivityEventKind, ActivityMetadata, ActivityOutcome, RuntimeActivityPlanner,
     RuntimeActivityRequest,
 };
-use kivori_desktop::device::fsm::{ConnectionManager, ManagerEvent};
-use kivori_desktop::device::session::{Session, SessionConfig};
-use kivori_desktop::device::transport::SerialLink;
-use kivori_desktop::firmware::FlashWorkflow;
-use kivori_desktop::orchestrator::Orchestrator;
-use kivori_desktop::runtime::device_task::{
+use solmarin_desktop::device::fsm::{ConnectionManager, ManagerEvent};
+use solmarin_desktop::device::session::{Session, SessionConfig};
+use solmarin_desktop::device::transport::SerialLink;
+use solmarin_desktop::firmware::FlashWorkflow;
+use solmarin_desktop::orchestrator::Orchestrator;
+use solmarin_desktop::runtime::device_task::{
     observe_connection_transition, plan_device_request, recover_discovery_open_failure,
     recover_link, ConnectionDeadlines, LinkRecovery,
 };
-use kivori_desktop::runtime::state::DeviceCommand;
-use kivori_model::{CompanionState, ConnectionState, ProtocolVersion};
-use kivori_protocol::{
+use solmarin_desktop::runtime::state::DeviceCommand;
+use solmarin_model::{CompanionState, ConnectionState, ProtocolVersion};
+use solmarin_protocol::{
     encode_message, Diagnostic, ErrorCategory, MascotActionApplied, Message, PROTOCOL_MAJOR,
     PROTOCOL_MINOR,
 };
@@ -166,7 +166,7 @@ fn safe_device_diagnostics_and_errors_are_queued_in_wire_order() {
     );
     push(
         &mut link,
-        Message::Error(kivori_protocol::ErrorReport {
+        Message::Error(solmarin_protocol::ErrorReport {
             category: ErrorCategory::Busy,
             code: 9,
         }),
@@ -205,7 +205,7 @@ fn malformed_and_gapped_frames_are_reported_but_duplicates_and_healthy_traffic_a
     link.incoming.extend([0x02, 0xff, 0x00]);
     push(
         &mut link,
-        Message::Pong(kivori_protocol::Pong {
+        Message::Pong(solmarin_protocol::Pong {
             t_ms_echo: 1,
             uptime_ms: 2,
         }),
@@ -213,14 +213,14 @@ fn malformed_and_gapped_frames_are_reported_but_duplicates_and_healthy_traffic_a
     );
     push(
         &mut link,
-        Message::Health(kivori_protocol::Health { free_bytes: 1024 }),
+        Message::Health(solmarin_protocol::Health { free_bytes: 1024 }),
         5,
     );
     // The duplicate must repeat the most recently accepted sequence. Reusing 3 here would be a
     // forward sequence gap after 5, not a duplicate under the protocol's tracker.
     push(
         &mut link,
-        Message::Health(kivori_protocol::Health { free_bytes: 1024 }),
+        Message::Health(solmarin_protocol::Health { free_bytes: 1024 }),
         5,
     );
 
@@ -250,8 +250,8 @@ fn action_acknowledgement_and_changed_state_are_queued_in_wire_order() {
     push(
         &mut link,
         Message::MascotActionApplied(MascotActionApplied {
-            action: kivori_model::MascotAction::Pet,
-            personality: kivori_model::MascotPersonality::Cozy,
+            action: solmarin_model::MascotAction::Pet,
+            personality: solmarin_model::MascotPersonality::Cozy,
             seed: 7,
             applied_at_ms: 120,
         }),
@@ -259,7 +259,7 @@ fn action_acknowledgement_and_changed_state_are_queued_in_wire_order() {
     );
     push(
         &mut link,
-        Message::StateReport(kivori_protocol::StateReport {
+        Message::StateReport(solmarin_protocol::StateReport {
             reported: CompanionState::Happy,
             elapsed_ms: 121,
         }),
@@ -267,7 +267,7 @@ fn action_acknowledgement_and_changed_state_are_queued_in_wire_order() {
     );
     push(
         &mut link,
-        Message::StateReport(kivori_protocol::StateReport {
+        Message::StateReport(solmarin_protocol::StateReport {
             reported: CompanionState::Happy,
             elapsed_ms: 122,
         }),
@@ -494,35 +494,35 @@ fn production_transition_adapter_keeps_recovery_pending_until_connected() {
 #[test]
 fn planner_builds_distinct_closed_request_metadata_in_order() {
     let planner = RuntimeActivityPlanner::new();
-    let cue = kivori_protocol::PlayMascotAction {
-        action: kivori_model::MascotAction::Pet,
-        personality: kivori_model::MascotPersonality::Playful,
+    let cue = solmarin_protocol::PlayMascotAction {
+        action: solmarin_model::MascotAction::Pet,
+        personality: solmarin_model::MascotPersonality::Playful,
         seed: 44,
     };
     let requests = [
         plan_device_request(
             &planner,
-            &DeviceCommand::SetDesired(kivori_model::SendableState::Busy),
+            &DeviceCommand::SetDesired(solmarin_model::SendableState::Busy),
             None,
         ),
         plan_device_request(
             &planner,
-            &DeviceCommand::MirrorDesired(kivori_model::SendableState::Busy),
+            &DeviceCommand::MirrorDesired(solmarin_model::SendableState::Busy),
             None,
         ),
-        // A saved config is announced by the device thread, and only if the buddy changed.
+        // A saved config is announced by the device thread, and only if Asa changed.
         plan_device_request(
             &planner,
             &DeviceCommand::ApplyConfig(Default::default()),
             None,
         ),
         planner.requests(RuntimeActivityRequest::CompanionConfiguration {
-            personality: kivori_model::MascotPersonality::Playful,
+            personality: solmarin_model::MascotPersonality::Playful,
             self_play: false,
         }),
         plan_device_request(
             &planner,
-            &DeviceCommand::PlayMascotAction(kivori_model::MascotAction::Pet),
+            &DeviceCommand::PlayMascotAction(solmarin_model::MascotAction::Pet),
             Some(&cue),
         ),
         planner.requests(RuntimeActivityRequest::SocialAction {
@@ -549,14 +549,14 @@ fn planner_builds_distinct_closed_request_metadata_in_order() {
     assert!(matches!(
         requests[0].metadata,
         Some(ActivityMetadata::Action {
-            state: Some(kivori_model::SendableState::Busy),
+            state: Some(solmarin_model::SendableState::Busy),
             ..
         })
     ));
     assert!(matches!(
         requests[4].metadata,
         Some(ActivityMetadata::Action {
-            action: Some(kivori_model::MascotAction::Pet),
+            action: Some(solmarin_model::MascotAction::Pet),
             seed: Some(44),
             autonomous: Some(false),
             ..
@@ -566,7 +566,7 @@ fn planner_builds_distinct_closed_request_metadata_in_order() {
 
 #[test]
 fn busy_and_timeout_have_closed_outcomes() {
-    let log = kivori_desktop::activity::ActivityLog::new(2);
+    let log = solmarin_desktop::activity::ActivityLog::new(2);
     assert_eq!(
         log.record(ActivityEventKind::DeviceBusy, None).outcome(),
         ActivityOutcome::Busy
@@ -581,11 +581,11 @@ fn busy_and_timeout_have_closed_outcomes() {
 #[test]
 fn recovery_attributes_failures_to_the_port_and_handshake_timeouts_demote_it() {
     use core::time::Duration;
-    use kivori_desktop::device::{default_allowlist, CandidateRotator, PortCandidate};
+    use solmarin_desktop::device::{default_allowlist, CandidateRotator, PortCandidate};
 
     let ports = [
         PortCandidate::new("silent", Some(0x303A), Some(0x1001)),
-        PortCandidate::new("kivori", Some(0x303A), Some(0x1001)),
+        PortCandidate::new("solmarin", Some(0x303A), Some(0x1001)),
     ];
     let mut rotator = CandidateRotator::new();
     let mut now = Duration::ZERO;
@@ -611,12 +611,12 @@ fn recovery_attributes_failures_to_the_port_and_handshake_timeouts_demote_it() {
         );
         assert!(port.is_none());
     }
-    // Both ports are enumerated; the silent one is demoted and backing off, Kivori is next.
+    // Both ports are enumerated; the silent one is demoted and backing off, Solmarin is next.
     let picked = rotator.next(&ports, default_allowlist(), now);
-    assert_eq!(picked.as_deref(), Some("kivori"));
+    assert_eq!(picked.as_deref(), Some("solmarin"));
     now += Duration::from_secs(60);
     assert_eq!(
         rotator.next(&ports, default_allowlist(), now).as_deref(),
-        Some("kivori")
+        Some("solmarin")
     );
 }

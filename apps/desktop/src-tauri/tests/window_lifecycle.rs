@@ -1,6 +1,6 @@
 //! Window-lifecycle policy tests (T092; FR-030, SC-007). No real OS window.
 
-use kivori_desktop::window_lifecycle::{
+use solmarin_desktop::window_lifecycle::{
     launched_at_login, LifecycleAction, LifecycleEvent, WindowLifecycle,
 };
 
@@ -111,9 +111,9 @@ fn close_on_a_hidden_start_is_a_noop() {
 
 #[test]
 fn autostart_argument_is_recognised_anywhere_and_only_exactly() {
-    assert!(launched_at_login(["kivori-desktop", "--autostart"]));
+    assert!(launched_at_login(["solmarin-desktop", "--autostart"]));
     assert!(launched_at_login(["--autostart"]));
-    assert!(!launched_at_login(["kivori-desktop"]));
+    assert!(!launched_at_login(["solmarin-desktop"]));
     assert!(!launched_at_login(Vec::<String>::new()));
     assert!(!launched_at_login(["--autostart=1", "autostart", "--auto"]));
 }

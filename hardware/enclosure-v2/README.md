@@ -1,4 +1,4 @@
-# Kivori enclosure, wire version (prototype v3, "big keycap")
+# Solmarin enclosure, wire version (prototype v3, "big keycap")
 
 A clone of [`../enclosure-v1`](../enclosure-v1/) with the copper-tape traces replaced by **0.3 mm
 enamelled copper wire, no solder** (see [Wire wiring](#wire-wiring)). The case, the part positions and the pin
@@ -58,7 +58,7 @@ the display pegs, so a staked head still fits.
 | File | What |
 |---|---|
 | `build_case.py` | The whole model. Every dimension is a parameter at the top; the wire runs are in `wire_layout()`. |
-| `kivori-case-wire.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
+| `solmarin-case-wire.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
 | `export/*.stl` | Printed parts, already in print orientation (binary STL). |
 | `export/pcb-outline.dxf` | PCB outline, mounting holes and pin holes, in mm (for KiCad Edge.Cuts). |
 

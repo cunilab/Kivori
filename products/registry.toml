@@ -1,24 +1,24 @@
-# The one place Kivori machine ids and wire numbers are handed out (ADR-0014).
+# The one place Solmarin machine ids and wire numbers are handed out (ADR-0014).
 #
 # Rules:
-#   * A product id is the product's short name in lowercase (`pip` = Kivori Pip), so code, folders
+#   * A product id is the product's short name in lowercase (`capstan` = Solmarin Capstan), so code, folders
 #     and tags use the same name people say. A board id names the board (`c3-supermini`). Both are
-#     lowercase kebab-case. `pip` was the codename `pala` until 2026-10-30 (owner decision).
+#     lowercase kebab-case. `capstan` started as the codename `pala` (owner decision).
 #   * An id is a machine name; its number is a u16 sent on the wire
 #     (the Identity message, firmware image records, the chip identity record).
 #   * Numbers are never reused or renumbered, even for a retired product or board: shipped units
 #     report the number, never the id. Renaming an id keeps those units working but moves folders,
 #     CI paths and the firmware tag prefix (`fw-<id>-v`), so it happens only by owner decision.
 #   * Numbers are unique within their table. 0 is reserved for "unknown / legacy" and is never
-#     assigned (a device that sends no identity is the legacy `pip` on the `c3-supermini`).
-#   * The customer name ("Kivori Pip"), short name ("Pip"), model code ("KV-P1"), images and
+#     assigned (a device that sends no identity is the legacy `capstan` on the `c3-supermini`).
+#   * The customer name ("Solmarin Capstan"), short name ("Capstan"), model code ("SLM-CP"), images and
 #     everything else live in `products/<id>/product.toml`, not here.
 #   * A product's `product.toml` may only name boards listed here.
 
 [products]
-pip = 1 # Kivori Pip, model KV-P1
-buoy = 2 # Kivori Buoy
+capstan = 1 # Solmarin Capstan, model SLM-CP
+bobber = 2 # Solmarin Bobber
 
 [boards]
 c3-supermini = 1
-rp2040-zero = 2 # Waveshare RP2040-Zero, the Pip's hardware board since #179
+rp2040-zero = 2 # Waveshare RP2040-Zero, the Capstan's hardware board since #179

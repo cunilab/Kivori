@@ -8,11 +8,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@kivori/ui/components/alert-dialog';
+} from '@solmarin/ui/components/alert-dialog';
 import { format, strings } from '@/lib/i18n/strings';
 
 /**
- * Walks the user through putting a Kivori into download mode with the BOOT button, then asks the
+ * Walks the user through putting a Solmarin into download mode with the BOOT button, then asks the
  * native side to restore the bundled firmware. The native side finds the port itself.
  */
 export function RecoveryDialog({

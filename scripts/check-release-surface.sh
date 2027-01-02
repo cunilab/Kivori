@@ -49,14 +49,14 @@ present() {
 }
 
 DESKTOP_DEV_SURFACE=(render_preview_frame mirror_state open_preview_stream close_preview_stream
-  ack_preview_frame debug_payload_hex virtual_snapshot virtual_input virtual_connection new_simulated KIVORI-VIRTUAL-DEVICE "PASS S5.4" "PASS S5.5" "PASS PRESENCE" "PASS ENDURANCE")
+  ack_preview_frame debug_payload_hex virtual_snapshot virtual_input virtual_connection new_simulated SOLMARIN-VIRTUAL-DEVICE "PASS S5.4" "PASS S5.5" "PASS PRESENCE" "PASS ENDURANCE")
 # The host-sim adapters are development-only surface.
 FIRMWARE_SIM_SURFACE=(SimPipe CaptureDisplay VirtualClock)
 # Raw-payload tracing is DEVELOPMENT-ONLY surface (T102): the marker and the dump helper must not exist in
 # any release artifact, including the `embedded` production build.
 # Only the string literal is usable: `debug_payloads` is a module name, and rustc records cfg-disabled
 # module names in rlib metadata (same trap as `sim`, noted above).
-FIRMWARE_DEBUG_SURFACE=(KIVORI-DEBUG-PAYLOAD)
+FIRMWARE_DEBUG_SURFACE=(SOLMARIN-DEBUG-PAYLOAD)
 # The T072 SPI DisplaySink is PRODUCTION surface: it must be in the shipping library, not gated away.
 FIRMWARE_PRODUCTION_SURFACE=(MipidsiSink PanelGeometry)
 
@@ -83,49 +83,49 @@ if [ "${1:-}" = "--desktop-artifact" ]; then
   exit 0
 fi
 
-DESKTOP_BIN="target/debug/kivori-desktop"
-FIRMWARE_LIB="firmware/pip/target/thumbv6m-none-eabi/debug/libkivori_firmware.rlib"
+DESKTOP_BIN="target/debug/solmarin-desktop"
+FIRMWARE_LIB="firmware/capstan/target/thumbv6m-none-eabi/debug/libsolmarin_firmware.rlib"
 
 echo "[1/6] desktop, production features (Device Studio + debug-payloads OFF)…"
-cargo build -q -p kivori-desktop --no-default-features
+cargo build -q -p solmarin-desktop --no-default-features
 [ -f "$DESKTOP_BIN" ] || { echo "error: $DESKTOP_BIN not found" >&2; exit 2; }
 absent "the production desktop binary" "$DESKTOP_BIN" "${DESKTOP_DEV_SURFACE[@]}"
 # Test Action is production surface (the Controls page's Test button), not Device Studio only.
 present "the production desktop binary" "$DESKTOP_BIN" test_action list_action_catalog
 
 echo "[2/6] desktop positive control (Device Studio ON)…"
-cargo build -q -p kivori-desktop
+cargo build -q -p solmarin-desktop
 present "the dev desktop binary" "$DESKTOP_BIN" render_preview_frame mirror_state open_preview_stream
 # The virtual connection exists only in its explicitly enabled development executable.
-cargo build -q -p kivori-desktop --features virtual-device --example virtual_device
+cargo build -q -p solmarin-desktop --features virtual-device --example virtual_device
 present "the virtual device example" "target/debug/examples/virtual_device" \
-  virtual_snapshot virtual_input virtual_connection new_simulated KIVORI-VIRTUAL-DEVICE "PASS S5.4" "PASS S5.5" "PASS PRESENCE" \
+  virtual_snapshot virtual_input virtual_connection new_simulated SOLMARIN-VIRTUAL-DEVICE "PASS S5.4" "PASS S5.5" "PASS PRESENCE" \
   "PASS ENDURANCE"
 
 echo "[3/6] firmware, production features (host-sim OFF, thumbv6m target)…"
-(cd firmware/pip && cargo build -q --lib)
+(cd firmware/capstan && cargo build -q --lib)
 [ -f "$FIRMWARE_LIB" ] || { echo "error: $FIRMWARE_LIB not found" >&2; exit 2; }
 absent "the production firmware library" "$FIRMWARE_LIB" "${FIRMWARE_SIM_SURFACE[@]}"
 present "the production firmware library" "$FIRMWARE_LIB" "${FIRMWARE_PRODUCTION_SURFACE[@]}"
 
 echo "[4/6] firmware positive control (host-sim ON)…"
-(cd firmware/pip && cargo build -q --lib --features host-sim)
+(cd firmware/capstan && cargo build -q --lib --features host-sim)
 present "the host-sim firmware library" "$FIRMWARE_LIB" "${FIRMWARE_SIM_SURFACE[@]}"
 
 echo "[5/6] firmware raw-payload gate (T102): absent in production, present with debug-payloads…"
 # The production `embedded` build is what ships; prove the raw path is not in it.
-(cd firmware/pip && cargo build -q --lib --features embedded)
+(cd firmware/capstan && cargo build -q --lib --features embedded)
 absent "the production embedded firmware library" "$FIRMWARE_LIB" "${FIRMWARE_DEBUG_SURFACE[@]}"
-(cd firmware/pip && cargo build -q --lib --features embedded,debug-payloads)
+(cd firmware/capstan && cargo build -q --lib --features embedded,debug-payloads)
 present "the debug-payloads firmware library" "$FIRMWARE_LIB" "${FIRMWARE_DEBUG_SURFACE[@]}"
 echo "[6/6] firmware latency-probe gate: absent from the product build, present with latency-probe…"
 # `physical-st7789` is the product firmware (`just fw-build`); the probe is a dev-only readout.
-(cd firmware/pip && cargo build -q --lib --features physical-st7789)
+(cd firmware/capstan && cargo build -q --lib --features physical-st7789)
 absent "the product physical-st7789 firmware library" "$FIRMWARE_LIB" LatencyProbe
-(cd firmware/pip && cargo build -q --lib --features physical-st7789,latency-probe)
+(cd firmware/capstan && cargo build -q --lib --features physical-st7789,latency-probe)
 present "the latency-probe firmware library" "$FIRMWARE_LIB" LatencyProbe
 # Leave the firmware artifact in its production configuration.
-(cd firmware/pip && cargo build -q --lib)
+(cd firmware/capstan && cargo build -q --lib)
 
 if [ "$fail" -ne 0 ]; then
   echo "Release feature-surface check FAILED." >&2

@@ -73,7 +73,7 @@ describe('view state machine', () => {
     const on = press(INITIAL_STATE);
     expect(on.state).toMatchObject({ playing: true, view: 'media' });
     const off = press(on.state);
-    expect(off.state).toMatchObject({ playing: false, view: 'buddy' });
+    expect(off.state).toMatchObject({ playing: false, view: 'asa' });
     expect(off.revertMs).toBeNull();
   });
 
@@ -91,9 +91,9 @@ describe('view state machine', () => {
     expect(pressKey(INITIAL_STATE, 0).say.lead).toBe('Previous track.');
   });
 
-  it('switching apps changes profile and returns to the buddy', () => {
+  it('switching apps changes profile and returns to Asa', () => {
     const out = switchApp(at({ view: 'volume' }), 'browser');
-    expect(out.state).toMatchObject({ profile: 'browser', view: 'buddy' });
+    expect(out.state).toMatchObject({ profile: 'browser', view: 'asa' });
     expect(out.flash).toBeNull();
   });
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { TooltipProvider } from '@kivori/ui/components/tooltip';
+import { TooltipProvider } from '@solmarin/ui/components/tooltip';
 import { blitRgba } from '../../lib/canvas/blit';
 import { DeviceInternals, VIRTUAL_DEVICE_ID_HASH } from '../device/DeviceInternals';
 import './virtual-device.css';
@@ -168,7 +168,7 @@ export function VirtualDevice(): ReactElement {
     <main className="virtual-device">
       <header>
         <p>Development only · isolated settings</p>
-        <h1>Virtual Kivori device</h1>
+        <h1>Virtual Solmarin device</h1>
       </header>
       <section aria-label="Simulated device">
         <h2>Simulated device</h2>

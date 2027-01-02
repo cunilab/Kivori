@@ -15,7 +15,7 @@ use crate::ipc::dto::{
 };
 use crate::ipc::events;
 use crate::runtime::state::{AppState, DeviceCommand};
-use kivori_model::CompanionState;
+use solmarin_model::CompanionState;
 
 /// Application/build info (all builds).
 #[tauri::command]
@@ -97,7 +97,7 @@ pub fn get_device_internals(app: State<'_, AppState>) -> DeviceInternalsDto {
     app.internals_snapshot()
 }
 
-/// Whether Kivori starts at login, read from the OS entry (all builds).
+/// Whether Solmarin starts at login, read from the OS entry (all builds).
 ///
 /// # Errors
 /// Returns the OS error text when the login entry cannot be read.
@@ -106,7 +106,7 @@ pub fn get_startup_settings(app: AppHandle) -> Result<StartupSettingsDto, String
     crate::runtime::lifecycle::startup_settings(&app)
 }
 
-/// Whether Kivori may open its USB device. Only Linux can refuse (no udev rule yet): `denied` is
+/// Whether Solmarin may open its USB device. Only Linux can refuse (no udev rule yet): `denied` is
 /// true while the last attempt to open it was refused for permission. `serial-access://changed`
 /// carries changes.
 #[tauri::command]
@@ -212,7 +212,7 @@ fn set_onboarding(
     .map(|_| app.onboarding_snapshot())
 }
 
-/// Records that Kivori has shown its one automatic Accessibility ask, so it never asks by itself
+/// Records that Solmarin has shown its one automatic Accessibility ask, so it never asks by itself
 /// again. Saves nothing when it is already recorded.
 ///
 /// # Errors
@@ -377,9 +377,9 @@ fn commit_config(
 
 /// The saved display and touch settings.
 #[tauri::command]
-pub fn get_buoy_settings(
+pub fn get_bobber_settings(
     app: State<'_, AppState>,
-) -> kivori_protocol::buoy::displays::DisplaySettings {
+) -> solmarin_protocol::bobber::displays::DisplaySettings {
     app.config.lock().expect("config lock").usage_display()
 }
 
@@ -388,11 +388,11 @@ pub fn get_buoy_settings(
 /// # Errors
 /// Returns a path-free error if the settings cannot be saved.
 #[tauri::command]
-pub fn set_buoy_settings(
+pub fn set_bobber_settings(
     handle: AppHandle,
     app: State<'_, AppState>,
-    settings: kivori_protocol::buoy::displays::DisplaySettings,
-) -> Result<kivori_protocol::buoy::displays::DisplaySettings, String> {
+    settings: solmarin_protocol::bobber::displays::DisplaySettings,
+) -> Result<solmarin_protocol::bobber::displays::DisplaySettings, String> {
     commit_config(&handle, &app, ActivityEventKind::ConfigSaved, |store| {
         store.save_usage_display(settings)
     })?;
@@ -445,7 +445,7 @@ pub fn set_brightness(
     app: State<'_, AppState>,
     step: u8,
 ) -> Result<ConfigDto, String> {
-    if !(1..=kivori_model::desk::BRIGHTNESS_STEPS).contains(&step) {
+    if !(1..=solmarin_model::desk::BRIGHTNESS_STEPS).contains(&step) {
         return Err("unknown brightness step".to_string());
     }
     commit_config(&handle, &app, ActivityEventKind::ConfigSaved, |store| {
@@ -454,22 +454,22 @@ pub fn set_brightness(
     })
 }
 
-/// Sets whether the buddy plays reactions on its own, and how lively it is.
+/// Sets whether Asa plays reactions on its own, and how lively it is.
 ///
 /// # Errors
 /// Returns an error for an unknown intensity or a failed save.
 #[tauri::command]
-pub fn set_buddy_settings(
+pub fn set_asa_settings(
     handle: AppHandle,
     app: State<'_, AppState>,
     reactions: bool,
     intensity: String,
 ) -> Result<ConfigDto, String> {
-    let intensity = dto::intensity_from_token(&intensity)
-        .ok_or_else(|| "unknown buddy intensity".to_string())?;
+    let intensity =
+        dto::intensity_from_token(&intensity).ok_or_else(|| "unknown asa intensity".to_string())?;
     commit_config(&handle, &app, ActivityEventKind::ConfigSaved, |store| {
         let next = store.edited(|file| {
-            file.buddy = crate::config::BuddySettings {
+            file.asa = crate::config::AsaSettings {
                 reactions,
                 intensity,
             };
@@ -792,7 +792,7 @@ pub fn play_mascot_action(app: State<'_, AppState>, action: String) -> Result<()
         .ok_or_else(|| format!("unknown mascot action: {action}"))?;
     let status = app.status_snapshot();
     if status.connection != "connected" {
-        return Err("Connect Kivori before playing a reaction.".to_string());
+        return Err("Connect Solmarin before playing a reaction.".to_string());
     }
     if !status.mascot_interaction {
         return Err("Reactions are unavailable on this device.".to_string());
@@ -998,6 +998,23 @@ pub async fn test_rotate(
     rotate: crate::config::RotateSpec,
 ) -> Result<dto::DeskActionDto, String> {
     let action = crate::config::resolve::resolve_rotate_test(&rotate).map_err(str::to_string)?;
+    run_test(&app, action).await
+}
+
+/// Turns the knob on screen: moves the volume its binding names by `detents` steps and leaves it
+/// there (all builds). Any other binding is refused, so this can never press a key. The outcome is
+/// returned only to this invocation.
+///
+/// # Errors
+/// Returns an error string for a binding or a turn that is refused, or an unavailable device
+/// runtime.
+#[tauri::command]
+pub async fn turn_volume(
+    app: State<'_, AppState>,
+    rotate: crate::config::RotateSpec,
+    detents: i8,
+) -> Result<dto::DeskActionDto, String> {
+    let action = crate::config::resolve::resolve_turn(&rotate, detents).map_err(str::to_string)?;
     run_test(&app, action).await
 }
 

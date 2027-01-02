@@ -1,8 +1,8 @@
-//! The hook's side of the link: `kivori-desktop kivori-agent-hook <tool> <account> <endpoint file>`.
+//! The hook's side of the link: `solmarin-desktop solmarin-agent-hook <tool> <account> <endpoint file>`.
 //!
 //! One of the two files the offline guards let use a socket (ADR-0020). It reads the event name and
 //! session id from the hook's input, drops everything else, tells the running app and leaves. It
-//! prints nothing, decides nothing and gives up at once if Kivori is not running.
+//! prints nothing, decides nothing and gives up at once if Solmarin is not running.
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
@@ -119,7 +119,7 @@ fn forward_with(
     };
     let mut stream = connect(&loopback(endpoint.port), wait).ok()?;
     stream.set_write_timeout(Some(wait)).ok()?;
-    let origin = origin_for(&endpoint, crate::platform::buoy::capture_agent_origin);
+    let origin = origin_for(&endpoint, crate::platform::bobber::capture_agent_origin);
     let mut message = serde_json::to_vec(&Report {
         token: endpoint.token,
         provider,
@@ -479,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn does_nothing_and_does_not_wait_when_kivori_is_closed() {
+    fn does_nothing_and_does_not_wait_when_solmarin_is_closed() {
         let dir = tempfile::tempdir().unwrap();
         let hook = r#"{"hook_event_name":"Stop","session_id":"s"}"#;
         let missing = dir.path().join("none.json");

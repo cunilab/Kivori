@@ -11,8 +11,8 @@
 //! than [`MAX_ACTION_AGE`] when the desktop is about to run it is dropped. Ordinary detents and
 //! gesture boundaries are always delivered; held-rotation shortcuts use discrete freshness.
 
-use kivori_model::input::Direction;
-use kivori_protocol::message::{ControlId, InputEvent, InputKind, CONTEXT_BUTTONS};
+use solmarin_model::input::Direction;
+use solmarin_protocol::message::{ControlId, InputEvent, InputKind, CONTEXT_BUTTONS};
 use std::collections::HashMap;
 
 pub mod freshness;

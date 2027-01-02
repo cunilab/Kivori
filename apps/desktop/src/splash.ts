@@ -12,7 +12,7 @@ applyTheme();
 const params = new URLSearchParams(window.location.search);
 const byId = (id: string): HTMLElement | null => document.getElementById(id);
 
-byId('buddy')?.setAttribute('src', mascotUrl);
+byId('asa')?.setAttribute('src', mascotUrl);
 const version = byId('version');
 if (version)
   version.textContent = format(strings.splash.version, { version: params.get('v') ?? '' });

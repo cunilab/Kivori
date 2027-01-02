@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listFirmwarePlans } from './build-firmware.mjs';
+import { checkOldNames } from './old-names.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const policyPath = 'scripts/product-identifier-exceptions.json';
@@ -305,6 +306,11 @@ export function main(root = repo) {
     console.log(
       `Product identifier guard OK: ${result.checked} files, ${result.terms} catalog terms, ${result.exceptions} reviewed exceptions.`,
     );
+  const old = checkOldNames(root);
+  if (old.length) {
+    console.error(`Old name guard FAILED:\n${old.join('\n')}`);
+    process.exitCode = 1;
+  } else console.log('Old name guard OK.');
 }
 if (import.meta.main) {
   try {

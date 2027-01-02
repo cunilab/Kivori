@@ -4,7 +4,7 @@ pub mod gesture_value;
 pub mod volume;
 
 use crate::platform::{ActionAvailability, BackendError, VolumeBackend};
-use kivori_protocol::message::ControlId;
+use solmarin_protocol::message::ControlId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionId {

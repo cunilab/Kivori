@@ -10,8 +10,8 @@ import {
   type WaitlistDeps,
 } from './waitlist';
 
-const known = (slug: string): boolean => slug === 'kivori';
-const valid = { email: ' Ada@Example.COM ', product: 'kivori', turnstileToken: 'tok' };
+const known = (slug: string): boolean => slug === 'solmarin';
+const valid = { email: ' Ada@Example.COM ', product: 'solmarin', turnstileToken: 'tok' };
 const attributionFields = [
   ['utm_source', 'utmSource', 100, 3],
   ['utm_medium', 'utmMedium', 100, 4],
@@ -131,14 +131,14 @@ describe('handleWaitlist', () => {
     expect(result.status).toBe(200);
     expect(rows[0]?.slice(0, 7)).toEqual([
       'ada@example.com',
-      'kivori',
+      'solmarin',
       'Desk controls',
       null,
       null,
       null,
       null,
     ]);
-    expect(record).toHaveBeenCalledWith('kivori', '');
+    expect(record).toHaveBeenCalledWith('solmarin', '');
   });
 
   it.each([
@@ -171,7 +171,7 @@ describe('handleWaitlist', () => {
       );
       expect(result.status).toBe(200);
       expect(rows).toHaveLength(1);
-      expect(rows[0]?.slice(0, 3)).toEqual(['ada@example.com', 'kivori', 'Desk controls']);
+      expect(rows[0]?.slice(0, 3)).toEqual(['ada@example.com', 'solmarin', 'Desk controls']);
       expect(rows[0]?.[column]).toBeNull();
       expect(verifyTurnstile).toHaveBeenCalledWith('tok');
       expect(rateLimit).toHaveBeenCalledOnce();
@@ -263,7 +263,7 @@ describe('handleWaitlist', () => {
   it('records an analytics point without the email', async () => {
     const record = vi.fn();
     await handleWaitlist({ ...valid, utm_source: 'reddit' }, deps({ record }), known);
-    expect(record).toHaveBeenCalledWith('kivori', 'reddit');
+    expect(record).toHaveBeenCalledWith('solmarin', 'reddit');
   });
 });
 

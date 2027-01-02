@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TooltipProvider } from '@kivori/ui/components/tooltip';
+import { TooltipProvider } from '@solmarin/ui/components/tooltip';
 import { connectionFixture } from '../../../test/connection';
 import { mockGetDiagnostics } from '../../../lib/ipc/mock';
 import { setDevMode } from '../../../lib/dev-mode';
@@ -63,8 +63,8 @@ afterEach(() => {
 describe('Developer tools', () => {
   it('stays hidden while off, without requesting internals or activity', async () => {
     render(view());
-    expect(screen.getByRole('switch', { name: 'Developer mode' })).not.toBeChecked();
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Developer tools' })).not.toBeChecked();
+    expect(screen.queryByRole('group', { name: 'Developer tools' })).not.toBeInTheDocument();
     await act(async () => {});
     expect(bridge.internals).not.toHaveBeenCalled();
     expect(bridge.activity).not.toHaveBeenCalled();
@@ -78,37 +78,38 @@ describe('Developer tools', () => {
       });
     };
     const page = render(view());
-    await click(screen.getByRole('switch', { name: 'Developer mode' }));
+    await click(screen.getByRole('switch', { name: 'Developer tools' }));
     expect(bridge.activity).toHaveBeenCalledTimes(1);
-    await click(screen.getByRole('tab', { name: 'Social reactions' }));
+    await click(screen.getByRole('button', { name: 'Social reactions' }));
     expect(bridge.stopActivity).toHaveBeenCalledTimes(1);
-    await click(screen.getByRole('tab', { name: 'Activity' }));
+    await click(screen.getByRole('button', { name: 'Activity' }));
     expect(bridge.activity).toHaveBeenCalledTimes(2);
-    await click(screen.getByRole('switch', { name: 'Developer mode' }));
+    await click(screen.getByRole('switch', { name: 'Developer tools' }));
     expect(bridge.stopActivity).toHaveBeenCalledTimes(2);
-    await click(screen.getByRole('switch', { name: 'Developer mode' }));
+    await click(screen.getByRole('switch', { name: 'Developer tools' }));
     expect(bridge.activity).toHaveBeenCalledTimes(3);
     page.unmount();
     expect(bridge.stopActivity).toHaveBeenCalledTimes(3);
     expect(bridge.internals).not.toHaveBeenCalled();
   });
 
-  it('supports keyboard navigation between tool tabs', async () => {
+  it('measures the device only while its internals are open', async () => {
     const user = userEvent.setup();
     render(view());
-    await user.click(screen.getByRole('switch', { name: 'Developer mode' }));
-    screen.getByRole('tab', { name: 'Activity' }).focus();
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Social reactions' })).toHaveFocus();
-    await user.keyboard('{ArrowLeft}{Enter}');
-    expect(screen.getByRole('heading', { level: 2, name: 'Activity' })).toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Developer tools' }));
+    expect(bridge.internals).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Inside the device' }));
+    expect(bridge.internals).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Versions and link' }));
+    expect(await screen.findByRole('heading', { name: 'Diagnostics' })).toBeInTheDocument();
+    expect(screen.getByText('Protocol and state')).toBeInTheDocument();
   });
 
   it('plays supported reactions only here, keeping settings and preview tools separate', async () => {
     const user = userEvent.setup();
     render(view());
-    await user.click(screen.getByRole('switch', { name: 'Developer mode' }));
-    await user.click(screen.getByRole('tab', { name: 'Social reactions' }));
+    await user.click(screen.getByRole('switch', { name: 'Developer tools' }));
+    await user.click(screen.getByRole('button', { name: 'Social reactions' }));
     for (const action of ['Greet', 'Pet', 'Tickle', 'Surprise', 'Comfort']) {
       await user.click(screen.getByRole('button', { name: action }));
     }
@@ -127,7 +128,7 @@ describe('Developer tools', () => {
     setDevMode(true);
     const user = userEvent.setup();
     render(view(appInfo, connectionFixture(['productIdentityV1'])));
-    await user.click(screen.getByRole('tab', { name: 'Social reactions' }));
+    await user.click(screen.getByRole('button', { name: 'Social reactions' }));
     expect(screen.queryByRole('button', { name: 'Greet' })).not.toBeInTheDocument();
     expect(bridge.play).not.toHaveBeenCalled();
   });
@@ -135,15 +136,18 @@ describe('Developer tools', () => {
   it('requires both build/native support and the toggle for Studio, and resets tools when disabled', async () => {
     const user = userEvent.setup();
     const page = render(view({ ...appInfo, deviceStudioEnabled: false }));
-    await user.click(screen.getByRole('switch', { name: 'Developer mode' }));
-    expect(screen.queryByRole('tab', { name: 'Device Studio' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Developer tools' }));
+    expect(screen.queryByRole('button', { name: 'Device Studio' })).not.toBeInTheDocument();
     page.rerender(view());
-    await user.click(screen.getByRole('tab', { name: 'Device Studio' }));
+    await user.click(screen.getByRole('button', { name: 'Device Studio' }));
     expect(screen.getByRole('heading', { name: 'Studio preview' })).toBeInTheDocument();
-    await user.click(screen.getByRole('switch', { name: 'Developer mode' }));
+    await user.click(screen.getByRole('switch', { name: 'Developer tools' }));
     expect(screen.queryByRole('heading', { name: 'Studio preview' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('switch', { name: 'Developer mode' }));
-    expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('switch', { name: 'Developer tools' }));
+    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('has no accessibility violations in its default and enabled states', async () => {

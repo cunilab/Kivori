@@ -3,14 +3,14 @@
 import { MoonIcon, SunIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import type { ReactElement } from 'react';
-import { Button } from '@kivori/ui/components/button';
+import { Button } from '@solmarin/ui/components/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@kivori/ui/components/dropdown-menu';
+} from '@solmarin/ui/components/dropdown-menu';
 
 export function ThemeMenu(): ReactElement {
   const { theme, setTheme } = useTheme();

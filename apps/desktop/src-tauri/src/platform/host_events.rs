@@ -6,13 +6,13 @@
 //! [`HostPresence`] and says what the device thread must do ([`PresenceAction`]). Duplicate events
 //! (Windows sends several resume notices per wake) change nothing.
 //!
-//! Lock deliberately does not touch the link: the Sleeping buddy is an orchestrator override and
+//! Lock deliberately does not touch the link: the Sleeping asa is an orchestrator override and
 //! the knob keeps working. Suspend and console loss release the serial port.
 
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
-use kivori_model::SendableState;
+use solmarin_model::SendableState;
 
 /// How long the OS callback waits for the device thread to write its goodbye before it lets the
 /// machine suspend anyway.
@@ -92,7 +92,7 @@ pub enum PresenceAction {
     RediscoverNow,
     /// Show this state instead of the user's desired one (`None` restores it).
     StateOverride(Option<SendableState>),
-    /// Stop (`true`) or resume (`false`) the buddy's ambient actions.
+    /// Stop (`true`) or resume (`false`) Asa's ambient actions.
     PauseSelfPlay(bool),
 }
 
@@ -166,14 +166,14 @@ impl HostPresenceTracker {
     }
 
     /// Whether the device thread may open the serial port. False while asleep or while another
-    /// user session has the console, so the port stays free for that session's Kivori.
+    /// user session has the console, so the port stays free for that session's Solmarin.
     #[must_use]
     pub const fn may_use_port(&self) -> bool {
         !self.sleeping && !self.console_lost
     }
 }
 
-/// The lock edge between two polls (macOS has no lock notification Kivori can use).
+/// The lock edge between two polls (macOS has no lock notification Solmarin can use).
 #[must_use]
 pub const fn lock_edge(was_locked: bool, locked: bool) -> Option<HostEvent> {
     match (was_locked, locked) {
@@ -186,7 +186,7 @@ pub const fn lock_edge(was_locked: bool, locked: bool) -> Option<HostEvent> {
 /// Why a host-event source could not start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostEventsError {
-    /// The OS refused the registration. Kivori still works; it just cannot say goodnight.
+    /// The OS refused the registration. Solmarin still works; it just cannot say goodnight.
     Unavailable(String),
 }
 

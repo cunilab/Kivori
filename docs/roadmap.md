@@ -1,14 +1,14 @@
-# Kivori Roadmap
+# Solmarin Roadmap
 
-The order Kivori is built in. What it must be is in [product.md](./product.md); how it works is in
+The order Solmarin is built in. What it must be is in [product.md](./product.md); how it works is in
 [architecture.md](./architecture.md); hardware checks are in [validation.md](./validation.md).
 
-**Direction:** a desk buddy you control your computer with. Two equal pillars, **buddy** (the
+**Direction:** a desk companion you control your computer with. Two equal pillars, **Asa** (the
 reason to buy) and **control** (the daily value), with **monitoring** in support. Next work must
-serve at least one pillar and never make the buddy smaller to fit more text.
+serve at least one pillar and never make Asa smaller to fit more text.
 
 **Sequence:** working foundation → useful device → configurable device → paid beta → customer
-feedback → v1 investment. The aim is to learn whether people pay for Kivori before building every
+feedback → v1 investment. The aim is to learn whether people pay for Solmarin before building every
 long-term concern. Engineering rigor stays; only the order changes.
 
 **Beta platforms:** Windows and Apple Silicon macOS are software targets; Mac distribution and
@@ -28,7 +28,7 @@ physical acceptance are tracked in [macOS support](./macos.md). Linux is later.
 
 ---
 
-## M0: Kivori Core (mostly done)
+## M0: Solmarin Core (mostly done)
 
 Software for the device link, mascot, rotary volume and flashing is built and green in CI
 (about 300 workspace and 80 firmware tests; RISC-V clippy on every profile; Windows CI).
@@ -38,7 +38,7 @@ Software for the device link, mascot, rotary volume and flashing is built and gr
 - [x] ST7789 rendering: deterministic renderer, 36-tile DMA path, Device Studio preview, golden-frame tests
 - [x] Rotary input: HW-040 decoder (detent only on return to rest), 250 ms gesture boundary
 - [x] Windows volume control: Core Audio backend, fixed-step volume, preview → confirmed overlay
-- [x] Mascot: keycap buddy, social reactions, companion personality, typed session-only activity log
+- [x] Mascot: keycap Asa, social reactions, companion personality, typed session-only activity log
 - [x] Firmware flashing of the bundled build from Device Studio
 - [x] Hardening before the hardware session (2026-10-02): interrupt-captured encoder and switch edges
   (no lost quarter-steps during a frame flush), render on the tick feedback arrives, a desktop device
@@ -58,7 +58,7 @@ rows move to M3 hardware QA.
 
 ## M1: Useful desk device
 
-**Outcome:** Kivori gives daily value beyond being a volume knob.
+**Outcome:** Solmarin gives daily value beyond being a volume knob.
 
 Software is complete and host-tested (2026-10-02); the hardware rows are Phase 4 in
 [validation.md](./validation.md). Built for Windows and macOS: macOS is the daily test bed, Windows
@@ -70,23 +70,23 @@ stays the beta platform and its rows are tracked in a GitHub issue.
 - [x] Keyboard shortcut action (shown as Unverified, never Success); runs from Device Studio until M2 bindings
 - [x] Launch application action (Execution Confirmed); runs from Device Studio until M2 bindings
 - [x] CPU and RAM monitoring
-- [x] Display modes: buddy, clock, volume, media, CPU / RAM (picked in Overview)
-- [x] Buddy reacts to real state: volume change → the keycap shrinks and lifts for the volume bar; muted → mute indicator; high load → heat cue (distinct from the Busy job face); media playing → bobbing note (Windows; macOS cannot observe playback); action outcome → badge; disconnected → offline
+- [x] Display modes: Asa, clock, volume, media, CPU / RAM (picked in Overview)
+- [x] Asa reacts to real state: volume change → the keycap shrinks and lifts for the volume bar; muted → mute indicator; high load → heat cue (distinct from the Busy job face); media playing → bobbing note (Windows; macOS cannot observe playback); action outcome → badge; disconnected → offline
 - [x] Every result shown as State Confirmed, Execution Confirmed or Unverified
-- [x] Buddy home names the controls: `TURN` / `PRESS` / `HOLD` labels under the keycap, sent by
+- [x] Asa home names the controls: `TURN` / `PRESS` / `HOLD` labels under the keycap, sent by
   Desktop from its live bindings (`ControlLabels`, tag 18), never guessed by the device (#9)
 - [ ] Hardware: press/hold timing on the real switch; mute and media state stay in sync with Windows; reboot works without the desktop app (Phase 4 rows)
 - [ ] Gates 1, 5, 6, 8, 9
 
 ## M2: Configurable product
 
-**Outcome:** someone who did not build Kivori can configure and use it without editing code.
+**Outcome:** someone who did not build Solmarin can configure and use it without editing code.
 
 Software complete and host-tested (S1–S7); the hardware rows and gates below remain.
 
 - [x] Three contextual buttons (#9), software done and host-tested end to end:
   - pins GP6, GP7, GP8 to GND (RP2040-Zero carrier, #179; GPIO9, GPIO8, GPIO10 on the ESP32-C3), internal pull-ups, no resistors;
-    BOOT is the board's own button, not a Kivori control
+    BOOT is the board's own button, not a Solmarin control
   - same edge interrupt as the encoder (ADR-0007); each button gives Press and Hold, never recovery;
     one gesture owns all input: no contextual-button chords and nothing during recovery;
     negotiated knob hold-and-turn is a separate owned gesture
@@ -94,7 +94,7 @@ Software complete and host-tested (S1–S7); the hardware rows and gates below r
   - defaults Previous / Play-Pause / Next (Unverified media keys); Hold unbound by default, and
     bindable (the middle button's Hold stays reserved for the profile pin)
   - screen: button labels under the keycap with ticks toward the buttons, knob label top left; the
-    buddy keeps its full size. Final layout review pending (owner)
+    Asa keeps its full size. Final layout review pending (owner)
 - [ ] Hardware: Phase 5 rows in [validation.md](./validation.md), starting with 5.1 (no 32 kHz crystal)
 - [x] Config UI for Rotate / Press / Hold and the three buttons
 - [x] Bindings are profile-shaped from day one: General is a profile with no app rule, so app-aware
@@ -104,7 +104,7 @@ Software complete and host-tested (S1–S7); the hardware rows and gates below r
   - App Volume and App Mute through WASAPI audio sessions on Windows; on macOS they are listed as unsupported and never fall back to system volume
 - [x] Simple ordered macros (a macro reports its least-confirmed step; no rollback)
 - [x] Choose what the display shows (default and secondary modes)
-- [x] Buddy settings: reactions on/off, intensity
+- [x] Asa settings: reactions on/off, intensity
 - [x] Config stored locally per OS user and machine; survives restarts and updates; reset to defaults
 - [x] Basic device status and diagnostics (versions, connection, health)
 - [ ] Hardware: rebind → use → restart → binding still there (Phase 5b rows in [validation.md](./validation.md))
@@ -114,13 +114,13 @@ Example config:
 
 ```text
 Control   Rotate: Volume   Press: Play / Pause   Hold: Open Spotify
-Display   Default: Buddy   Secondary: CPU / RAM
-Buddy     Reactions: On    Intensity: Normal
+Display   Default: Asa   Secondary: CPU / RAM
+Asa     Reactions: On    Intensity: Normal
 ```
 
 ## M2.5: Contextual profiles (#9)
 
-**Outcome:** Kivori changes what its controls do with the app in front of you, and says so on the
+**Outcome:** Solmarin changes what its controls do with the app in front of you, and says so on the
 screen. Moved before the paid beta because the beta must test the contextual product, not a
 volume knob; capped to keep the beta reachable.
 
@@ -138,10 +138,10 @@ Software done and host-tested (#12); macOS works the same way for daily testing.
 - [x] Hold the middle button to pin: Auto → General → Browser → Code → Media → Zoom → Teams → Auto
 - [x] Built-in profiles: General, Browser (knob = tabs), Code, Media, Zoom and Teams (Meeting mood;
   their buttons are shortcuts and show as Unverified). Knob shortcuts show no badge per detent
-- [x] Buddy faces from observed truth (#13): error, confirmed-only celebration, strained, muted,
+- [x] Asa faces from observed truth (#13): error, confirmed-only celebration, strained, muted,
   listening, attentive; offline stays distinct from sleeping
 - [x] Home layout (#14): profile top left, knob label under the clock, button labels over ticks at
-  the bottom, press / hold while the switch is held; the buddy keeps its full size
+  the bottom, press / hold while the switch is held; Asa keeps its full size
 - [ ] Hardware: Phase 6 rows in [validation.md](./validation.md)
 - [ ] Gates 3, 4, 6
 - Known limits: Windows Store apps all report `applicationframehost.exe` (they get General);
@@ -149,8 +149,8 @@ Software done and host-tested (#12); macOS works the same way for daily testing.
 
 ## M2.6: Beta hero features
 
-**Outcome:** the beta tests what people would pay for, not only a well-behaved knob. Kivori answers
-"am I muted?" with certainty, works with whatever app is in front of you, and the buddy looks alive
+**Outcome:** the beta tests what people would pay for, not only a well-behaved knob. Solmarin answers
+"am I muted?" with certainty, works with whatever app is in front of you, and Asa looks alive
 even when nothing is happening. Moved before the paid beta for the same reason as M2.5: a beta that
 only proves volume control cannot tell us whether people pay.
 
@@ -178,8 +178,8 @@ in [architecture.md](./architecture.md) (ADR-0011 to ADR-0013); hardware rows ar
     Studio, Windows Terminal for Code
   - config stays schema version 1 with serde defaults (the pre-beta rule in the schema); the damaged
     and newer-config paths stay
-- [x] **A buddy that is alive when idle** (ADR-0012):
-  - self-play moves from the desktop companion director into the firmware, so the buddy keeps
+- [x] **Asa that is alive when idle** (ADR-0012):
+  - self-play moves from the desktop companion director into the firmware, so Asa keeps
     moving through host stalls; the desktop only sends personality and on/off
   - new idle moments: glance left/right, look at a control when it is touched, slower blinks late in
     the evening (local clock from Desktop); the eyes never fully close outside Sleeping
@@ -203,8 +203,8 @@ in [architecture.md](./architecture.md) (ADR-0011 to ADR-0013); hardware rows ar
   - asked for once a second while the card is visible, never streamed otherwise; included in
     "Copy diagnostics" only with developer mode on
 - [x] **Splash screen** on app start:
-  - a small window with the buddy, the app version and one honest status line ("Starting",
-    "Looking for your Kivori"); indeterminate motion, never a made-up percentage
+  - a small window with Asa, the app version and one honest status line ("Starting",
+    "Looking for your Solmarin"); indeterminate motion, never a made-up percentage
   - shown only while the app is really starting; skipped when it is ready in under ~300 ms, and
     never shown on a hidden start at login
   - local assets only (offline rule), light and dark themes, still under reduced motion
@@ -213,7 +213,7 @@ in [architecture.md](./architecture.md) (ADR-0011 to ADR-0013); hardware rows ar
 
 ## M2.7: Product identity, versioning and updates
 
-**Outcome:** one Kivori app can serve more than one hardware product for years, and a beta user
+**Outcome:** one Solmarin app can serve more than one hardware product for years, and a beta user
 always gets the latest app and firmware without hunting for installers. Moved before the paid beta
 because every shipped unit must already say what it is, and a beta without updates cannot be
 supported. Design: ADR-0014 to ADR-0016 in [architecture.md](./architecture.md); rules in
@@ -224,10 +224,10 @@ Software done and host-tested (#72); owner key and hardware rows remain.
 
 - [x] **Product identity** (ADR-0014):
   - `products/registry.toml` hands out fixed machine ids and wire numbers for products and boards
-    (`pip` = 1, `c3-supermini` = 1); never reused, never renamed; display names live in the
+    (`capstan` = 1, `c3-supermini` = 1); never reused, never renamed; display names live in the
     catalog
   - the device reports product, board and hardware revision in a new `Identity` message after the
-    handshake (capability `PRODUCT_IDENTITY_V1`); a device without it is the legacy Kivori Pip on
+    handshake (capability `PRODUCT_IDENTITY_V1`); a device without it is the legacy Solmarin Capstan on
     the C3 SuperMini, revision unknown
   - each firmware image carries an identity record (product, board, firmware version, minimum
     protocol) next to its version marker; the app refuses to flash an image onto a different
@@ -237,12 +237,12 @@ Software done and host-tested (#72); owner key and hardware rows remain.
 - [x] **Product catalog in the app:** `products/<id>/product.toml` per product (display name, image,
   boards, flash method per board, bundled firmware with version, SHA-256 and minimum protocol,
   required capabilities); the app's device code reads the catalog instead of assuming one board.
-  `firmware/esp32-c3` moves to `firmware/desk-buddy` (done), renamed `firmware/pala` with the
-  product codename (2026-10-12), then `firmware/pip` with the short name (2026-10-30)
+  `firmware/esp32-c3` moves to `firmware/desk-companion` (done), renamed `firmware/pala` with the
+  product codename (2026-10-12), then the short name (2026-10-30), `firmware/capstan` since the product got its present name
 - [x] **Release tooling:** a Release button (manual workflow, run only when the owner wants a
   release) bumps the app version and, when asked, the firmware version, and builds a draft whose
   notes come from the conventional commits since the last release; the app tags `vX.Y.Z` and gets
-  a normal (not pre-release) GitHub Release titled with its firmware ("Kivori 0.1.0 · Pip firmware
+  a normal (not pre-release) GitHub Release titled with its firmware ("Solmarin 0.1.0 · Capstan firmware
   0.1.0"); firmware tags `fw-<product>-vX.Y.Z` with no GitHub Release of its own
 - [x] **App updates** (ADR-0015): Tauri updater against the latest GitHub Release's `latest.json`,
   every update verified with the updater key built into the app; checked at start and daily, on by
@@ -251,7 +251,7 @@ Software done and host-tested (#72); owner key and hardware rows remain.
 - [x] **Firmware update offer:** a few seconds after a device connects and is idle, if its firmware is
   older than the bundled one for its product: "Update now" or "Later" (asked again on the next
   connect; never skipped for good); app update first when both are due; an incompatible device gets
-  the required update; a device newer than the app gets "Update the Kivori app"
+  the required update; a device newer than the app gets "Update the Solmarin app"
 - [x] **Locking, first tier** (ADR-0016): wrong-product guard in the app and the firmware boot check
   (above); secure boot waits for v1
 - [ ] Owner, once: create the updater signing key, back it up in two places, add the two GitHub
@@ -264,7 +264,7 @@ Software done and host-tested (#72); owner key and hardware rows remain.
 **Outcome:** support tools are easy to find, unsupported device controls are absent, and another
 product using existing features can be added without product-specific branches in shared Desktop
 code. Design: [ADR-0017](./adr/0017-product-contract-and-capability-driven-desktop.md), reviewed from
-[issue #76](https://github.com/cunilab/Kivori/issues/76).
+[issue #76](https://github.com/cunilab/Solmarin/issues/76).
 
 The software checklist below is implemented and merged into `main` through PRs #77–#103 on
 2026-10-19. Post-merge host, firmware and determinism CI passed. M2.7 hardware rows and M3
@@ -288,7 +288,7 @@ remaining limits. No release or hardware acceptance is claimed.
   Customer presentation now exposes catalog name/model for the current known product/board, with
   product figures on Home, Welcome and Tour. Fixed hardware-body artwork is removed. Declared static
   PNGs are now validated and embedded at build time, delivered by a cached allowlisted lookup, with
-  neutral fallback and stale-load protection. Pip still has no artwork; fixture images stay outside
+  neutral fallback and stale-load protection. Capstan still has no artwork; fixture images stay outside
   shipping roots. Provisioning QA now selects requirements/input groups/discovery hints from the
   bundled image’s catalog identity, rejects identity-argument mismatches before device I/O, and
   requires matching post-flash identity. Identity burns are limited to the implemented C3 backend.
@@ -333,13 +333,13 @@ remaining limits. No release or hardware acceptance is claimed.
   late replies; test reconnect while the card stays mounted. Preserve privacy and clipboard errors.
 - [x] **Home health summary:** developer-only link state, consecutive retries and total reconnects,
   reusing existing status/diagnostics data; no internals polling or event-history dashboard on Home.
-- [x] **Product acceptance tests:** Pip, a minimal fake product and mixed capabilities; supported
+- [x] **Product acceptance tests:** Capstan, a minimal fake product and mixed capabilities; supported
   controls still work, unsupported controls/art are absent. Exercise missing art, old firmware,
   pending/unknown identity, known identity-only firmware, offline configuration and session switches.
   Test backend action refusal before identity resolves. Catalog/build tests prove additions using
   supported features require no shared-app product-list edits and firmware selection ignores order.
   Isolate fake products/images from shipping discovery and test preservation of stored bindings.
-  App-shell acceptance now exercises Pip, a synthetic dial and mixed capabilities through real
+  App-shell acceptance now exercises Capstan, a synthetic dial and mixed capabilities through real
   navigation/hooks and browser IPC, including supported actions, saved bindings, offline edits and
   pending/unknown/identity-only/legacy session changes. Native tests now exercise the runtime's live
   display/ordinary-flash admission and reaction refusal across identity resolution/reconnect.
@@ -381,13 +381,13 @@ M2.8 does not relax any paid-beta gate.
 ## M2.9: Reliability, truthful feedback and beta readiness
 
 Scope update, 2026-10-26: focus on app, firmware and website software. CAD/enclosure work is
-owner-managed and excluded from M2.9. Virtual Pip adds six software items in S5; the owner
+owner-managed and excluded from M2.9. Virtual Capstan adds six software items in S5; the owner
 authorized implementation after reviewing the plan. Progress on 2026-10-29 is **20/24 complete**:
-all six virtual Pip items and public website acceptance are complete. Four real-use acceptance items remain open. Earlier
+all six virtual Capstan items and public website acceptance are complete. Four real-use acceptance items remain open. Earlier
 13/18 and 13/19 counts are historical scope snapshots; existing CAD files and validation records
 are retained for the owner's reference.
 
-**Outcome:** controls execute only while they are still valid, confirmation reflects what Kivori
+**Outcome:** controls execute only while they are still valid, confirmation reflects what Solmarin
 can actually observe, settings survive restart, and an unfamiliar Windows user can set up and
 recover a real unit without developer help.
 
@@ -432,14 +432,14 @@ acceptance are recorded separately in [validation.md](./validation.md).
 
 ### S2: Firmware input, transport and settings durability
 
-- [x] **Preserve buffered button intervals** (`firmware/pip/src/input/button.rs`): settle the
+- [x] **Preserve buffered button intervals** (`firmware/capstan/src/input/button.rs`): settle the
   previous raw interval before replacing its level. Replay captured edges in one input drain:
   down at 100 ms, up at 200 ms, then poll at 230 ms must retain a short press; two short presses
   separated by a stable 30 ms release must not become Hold. Cover the knob and contextual buttons,
   bounce, negotiated double press, recovery and session boundaries. Software implemented with
   interval settlement before replacement and cross-control ownership checks, plus capture-time
   rejection of old-session button downs. See [software evidence and hardware limits](./validation.md#m29-buffered-button-software-acceptance).
-- [x] **Decode receive bursts incrementally** (`firmware/pip/src/proto.rs`): parse complete frames
+- [x] **Decode receive bursts incrementally** (`firmware/capstan/src/proto.rs`): parse complete frames
   before accumulation overflow and bound receive work per tick so input/render/recovery still run.
   The audit's fake transport supplied 100 valid Ping frames (1,800 bytes) to a 1,060-byte buffer;
   only 41 were accepted. Regression checks require every valid frame to be handled exactly once
@@ -535,14 +535,14 @@ acceptance are recorded separately in [validation.md](./validation.md).
   [Neutral tasks and observer record](./validation.md#m29-unfamiliar-user-acceptance-open) are prepared;
   participant observation and acceptance remain open.
 
-### S5: Isolated virtual Pip
+### S5: Isolated virtual Capstan
 
 Architecture: [ADR-0018](./adr/0018-product-owned-virtual-device-processes.md).
-Scope, pending-check coverage and evidence rules: [virtual Pip plan](./virtual-pip.md).
+Scope, pending-check coverage and evidence rules: [virtual Capstan plan](./virtual-capstan.md).
 These are software verification tasks, not replacements for S4 physical acceptance.
 
 - [x] **S5.1 — Product-owned runner and complete vertical slice:** add a separate host workspace
-  under `firmware/pip/simulator/`, using Pip's actual `Runtime`, timestamped raw input through
+  under `firmware/capstan/simulator/`, using Capstan's actual `Runtime`, timestamped raw input through
   `InputSource::drain`, existing protocol and captured firmware pixels. A generic dev-only desktop
   child-process bridge must complete a real handshake, three detents and one press against fake
   OS services, returning observed state to the firmware screen. Isolate settings and prohibit real
@@ -596,9 +596,9 @@ These are software verification tasks, not replacements for S4 physical acceptan
   extended offline/isolation/production guards pass. All 15 applicable CI checks passed.
   See [S5.6 evidence](./validation.md#s56-repeatable-reports-ci-and-boundary-evidence).
 
-Planned acceptance records: [S5 evidence table](./validation.md#m29-virtual-pip-software-acceptance).
+Planned acceptance records: [S5 evidence table](./validation.md#m29-virtual-capstan-software-acceptance).
 S5.1–S5.6 are checked with software evidence. Future products own independent
-simulators, not dependencies on Pip. No physical acceptance row is closed by this work.
+simulators, not dependencies on Capstan. No physical acceptance row is closed by this work.
 
 **Exit:** S1–S3 regressions and S5 checks pass, S4 evidence is recorded and reviewed, and no unresolved issue can
 falsely confirm an action, execute stale input, discard successfully saved settings or block common
@@ -612,7 +612,7 @@ evidence to choose other investments later.
 
 ## M3: Paid beta
 
-**Outcome:** an external user receives Kivori, installs it, configures it, recovers from common
+**Outcome:** an external user receives Solmarin, installs it, configures it, recovers from common
 problems and uses it without developer help. Start charging for beta units here.
 
 - [ ] M2.9 reliability, recovery, usability and sustained Windows-use acceptance complete
@@ -627,7 +627,7 @@ problems and uses it without developer help. Start charging for beta units here.
 - [ ] macOS build (if shipped; `scripts/bundle-macos.sh` bundles the adapter, entitlements and Info.plist and signs only when `APPLE_SIGNING_IDENTITY` is set; software done in M3 S5, signing and the hardware rows are open): bundle `target/<profile>/mediaremote-adapter/` as a resource, Developer ID-sign its two Mach-O helpers with hardened runtime, add `NSAppleEventsUsageDescription` and the `com.apple.security.automation.apple-events` entitlement, list the adapter (BSD-3) in third-party notices (ADR-0009)
 - [ ] Launch at login and tray presence; the window stays optional. Software done in M3 S4 (autostart plugin, hidden start, tray status and switch, Device page switch); stays open until the S4 hardware rows in [validation.md](./validation.md) pass
 - [ ] Survive sleep/wake and lock/unlock with intentional screens, never a frozen frame (gate 9). Software done in M3 S1+S2 (host takeovers: Sleeping, Updating and a 4 s host-silence Offline; sleep, lock and console-switch handling in Desktop); stays open until the S2 hardware rows (Phase 7) in [validation.md](./validation.md) pass
-- [ ] First-run onboarding. Software done in M3 S6 (stepper for plug in, macOS Accessibility, a capability-filtered non-verifying guide (replacing the earlier live-tour heuristic), default view, buddy intensity and launch at login, with "Run setup again" on the Device page); stays open until the S6 hardware rows in [validation.md](./validation.md) pass
+- [ ] First-run onboarding. Software done in M3 S6 (stepper for plug in, macOS Accessibility, a capability-filtered non-verifying guide (replacing the earlier live-tour heuristic), default view, Asa intensity and launch at login, with "Run setup again" on the Device page); stays open until the S6 hardware rows in [validation.md](./validation.md) pass
 - [ ] User-facing firmware update and recovery flow (flash the bundled build; a failed flash says so). Software done in M3 S3 (flash, classified failures, BOOT-button restore, incompatible recovery); the app writes UF2 itself, so no flashing tool ships in the installer; stays open until the S3 hardware rows (Phase 8) in [validation.md](./validation.md) pass
 - [x] Device and software version shown to the user (Device page and Home show the device firmware, app version and the firmware bundled in the app, with an "update available" hint; the bundled version is read from the firmware image, so it appears whenever a build embeds one)
 - [ ] Regulatory check before selling (FCC Part 15 / CE for the finished unit, not just the module)

@@ -1,11 +1,11 @@
 import type { ReactElement, ReactNode } from 'react';
-import { Button } from '@kivori/ui/components/button';
+import { TextAct } from '@/components/solmarin/parts';
 import { format, strings } from '@/lib/i18n/strings';
 import type { AiHookPreviewDto, AiProvider } from '@/lib/ipc/types';
 
 const t = strings.ai;
 
-/** What kind of thing Kivori's alerts are for a tool: its own file, or lines among others. */
+/** What kind of thing Solmarin's alerts are for a tool: its own file, or lines among others. */
 export function alertFile(provider: AiProvider): 'plugin' | 'ownFile' | 'lines' {
   if (provider === 'opencode') return 'plugin';
   return provider === 'copilot' ? 'ownFile' : 'lines';
@@ -25,18 +25,11 @@ export function AlertRefusal({
   onClose: () => void;
 }): ReactElement {
   return (
-    <div className="flex items-start justify-between gap-2">
-      <p role="alert" className="text-sm wrap-anywhere text-destructive">
-        {message}
-      </p>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={`${t.actions.close}: ${title}`}
-        onClick={onClose}
-      >
+    <div className="refusal">
+      <p role="alert">{message}</p>
+      <TextAct aria-label={`${t.actions.close}: ${title}`} onClick={onClose}>
         {t.actions.close}
-      </Button>
+      </TextAct>
     </div>
   );
 }

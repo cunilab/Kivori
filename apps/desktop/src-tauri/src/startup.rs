@@ -31,7 +31,7 @@ pub fn fallback_due(hidden_start: bool, ready: bool, elapsed: Duration) -> bool 
 pub enum StartupPhase {
     /// The app core and window are still coming up.
     Starting,
-    /// The core is up and has begun looking for a Kivori.
+    /// The core is up and has begun looking for a Solmarin.
     LookingForDevice,
 }
 

@@ -1,39 +1,8 @@
-import { useSyncExternalStore } from 'react';
+import { storedSwitch } from './stored-switch';
 
-// Developer mode: a per-computer preference (localStorage), off by default. It enables the tools
-// on Developer; Device Studio also requires its build gate. Same
-// store pattern as the theme: a module-level subscription instead of a provider.
+// Developer tools: a per-computer preference, off by default. Device Studio also requires its
+// build gate.
+const devMode = storedSwitch('solmarin.developerMode');
 
-const KEY = 'kivori.developerMode';
-const listeners = new Set<() => void>();
-// Used only when storage refuses a write, so the switch still works for this session.
-let sessionValue: boolean | null = null;
-
-function read(): boolean {
-  if (sessionValue !== null) return sessionValue;
-  try {
-    return localStorage.getItem(KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-export function setDevMode(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(KEY, 'true');
-    else localStorage.removeItem(KEY);
-    sessionValue = null;
-  } catch {
-    sessionValue = on;
-  }
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function useDevMode(): boolean {
-  return useSyncExternalStore(subscribe, read, () => false);
-}
+export const setDevMode = devMode.set;
+export const useDevMode = devMode.use;

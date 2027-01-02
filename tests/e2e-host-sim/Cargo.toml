@@ -1,5 +1,5 @@
 [package]
-name = "kivori-e2e-host-sim"
+name = "solmarin-e2e-host-sim"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,8 +13,11 @@ path = "src/lib.rs"
 # host-sim E2E path (spec Phase 11); it does not affect the firmware's own riscv/no_std build or the
 # ADR-0001 firewall — those are a separate workspace + target.
 [dev-dependencies]
-kivori-desktop = { path = "../../apps/desktop/src-tauri" }
-kivori-buoy = { path = "../../firmware/buoy" }
-kivori-firmware = { path = "../../firmware/pip" }
-kivori-model = { path = "../../crates/kivori-model" }
-kivori-protocol = { path = "../../crates/kivori-protocol" }
+solmarin-desktop = { path = "../../apps/desktop/src-tauri" }
+solmarin-bobber = { path = "../../firmware/bobber" }
+solmarin-firmware = { path = "../../firmware/capstan" }
+solmarin-model = { path = "../../crates/solmarin-model" }
+solmarin-protocol = { path = "../../crates/solmarin-protocol" }
+heapless = "0.9"
+postcard = { version = "1", default-features = false }
+serde = { version = "1", features = ["derive"] }

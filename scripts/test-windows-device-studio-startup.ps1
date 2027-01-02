@@ -10,15 +10,15 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
-$exe = if ($Exe) { $Exe } else { Join-Path $repoRoot 'target\debug\kivori-desktop.exe' }
+$exe = if ($Exe) { $Exe } else { Join-Path $repoRoot 'target\debug\solmarin-desktop.exe' }
 
 if (-not (Test-Path $exe)) {
     throw "Binary not found at $exe"
 }
 
 $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
-$stdout = Join-Path $tempRoot 'kivori-device-studio-stdout.log'
-$stderr = Join-Path $tempRoot 'kivori-device-studio-stderr.log'
+$stdout = Join-Path $tempRoot 'solmarin-device-studio-stdout.log'
+$stderr = Join-Path $tempRoot 'solmarin-device-studio-stderr.log'
 Remove-Item $stdout, $stderr -ErrorAction SilentlyContinue
 
 Write-Host "Launching $exe"
@@ -47,7 +47,7 @@ try {
         throw 'Device Studio emitted a stack-overflow/fatal-runtime signature during startup'
     }
 
-    Write-Host 'KIVORI-WINDOWS-STARTUP PASS: process remained alive for 10 seconds with no fatal runtime signature.'
+    Write-Host 'SOLMARIN-WINDOWS-STARTUP PASS: process remained alive for 10 seconds with no fatal runtime signature.'
 }
 finally {
     $process.Refresh()

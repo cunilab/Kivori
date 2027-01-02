@@ -12,16 +12,16 @@ export function Hero(): ReactElement {
           className="home-display mx-auto text-[clamp(2.6rem,6.6vw,5.25rem)] text-home-ink"
         >
           <span className="block">One knob. Three keys.</span>
-          <span className="block">One honest buddy.</span>
+          <span className="block">A little sea on your desk.</span>
         </h1>
         <p className="mx-auto mt-6 max-w-[44ch] text-lg text-home-graphite sm:text-xl">
-          KV-P1 sits beside your keyboard. Turn, press and glance to control your computer, and the
-          little screen shows what Kivori knows.
+          SLM-CP sits beside your keyboard. Turn, press and glance to control your computer, and the
+          little screen shows what Solmarin knows.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link
             href="/#waitlist"
-            className="inline-flex h-12 items-center rounded-full bg-mint px-7 font-semibold text-[#0f1513] transition-transform active:scale-[0.97]"
+            className="inline-flex h-12 items-center rounded-full bg-sea px-7 font-semibold text-[#0b1220] transition-transform active:scale-[0.97]"
           >
             Join the waitlist
           </Link>
@@ -36,13 +36,35 @@ export function Hero(): ReactElement {
           In development. No price or ship date yet.
         </p>
       </div>
-      <div className="home-rise relative left-1/2 -mt-[6%] w-[min(1040px,118vw)] max-w-none -translate-x-1/2 lg:-mt-36">
-        <ProductShot
-          image={renders.heroCutout}
-          large
-          priority
-          sizes="(min-width: 1120px) 1120px, 118vw"
-        />
+      {/* The product floats on the brand's sea: one wave line, water below it. */}
+      <div className="relative -mt-[6%] lg:-mt-36">
+        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[42%]">
+          <svg
+            viewBox="0 0 1440 40"
+            preserveAspectRatio="none"
+            className="block h-6 w-full fill-water stroke-water-edge sm:h-10"
+          >
+            <path
+              d="M0 22 Q120 6 240 22 T480 22 T720 22 T960 22 T1200 22 T1440 22 V40 H0 Z"
+              stroke="none"
+            />
+            <path
+              d="M0 22 Q120 6 240 22 T480 22 T720 22 T960 22 T1200 22 T1440 22"
+              fill="none"
+              strokeWidth="3"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+          <div className="h-[calc(100%-1.5rem)] bg-water sm:h-[calc(100%-2.5rem)]" />
+        </div>
+        <div className="home-rise relative left-1/2 w-[min(1040px,118vw)] max-w-none -translate-x-1/2">
+          <ProductShot
+            image={renders.heroCutout}
+            large
+            priority
+            sizes="(min-width: 1120px) 1120px, 118vw"
+          />
+        </div>
       </div>
     </section>
   );

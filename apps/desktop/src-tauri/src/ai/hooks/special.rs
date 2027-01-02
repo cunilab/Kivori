@@ -4,9 +4,9 @@
 use super::*;
 use crate::ai::providers::{antigravity, copilot, opencode};
 
-const ENTRY: &str = "kivori";
+pub(super) const ENTRY: &str = "solmarin";
 
-fn load_target(target: &Target) -> Result<Loaded, HookError> {
+pub(super) fn load_target(target: &Target) -> Result<Loaded, HookError> {
     if target.provider == Provider::Antigravity {
         return load(&target.file);
     }
@@ -25,9 +25,10 @@ fn inspect(target: &Target, loaded: &Loaded) -> Result<(HookState, String), Hook
     if target.provider == Provider::Antigravity {
         let entry = antigravity::hook_entry(target, cfg!(windows))?;
         let state = match loaded.document.get(ENTRY) {
+            None if legacy_names::has_old_entry(&loaded.document, target) => HookState::Outdated,
             None => HookState::NotInstalled,
             Some(old) if *old == entry => HookState::Installed,
-            Some(old) if own_entry(old, target) => HookState::Outdated,
+            Some(old) if own_entry(old, target, SUBCOMMAND) => HookState::Outdated,
             Some(_) => return Err(HookError::SettingsUnreadable),
         };
         return Ok((state, json!({(ENTRY): entry}).to_string()));
@@ -35,9 +36,13 @@ fn inspect(target: &Target, loaded: &Loaded) -> Result<(HookState, String), Hook
     if target.provider == Provider::Copilot {
         let document = copilot::hook_document(target)?;
         let state = match loaded.bytes {
+            None if legacy_names::has_old_file(target) => HookState::Outdated,
             None => HookState::NotInstalled,
             Some(_) if loaded.document == document => HookState::Installed,
             Some(_) if copilot::own_document(&loaded.document, target) => HookState::Outdated,
+            Some(_) if legacy_names::old_file_program(&loaded.document, target).is_some() => {
+                HookState::Outdated
+            }
             Some(_) => return Err(HookError::SettingsUnreadable),
         };
         let mut text = serde_json::to_string_pretty(&document).map_err(|_| HookError::Failed)?;
@@ -54,18 +59,33 @@ fn inspect(target: &Target, loaded: &Loaded) -> Result<(HookState, String), Hook
     Ok((state, plugin))
 }
 
-fn own_entry(value: &Value, target: &Target) -> bool {
+/// Whether `value` is an entry the app wrote for this account, running `subcommand`.
+pub(super) fn own_entry(value: &Value, target: &Target, subcommand: &str) -> bool {
     let Some(command) = value["PreInvocation"][0]["command"].as_str() else {
         return false;
     };
-    let Some(old) = old_antigravity_target(command, target, cfg!(windows)) else {
+    let Some(old) = old_antigravity_target(command, target, subcommand, cfg!(windows)) else {
         return false;
     };
-    antigravity::hook_entry(&old, cfg!(windows)).is_ok_and(|generated| generated == *value)
+    antigravity::hook_entry(&old, cfg!(windows)).is_ok_and(|generated| {
+        let generated = generated.to_string().replace(SUBCOMMAND, subcommand);
+        serde_json::from_str::<Value>(&generated).is_ok_and(|generated| generated == *value)
+    })
 }
 
-fn old_antigravity_target(command: &str, target: &Target, windows: bool) -> Option<Target> {
-    let arguments = format!(" {SUBCOMMAND} antigravity {} ", target.account_id);
+/// The program an entry of the app's runs.
+pub(super) fn entry_program(value: &Value, target: &Target, subcommand: &str) -> Option<PathBuf> {
+    let command = value["PreInvocation"][0]["command"].as_str()?;
+    old_antigravity_target(command, target, subcommand, cfg!(windows)).map(|old| old.program)
+}
+
+fn old_antigravity_target(
+    command: &str,
+    target: &Target,
+    subcommand: &str,
+    windows: bool,
+) -> Option<Target> {
+    let arguments = format!(" {subcommand} antigravity {} ", target.account_id);
     let (program, endpoint) = if windows {
         let (program, rest) = command.strip_prefix("if exist \"")?.split_once('"')?;
         let endpoint = rest
@@ -105,28 +125,25 @@ fn shell_path(mut quoted: &str) -> Option<(String, &str)> {
 }
 
 fn own_plugin(bytes: &[u8], target: &Target) -> bool {
-    let Some(text) = std::str::from_utf8(bytes)
-        .ok()
-        .and_then(|text| text.strip_prefix(opencode::PLUGIN_HEADER))
-        .and_then(|text| text.strip_prefix("// Desktop program: "))
-    else {
-        return false;
-    };
-    let Some((program, text)) = text.split_once("\nconst endpointFile = ") else {
-        return false;
-    };
-    let Some((path, _)) = text.split_once(";\n") else {
-        return false;
-    };
-    let Ok(path) = serde_json::from_str::<PathBuf>(path) else {
-        return false;
-    };
-    let Ok(program) = serde_json::from_str::<PathBuf>(program) else {
-        return false;
-    };
-    bytes == opencode::plugin(&target.account_id, &path, &program).as_bytes()
-        || bytes == opencode::previous_plugin(&target.account_id, &path, &program).as_bytes()
-        || bytes == opencode::legacy_plugin(&target.account_id, &path, &program).as_bytes()
+    plugin_program(bytes, target).is_some()
+}
+
+/// The program named by a plugin the app wrote for this account, under either name.
+pub(super) fn plugin_program(bytes: &[u8], target: &Target) -> Option<PathBuf> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let (_header, text) = text.split_once("\n// Desktop program: ")?;
+    let (program, text) = text.split_once("\nconst endpointFile = ")?;
+    let (path, _) = text.split_once(";\n")?;
+    let path = serde_json::from_str::<PathBuf>(path).ok()?;
+    let program = serde_json::from_str::<PathBuf>(program).ok()?;
+    [
+        opencode::plugin(&target.account_id, &path, &program),
+        opencode::previous_plugin(&target.account_id, &path, &program),
+        opencode::legacy_plugin(&target.account_id, &path, &program),
+    ]
+    .iter()
+    .any(|ours| bytes == ours.as_bytes() || bytes == legacy_names::old_plugin(ours).as_bytes())
+    .then_some(program)
 }
 
 pub(super) fn owns_plugin(target: &Target) -> Option<bool> {
@@ -142,7 +159,7 @@ pub(super) fn owns_plugin(target: &Target) -> Option<bool> {
 fn saved_copy(target: &Target, loaded: &Loaded) -> PathBuf {
     if target.provider == Provider::OpenCode {
         if let Some(config) = loaded.path.ancestors().nth(3) {
-            return backup_path(&config.join("kivori-alert-plugin.js"));
+            return backup_path(&config.join("solmarin-alert-plugin.js"));
         }
     }
     backup_path(&loaded.path)
@@ -189,6 +206,11 @@ pub(super) fn install(target: &Target, seen: &str) -> Result<(), HookError> {
     }
     if target.provider == Provider::Antigravity {
         let mut document = loaded.document.clone();
+        if legacy_names::has_old_entry(&loaded.document, target) {
+            if let Some(fields) = document.as_object_mut() {
+                fields.shift_remove(legacy_names::ENTRY);
+            }
+        }
         document[ENTRY] = antigravity::hook_entry(target, cfg!(windows))?;
         return write(&target.file, &loaded, &document, next.backup.as_deref());
     }
@@ -197,10 +219,25 @@ pub(super) fn install(target: &Target, seen: &str) -> Result<(), HookError> {
         &loaded,
         next.lines.as_bytes(),
         next.backup.as_deref(),
-    )
+    )?;
+    if target.provider == Provider::Copilot {
+        legacy_names::remove_old_file(target)?;
+    }
+    Ok(())
 }
 
 pub(super) fn remove(target: &Target) -> Result<(), HookError> {
+    if target.provider == Provider::OpenCode {
+        legacy_names::remove_old_plugin(target)?;
+    }
+    if target.provider == Provider::Copilot {
+        legacy_names::remove_old_file(target)?;
+    }
+    remove_one(target)
+}
+
+/// Removes what stands at `target`'s own place.
+pub(super) fn remove_one(target: &Target) -> Result<(), HookError> {
     let loaded = load_target(target)?;
     if inspect(target, &loaded)?.0 == HookState::NotInstalled {
         return Ok(());
@@ -208,10 +245,14 @@ pub(super) fn remove(target: &Target) -> Result<(), HookError> {
     let backup = saved_copy(target, &loaded);
     if target.provider == Provider::Antigravity {
         let mut document = loaded.document.clone();
-        document
+        let old = legacy_names::has_old_entry(&loaded.document, target);
+        let fields = document
             .as_object_mut()
-            .ok_or(HookError::SettingsUnreadable)?
-            .shift_remove(ENTRY);
+            .ok_or(HookError::SettingsUnreadable)?;
+        fields.shift_remove(ENTRY);
+        if old {
+            fields.shift_remove(legacy_names::ENTRY);
+        }
         return write(&target.file, &loaded, &document, Some(&backup));
     }
     copy_new(&loaded.path, &backup).map_err(|_| HookError::Failed)?;
@@ -244,12 +285,12 @@ fn a_changed_antigravity_command_is_left_alone() {
         provider: Provider::Antigravity,
         account_id: "0123456789abcdef".into(),
         file: dir.path().join("hooks.json"),
-        program: dir.path().join("old Kivori's program"),
+        program: dir.path().join("old Solmarin's program"),
         endpoint: dir.path().join("endpoint.json"),
         version: None,
     };
     install(&target, &preview(&target).unwrap().fingerprint).unwrap();
-    target.program = dir.path().join("new Kivori");
+    target.program = dir.path().join("new Solmarin");
     assert_eq!(state(&target).unwrap(), HookState::Outdated);
     let changed = fs::read_to_string(&target.file)
         .unwrap()
@@ -274,7 +315,7 @@ fn removing_antigravity_keeps_the_order_of_the_other_entries() {
         provider: Provider::Antigravity,
         account_id: "0123456789abcdef".into(),
         file: dir.path().join("hooks.json"),
-        program: dir.path().join("Kivori"),
+        program: dir.path().join("Solmarin"),
         endpoint: dir.path().join("endpoint.json"),
         version: None,
     };
@@ -292,13 +333,13 @@ fn removing_antigravity_keeps_the_order_of_the_other_entries() {
 
 #[cfg(test)]
 #[test]
-fn a_plugin_updates_and_removes_only_the_file_kivori_wrote() {
+fn a_plugin_updates_and_removes_only_the_file_solmarin_wrote() {
     let dir = tempfile::tempdir().unwrap();
     let mut target = Target {
         provider: Provider::OpenCode,
         account_id: "0123456789abcdef".into(),
         file: tool(Provider::OpenCode).hook_file(dir.path()),
-        program: dir.path().join("old Kivori"),
+        program: dir.path().join("old Solmarin"),
         endpoint: dir.path().join("endpoint.json"),
         version: None,
     };
@@ -314,7 +355,7 @@ fn a_plugin_updates_and_removes_only_the_file_kivori_wrote() {
     fs::remove_file(&target.file).unwrap();
     let original = opencode::legacy_plugin(&target.account_id, &target.endpoint, &target.program);
     fs::write(&target.file, &original).unwrap();
-    target.program = dir.path().join("new Kivori");
+    target.program = dir.path().join("new Solmarin");
     assert_eq!(state(&target).unwrap(), HookState::Outdated);
     let review = preview(&target).unwrap();
     let backup = review.backup.unwrap();
@@ -334,7 +375,7 @@ fn copilot_target(dir: &Path) -> Target {
         provider,
         account_id: "0123456789abcdef".into(),
         file: tool(provider).hook_file(dir),
-        program: dir.join("old Kivori's program"),
+        program: dir.join("old Solmarin's program"),
         endpoint: dir.join("endpoint.json"),
         version: None,
     }
@@ -342,7 +383,7 @@ fn copilot_target(dir: &Path) -> Target {
 
 #[cfg(test)]
 #[test]
-fn copilot_alerts_are_one_file_of_kivoris_own_that_cannot_block_a_tool() {
+fn copilot_alerts_are_one_file_of_solmarins_own_that_cannot_block_a_tool() {
     let dir = tempfile::tempdir().unwrap();
     let mut target = copilot_target(dir.path());
     let hooks = dir.path().join("hooks");
@@ -385,9 +426,9 @@ fn copilot_alerts_are_one_file_of_kivoris_own_that_cannot_block_a_tool() {
         );
     }
 
-    // Kivori moved: its file is renewed, and the copy is one Copilot does not load.
+    // Solmarin moved: its file is renewed, and the copy is one Copilot does not load.
     let old = fs::read_to_string(&target.file).unwrap();
-    target.program = dir.path().join("new Kivori");
+    target.program = dir.path().join("new Solmarin");
     assert_eq!(state(&target).unwrap(), HookState::Outdated);
     let review = preview(&target).unwrap();
     let backup = review.backup.unwrap();
@@ -414,7 +455,7 @@ fn copilot_alerts_are_one_file_of_kivoris_own_that_cannot_block_a_tool() {
 
 #[cfg(test)]
 #[test]
-fn a_copilot_hooks_file_kivori_did_not_write_is_left_alone() {
+fn a_copilot_hooks_file_solmarin_did_not_write_is_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let target = copilot_target(dir.path());
     fs::create_dir_all(target.file.parent().unwrap()).unwrap();
@@ -456,7 +497,7 @@ fn a_copilot_hooks_file_that_cannot_be_written_changes_nothing() {
 
     install(&target, &review.fingerprint).unwrap();
     let old = fs::read_to_string(&target.file).unwrap();
-    target.program = dir.path().join("new Kivori");
+    target.program = dir.path().join("new Solmarin");
     let review = preview(&target).unwrap();
     FAIL_SETTINGS_STAGE.with(|fail| fail.set(true));
     assert!(install(&target, &review.fingerprint).is_err());

@@ -1,4 +1,4 @@
-# Kivori enclosure v4, "Mini Dashboard"
+# Solmarin enclosure v4, "Mini Dashboard"
 
 A low, dark desk console: one continuous black face, a big knob with a light ring, low keys. It
 is the second design built on [`../enclosure-v2`](../enclosure-v2/), next to the "Living Keycap"
@@ -73,7 +73,7 @@ the display pegs, so a staked head still fits.
 | File | What |
 |---|---|
 | `build_case.py` | The whole model. Every dimension is a parameter at the top; the wire runs are in `wire_layout()`. |
-| `kivori-case-v4.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
+| `solmarin-case-v4.FCStd` | Generated FreeCAD document (printed parts plus stand-ins for the bought parts; `Dummy_Wire` is the wire). |
 | `export/*.stl` | Printed parts, already in print orientation (binary STL). |
 | `export/pcb-outline.dxf` | PCB outline, mounting holes and pin holes, in mm (for KiCad Edge.Cuts). |
 

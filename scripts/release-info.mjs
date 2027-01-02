@@ -4,7 +4,7 @@
 // .github/workflows/release-start.yml.
 //
 //   bun scripts/release-info.mjs --version 0.2.0 [--prev-tag v0.1.0] [--to HEAD] \
-//        [--firmware-versions JSON_MAP] [--repo cunilab/Kivori] [--out-dir DIR] [--metadata-out FILE]
+//        [--firmware-versions JSON_MAP] [--repo cunilab/Solmarin] [--out-dir DIR] [--metadata-out FILE]
 //
 // Writes DIR/title.txt, DIR/notes.md (the release body) and DIR/notes-short.md (the same without the
 // compare link, for latest.json); without --out-dir it prints title and notes. --metadata-out writes
@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { releaseCatalog } from './release-catalog.mjs';
 import { parseSemver, tomlVersion } from './release-bump.mjs';
+import { LEGACY_FIRMWARE_DIRS, renameNote } from './legacy-names.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -42,10 +43,7 @@ export const APP_IGNORED_PATHS = [
 /** Scopes that name something other than the app (the website), left out of the app list. */
 export const APP_IGNORED_SCOPES = ['web'];
 
-/** Earlier homes of a product's firmware crate, so history before a folder move still counts. */
-export const LEGACY_FIRMWARE_DIRS = {
-  pip: ['firmware/pala/', 'firmware/desk-buddy/', 'firmware/esp32-c3/'],
-};
+export { LEGACY_FIRMWARE_DIRS };
 
 export const firmwareDirs = (product) => [
   `firmware/${product}/`,
@@ -159,7 +157,7 @@ export function productDisplayName(productToml) {
 
 export function releaseTitle(appVersion, products) {
   return (
-    `Kivori ${appVersion} · ` + products.map((p) => `${p.name} firmware ${p.version}`).join(' · ')
+    `Solmarin ${appVersion} · ` + products.map((p) => `${p.name} firmware ${p.version}`).join(' · ')
   );
 }
 
@@ -173,9 +171,9 @@ export function firstReleaseNotes({ version, products, repo = '' }) {
     : 'the README';
   const short = `### First release
 
-Kivori ${version}, with ${products.map((p) => `${p.display} firmware ${p.version}`).join(', ')}.
+Solmarin ${version}, with ${products.map((p) => `${p.display} firmware ${p.version}`).join(', ')}.
 
-See ${readme} for what Kivori does.
+See ${readme} for what Solmarin does.
 `;
   return { notes: short, short };
 }
@@ -191,7 +189,7 @@ export function releaseNotes({ commits, products, prevVersion = '', compareUrl =
   const app = groupCommits(commits.filter((c) => isAppCommit(c, firmwarePaths)));
   const parts = [app || 'No user-facing changes in the app.'];
 
-  const since = prevVersion ? ` since Kivori ${prevVersion}` : '';
+  const since = prevVersion ? ` since ${prevVersion}` : '';
   for (const product of products) {
     const { name, version, previous, dirs } = product;
     let firmware = `### ${products.length === 1 ? 'Firmware' : `${name} firmware`}\n\n${name} firmware ${version} is bundled with this release`;
@@ -305,7 +303,7 @@ export function main(argv, directory = root) {
         (p, i) =>
           p.version !== catalog[i].version ||
           typeof p.model !== 'string' ||
-          !/^[A-Z]{2}-[A-Z0-9]+$/.test(p.model),
+          !/^[A-Z]{2,3}-[A-Z0-9]+$/.test(p.model),
       )
     )
       throw new Error('Invalid metadata model or firmware version mismatch');
@@ -346,7 +344,7 @@ export function main(argv, directory = root) {
     : [];
 
   const title = releaseTitle(opt.version, products);
-  const { notes, short } = prev
+  const written = prev
     ? releaseNotes({
         commits,
         products: products.map((p) => ({
@@ -360,6 +358,9 @@ export function main(argv, directory = root) {
           : '',
       })
     : firstReleaseNotes({ version: opt.version, products, repo: opt.repo });
+  const renamed = renameNote(prev.replace(/^v/, ''));
+  const notes = renamed + written.notes;
+  const short = renamed + written.short;
 
   if (opt['out-dir']) {
     mkdirSync(opt['out-dir'], { recursive: true });

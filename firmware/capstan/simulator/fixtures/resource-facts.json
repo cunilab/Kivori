@@ -1,0 +1,15 @@
+{
+  "_about": "HISTORICAL, frozen: the resource facts of the last ESP32-C3 SuperMini firmware build (physical-st7789 release ELF), which the v1 virtual Capstan (`SOLMARIN_VIRTUAL_BOARD` unset or c3-supermini) reports in its Device internals. No firmware is built for that board any more, so this file is no longer checked against the product ELF; v2 has resource-facts-rp2040.json, which is. The `board` block is the unit's flash layout (4 MiB module, espflash default partition table, factory app 0x3F0000 B), as the unit's internals panel showed it. See docs/virtual-capstan.md (Virtual boards, Modelled timing and internals).",
+  "source": "the ESP32-C3 build's `bun scripts/firmware-budget.mjs --json` (frozen)",
+  "elf": {
+    "app_image_bytes": 343794,
+    "asset_blob_bytes": 127253,
+    "static_ram_bytes": 158332,
+    "stack_region_bytes": 162180,
+    "stack_peak_bytes": 115744
+  },
+  "board": {
+    "app_partition_bytes": 4128768,
+    "flash_total_bytes": 4194304
+  }
+}

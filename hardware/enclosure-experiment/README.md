@@ -1,4 +1,4 @@
-# Kivori experimental enclosure: turning ring, static screen, four tiles
+# Solmarin experimental enclosure: turning ring, static screen, four tiles
 
 A 106 × 106 mm square desk controller with a geared Ø76 ring around a fixed 7-pin GC9A01 round screen.
 The four quadrant tiles are the buttons; pressing either the rotating ring or the vertically

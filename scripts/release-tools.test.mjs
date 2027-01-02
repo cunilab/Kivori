@@ -51,13 +51,13 @@ test('the latest tag of a component is the highest X.Y.Z with its prefix', () =>
     'v0.1.0',
     'v0.10.0',
     'v0.9.3',
-    'fw-pip-v0.3.0',
+    'fw-capstan-v0.3.0',
     'fw-lamp-v9.0.0',
     'v1.0.0-rc1',
     'x',
   ];
   assert.equal(latestTagVersion(tags, 'v'), '0.10.0');
-  assert.equal(latestTagVersion(tags, 'fw-pip-v'), '0.3.0');
+  assert.equal(latestTagVersion(tags, 'fw-capstan-v'), '0.3.0');
   assert.equal(latestTagVersion(tags, 'fw-desk-v'), '');
   assert.equal(latestTagVersion([], 'v'), '');
   assert.equal(latestTagVersion(['pre-hardware-sim-green'], 'v'), '');
@@ -89,7 +89,7 @@ test('a new version must be greater than the latest tag, and never below Cargo.t
 const first = {
   appCurrent: '0.1.0',
   firmwareCurrent: '0.1.0',
-  product: 'pip',
+  product: 'capstan',
   appBump: 'none',
   appExact: '',
   firmwareBump: 'none',
@@ -109,10 +109,13 @@ test('the first release ships the current versions as they are and starts both t
     firmwarePrevious: '',
     firmware: '0.1.0',
     firmwareChanged: false,
-    firmwareTag: 'fw-pip-v0.1.0',
+    firmwareTag: 'fw-capstan-v0.1.0',
     commitNeeded: false,
   });
-  assert.equal(commitBody(plan, 'Pip'), 'Pip firmware 0.1.0, first tagged as fw-pip-v0.1.0.');
+  assert.equal(
+    commitBody(plan, 'Capstan'),
+    'Capstan firmware 0.1.0, first tagged as fw-capstan-v0.1.0.',
+  );
 
   // A bump on the first release works from the Cargo versions, and needs a version commit.
   const bumped = planRelease({ ...first, appBump: 'minor', firmwareBump: 'patch' });
@@ -126,19 +129,22 @@ test('the first release ships the current versions as they are and starts both t
     firmwarePrevious: '',
     firmware: '0.1.1',
     firmwareChanged: true,
-    firmwareTag: 'fw-pip-v0.1.1',
+    firmwareTag: 'fw-capstan-v0.1.1',
     commitNeeded: true,
   });
-  assert.equal(commitBody(bumped, 'Pip'), 'Pip firmware 0.1.1 (was 0.1.0), tag fw-pip-v0.1.1.');
+  assert.equal(
+    commitBody(bumped, 'Capstan'),
+    'Capstan firmware 0.1.1 (was 0.1.0), tag fw-capstan-v0.1.1.',
+  );
 
   // Only the firmware moves: still a commit, and the app keeps its first, untagged version.
   const fwOnly = planRelease({ ...first, firmwareExact: '0.2.0' });
   assert.equal(fwOnly.app, '0.1.0');
-  assert.equal(fwOnly.firmwareTag, 'fw-pip-v0.2.0');
+  assert.equal(fwOnly.firmwareTag, 'fw-capstan-v0.2.0');
   assert.equal(fwOnly.commitNeeded, true);
 });
 
-test('Pip keeps the firmware lineage it was tagged under as pala', () => {
+test('Capstan keeps the firmware lineage it was tagged under as pala', () => {
   const renamed = {
     ...first,
     appCurrent: '0.2.1',
@@ -151,8 +157,11 @@ test('Pip keeps the firmware lineage it was tagged under as pala', () => {
   assert.equal(keeps.firmwareTag, '');
   // A bump continues from the old tags and starts the new prefix.
   const bumped = planRelease({ ...renamed, firmwareBump: 'patch' });
-  assert.equal(bumped.firmwareTag, 'fw-pip-v0.1.3');
-  assert.equal(commitBody(bumped, 'Pip'), 'Pip firmware 0.1.3 (was 0.1.2), tag fw-pip-v0.1.3.');
+  assert.equal(bumped.firmwareTag, 'fw-capstan-v0.1.3');
+  assert.equal(
+    commitBody(bumped, 'Capstan'),
+    'Capstan firmware 0.1.3 (was 0.1.2), tag fw-capstan-v0.1.3.',
+  );
   // A version already released under the old prefix cannot be released again.
   assert.throws(
     () =>
@@ -162,7 +171,7 @@ test('Pip keeps the firmware lineage it was tagged under as pala', () => {
 });
 
 test('after the first release, none is refused and every version must pass the latest tag', () => {
-  const later = { ...first, tags: ['v0.1.0', 'fw-pip-v0.1.0'] };
+  const later = { ...first, tags: ['v0.1.0', 'fw-capstan-v0.1.0'] };
   assert.throws(
     () => planRelease(later),
     /tag v0\.1\.0 already exists; pick patch, minor or major/,
@@ -183,16 +192,19 @@ test('after the first release, none is refused and every version must pass the l
     firmwareTag: '',
     commitNeeded: true,
   });
-  assert.equal(commitBody(same, 'Pip'), 'Pip firmware 0.1.0, unchanged.');
+  assert.equal(commitBody(same, 'Capstan'), 'Capstan firmware 0.1.0, unchanged.');
   // The firmware tag already there: an exact firmware version equal to it is just unchanged.
   assert.equal(planRelease({ ...later, appBump: 'patch', firmwareExact: '0.1.0' }).firmwareTag, '');
 
   const fw = planRelease({ ...later, appBump: 'minor', firmwareBump: 'patch' });
-  assert.equal(fw.firmwareTag, 'fw-pip-v0.1.1');
-  assert.equal(commitBody(fw, 'Pip'), 'Pip firmware 0.1.1 (was 0.1.0), tag fw-pip-v0.1.1.');
+  assert.equal(fw.firmwareTag, 'fw-capstan-v0.1.1');
+  assert.equal(
+    commitBody(fw, 'Capstan'),
+    'Capstan firmware 0.1.1 (was 0.1.0), tag fw-capstan-v0.1.1.',
+  );
 
   // The latest tag wins over a stale Cargo.toml, and an existing tag is never reused.
-  const ahead = { ...later, tags: ['v0.1.0', 'v0.3.0', 'fw-pip-v0.1.0'] };
+  const ahead = { ...later, tags: ['v0.1.0', 'v0.3.0', 'fw-capstan-v0.1.0'] };
   assert.throws(
     () => planRelease({ ...ahead, appBump: 'minor' }),
     /0\.2\.0 is not greater than .* 0\.3\.0/,
@@ -208,15 +220,15 @@ test('after the first release, none is refused and every version must pass the l
         ...later,
         appBump: 'minor',
         firmwareBump: 'patch',
-        tags: [...later.tags, 'fw-pip-v0.1.1'],
+        tags: [...later.tags, 'fw-capstan-v0.1.1'],
       }),
-    /fw-pip-v0\.1\.1 already exists/,
+    /fw-capstan-v0\.1\.1 already exists/,
   );
   // Firmware that was bumped by hand past its tag gets released and tagged under `none`.
   const handBumped = planRelease({ ...later, appBump: 'patch', firmwareCurrent: '0.2.0' });
-  assert.equal(handBumped.firmwareTag, 'fw-pip-v0.2.0');
+  assert.equal(handBumped.firmwareTag, 'fw-capstan-v0.2.0');
   assert.equal(handBumped.firmwareChanged, false);
-  assert.equal(commitBody(handBumped, 'Pip'), 'Pip firmware 0.2.0, tag fw-pip-v0.2.0.');
+  assert.equal(commitBody(handBumped, 'Capstan'), 'Capstan firmware 0.2.0, tag fw-capstan-v0.2.0.');
   // ...but never an untagged one below its latest tag.
   assert.throws(
     () =>
@@ -224,7 +236,7 @@ test('after the first release, none is refused and every version must pass the l
         ...later,
         appBump: 'patch',
         firmwareCurrent: '0.2.0',
-        tags: [...later.tags, 'fw-pip-v0.4.0'],
+        tags: [...later.tags, 'fw-capstan-v0.4.0'],
       }),
     /0\.2\.0 is not greater than .* 0\.4\.0/,
   );
@@ -268,7 +280,7 @@ serde = { version = "1.0.0" }
   assert.ok(bumped.includes('serde = { version = "1.0.0" }'));
 
   const fw =
-    '[workspace]\nresolver = "2"\n\n[package]\nname = "kivori-firmware"\nversion = "0.1.0"\n';
+    '[workspace]\nresolver = "2"\n\n[package]\nname = "solmarin-firmware"\nversion = "0.1.0"\n';
   assert.equal(tomlVersion(fw, 'package'), '0.1.0');
   assert.equal(tomlVersion(setTomlVersion(fw, 'package', '0.2.0'), 'package'), '0.2.0');
   assert.throws(() => tomlVersion(fw, 'workspace.package'), /no \[workspace\.package\]/);
@@ -330,11 +342,11 @@ const log = fakeLog([
   ['a2', 'fix(mic): say "can\'t tell"', 'Longer body.\n\nCo-Authored-By: x', ['crates/x.rs']],
   ['a3', 'docs: roadmap', '', ['docs/roadmap.md']],
   ['a4', 'chore(release): v0.1.0', '', ['Cargo.toml', 'Cargo.lock']],
-  ['a5', 'feat(firmware): idle life', '', ['firmware/pip/src/idle.rs']],
+  ['a5', 'feat(firmware): idle life', '', ['firmware/capstan/src/idle.rs']],
   ['a6', 'fix(firmware): marker log', '', ['firmware/esp32-c3/src/log.rs']],
   ['a7', 'perf(desktop): batch detents', '', ['apps/desktop/src-tauri/src/volume.rs']],
   ['a8', 'feat(web): new home page', '', ['apps/web/app/page.tsx', 'bun.lock']],
-  ['a9', 'feat(protocol)!: drop v0 frames', '', ['crates/kivori-protocol/src/lib.rs']],
+  ['a9', 'feat(protocol)!: drop v0 frames', '', ['crates/solmarin-protocol/src/lib.rs']],
   ['b1', 'refactor: tidy', '', ['apps/desktop/src/x.ts']],
   ['b2', 'test: more', '', ['tests/a.rs']],
   ['b3', 'ci: cache', '', ['.github/workflows/host.yml']],
@@ -343,7 +355,7 @@ const log = fakeLog([
     'b5',
     'feat(protocol): mic state on the wire',
     'BREAKING CHANGE: none really',
-    ['crates/kivori-protocol/src/m.rs', 'firmware/pip/src/m.rs'],
+    ['crates/solmarin-protocol/src/m.rs', 'firmware/capstan/src/m.rs'],
   ],
 ]);
 
@@ -367,10 +379,13 @@ test('git log records parse with body and files', () => {
   assert.ok(!isAppCommit(commits[7]), 'website commit');
   assert.ok(isAppCommit(commits[13]), 'shared commit counts for both');
   assert.ok(isAppCommit({ subject: 'feat: x', files: [] }));
-  for (const dir of ['firmware/pip', 'firmware/desk-buddy', 'firmware/esp32-c3']) {
-    assert.ok(isFirmwareCommit({ files: [`${dir}/src/a.rs`] }, 'pip'), `${dir} is pip firmware`);
+  for (const dir of ['firmware/capstan', 'firmware/desk-buddy', 'firmware/esp32-c3']) {
+    assert.ok(
+      isFirmwareCommit({ files: [`${dir}/src/a.rs`] }, 'capstan'),
+      `${dir} is capstan firmware`,
+    );
   }
-  assert.ok(!isFirmwareCommit({ files: ['firmware/lada/src/a.rs'] }, 'pip'));
+  assert.ok(!isFirmwareCommit({ files: ['firmware/lada/src/a.rs'] }, 'capstan'));
 });
 
 test('notes group like a changelog and skip chores', () => {
@@ -410,7 +425,9 @@ test('release notes: app sections, then the firmware, unchanged or with its comm
 
   const unchanged = releaseNotes({
     ...base,
-    products: [{ name: 'Pip', version: '0.1.0', previous: '0.1.0', dirs: firmwareDirs('pip') }],
+    products: [
+      { name: 'Capstan', version: '0.1.0', previous: '0.1.0', dirs: firmwareDirs('capstan') },
+    ],
   });
   assert.equal(unchanged.notes, unchanged.short);
   assert.ok(unchanged.short.startsWith('### Breaking changes\n'));
@@ -418,21 +435,23 @@ test('release notes: app sections, then the firmware, unchanged or with its comm
   assert.ok(!unchanged.short.includes('new home page'), 'website commits stay out');
   assert.ok(
     unchanged.short.endsWith(
-      '### Firmware\n\nPip firmware 0.1.0 is bundled with this release, unchanged since Kivori 0.1.0.\n',
+      '### Firmware\n\nCapstan firmware 0.1.0 is bundled with this release, unchanged since 0.1.0.\n',
     ),
   );
 
   const changed = releaseNotes({
     ...base,
-    products: [{ name: 'Pip', version: '0.2.0', previous: '0.1.0', dirs: firmwareDirs('pip') }],
-    compareUrl: 'https://github.com/cunilab/Kivori/compare/v0.1.0...v0.2.0',
+    products: [
+      { name: 'Capstan', version: '0.2.0', previous: '0.1.0', dirs: firmwareDirs('capstan') },
+    ],
+    compareUrl: 'https://github.com/cunilab/Solmarin/compare/v0.1.0...v0.2.0',
   });
   const firmware = changed.short.slice(changed.short.indexOf('### Firmware'));
   assert.equal(
     firmware,
     `### Firmware
 
-Pip firmware 0.2.0 is bundled with this release (was 0.1.0).
+Capstan firmware 0.2.0 is bundled with this release (was 0.1.0).
 
 #### Breaking changes
 
@@ -449,13 +468,15 @@ Pip firmware 0.2.0 is bundled with this release (was 0.1.0).
   );
   assert.equal(
     changed.notes,
-    `${changed.short}\n**Full changelog:** https://github.com/cunilab/Kivori/compare/v0.1.0...v0.2.0\n`,
+    `${changed.short}\n**Full changelog:** https://github.com/cunilab/Solmarin/compare/v0.1.0...v0.2.0\n`,
   );
 
   const quiet = releaseNotes({
     ...base,
     commits: parseGitLog(fakeLog([['c', 'chore: x', '', ['Cargo.toml']]])),
-    products: [{ name: 'Pip', version: '0.1.1', previous: '0.1.0', dirs: firmwareDirs('pip') }],
+    products: [
+      { name: 'Capstan', version: '0.1.1', previous: '0.1.0', dirs: firmwareDirs('capstan') },
+    ],
   });
   assert.equal(
     quiet.short,
@@ -463,9 +484,9 @@ Pip firmware 0.2.0 is bundled with this release (was 0.1.0).
 
 ### Firmware
 
-Pip firmware 0.1.1 is bundled with this release (was 0.1.0).
+Capstan firmware 0.1.1 is bundled with this release (was 0.1.0).
 
-No firmware features or fixes are listed since Kivori 0.1.0.
+No firmware features or fixes are listed since 0.1.0.
 `,
   );
 });
@@ -473,41 +494,41 @@ No firmware features or fixes are listed since Kivori 0.1.0.
 test('a first release gets a short note, not the whole history', () => {
   const first = firstReleaseNotes({
     version: '0.1.0',
-    products: [{ display: 'Kivori Pip', version: '0.1.0' }],
-    repo: 'cunilab/Kivori',
+    products: [{ display: 'Solmarin Capstan', version: '0.1.0' }],
+    repo: 'cunilab/Solmarin',
   });
   assert.equal(
     first.short,
     `### First release
 
-Kivori 0.1.0, with Kivori Pip firmware 0.1.0.
+Solmarin 0.1.0, with Solmarin Capstan firmware 0.1.0.
 
-See the [README](https://github.com/cunilab/Kivori/blob/v0.1.0/README.md) for what Kivori does.
+See the [README](https://github.com/cunilab/Solmarin/blob/v0.1.0/README.md) for what Solmarin does.
 `,
   );
   assert.equal(first.notes, first.short, 'no compare link without a previous tag');
   const local = firstReleaseNotes({
     version: '0.1.0',
-    products: [{ display: 'Kivori Pip', version: '0.1.0' }],
+    products: [{ display: 'Solmarin Capstan', version: '0.1.0' }],
   });
-  assert.ok(local.short.includes('See the README for what Kivori does.'));
+  assert.ok(local.short.includes('See the README for what Solmarin does.'));
 });
 
 test('title and names come from the files', () => {
   assert.equal(
-    productName('display_name = "Kivori Pip"\nshort_name = "Pip"\nmodel = "KV-P1"\n'),
-    'Pip',
+    productName('display_name = "Solmarin Capstan"\nshort_name = "Capstan"\nmodel = "SLM-CP"\n'),
+    'Capstan',
   );
-  assert.throws(() => productName('display_name = "Kivori Pip"\n'), /short_name/);
+  assert.throws(() => productName('display_name = "Solmarin Capstan"\n'), /short_name/);
   assert.equal(
-    productDisplayName('display_name = "Kivori Pip"\nshort_name = "Pip"\n'),
-    'Kivori Pip',
+    productDisplayName('display_name = "Solmarin Capstan"\nshort_name = "Capstan"\n'),
+    'Solmarin Capstan',
   );
-  assert.throws(() => productDisplayName('short_name = "Pip"\n'), /display_name/);
+  assert.throws(() => productDisplayName('short_name = "Capstan"\n'), /display_name/);
   assert.throws(() => productName('short_name = ""\n'), /short_name/);
   assert.equal(
-    releaseTitle('0.2.0', [{ name: 'Pip', version: '0.1.0' }]),
-    'Kivori 0.2.0 · Pip firmware 0.1.0',
+    releaseTitle('0.2.0', [{ name: 'Capstan', version: '0.1.0' }]),
+    'Solmarin 0.2.0 · Capstan firmware 0.1.0',
   );
 });
 
@@ -519,8 +540,8 @@ test('latest.json has the Tauri 2 shape', () => {
     notes: 'n',
     pubDate: '2026-10-12T01:02:03Z',
     signature: 'SIG\n',
-    installerName: 'Kivori_0.2.0_x64-setup.exe',
-    repo: 'cunilab/Kivori',
+    installerName: 'Solmarin_0.2.0_x64-setup.exe',
+    repo: 'cunilab/Solmarin',
   });
   assert.deepEqual(m, {
     version: '0.2.0',
@@ -529,7 +550,7 @@ test('latest.json has the Tauri 2 shape', () => {
     platforms: {
       'windows-x86_64': {
         signature: 'SIG',
-        url: 'https://github.com/cunilab/Kivori/releases/download/v0.2.0/Kivori_0.2.0_x64-setup.exe',
+        url: 'https://github.com/cunilab/Solmarin/releases/download/v0.2.0/Solmarin_0.2.0_x64-setup.exe',
       },
     },
   });
@@ -544,13 +565,13 @@ test('Linux updater uses AppImage and merges without losing Windows', () => {
     notes: 'release notes',
     pubDate: '2026-11-01',
     signature: 'sig',
-    repo: 'cunilab/Kivori',
+    repo: 'cunilab/Solmarin',
   };
-  const windows = buildManifest({ ...args, installerName: 'Kivori.exe' });
+  const windows = buildManifest({ ...args, installerName: 'Solmarin.exe' });
   const linux = buildManifest({
     ...args,
     platform: 'linux-x86_64',
-    installerName: 'Kivori_1.2.3_amd64.AppImage',
+    installerName: 'Solmarin_1.2.3_amd64.AppImage',
   });
   const merged = mergeManifests(windows, linux);
   assert.deepEqual(Object.keys(merged.platforms), ['windows-x86_64', 'linux-x86_64']);
@@ -559,11 +580,11 @@ test('Linux updater uses AppImage and merges without losing Windows', () => {
   assert.throws(() => mergeManifests(windows, { ...linux, version: '1.2.4' }), /version mismatch/);
   assert.throws(() => mergeManifests(windows, windows), /duplicate platform/);
   assert.throws(
-    () => buildManifest({ ...args, platform: 'linux-x86_64', installerName: 'Kivori.deb' }),
+    () => buildManifest({ ...args, platform: 'linux-x86_64', installerName: 'Solmarin.deb' }),
     /AppImage/,
   );
   assert.throws(
-    () => buildManifest({ ...args, platform: 'unknown', installerName: 'Kivori.exe' }),
+    () => buildManifest({ ...args, platform: 'unknown', installerName: 'Solmarin.exe' }),
     /unsupported platform/,
   );
 });
@@ -572,7 +593,7 @@ test('updater CLI reads signatures and merges CI platform artifacts', async () =
   const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const dir = mkdtempSync(join(tmpdir(), 'kivori-updater-'));
+  const dir = mkdtempSync(join(tmpdir(), 'solmarin-updater-'));
   try {
     const windows = join(dir, 'windows.json');
     const linux = join(dir, 'linux.json');
@@ -580,8 +601,8 @@ test('updater CLI reads signatures and merges CI platform artifacts', async () =
     const run = (...args) =>
       execFileSync(process.execPath, ['scripts/updater-manifest.mjs', ...args]);
     for (const [platform, filename, out] of [
-      ['windows-x86_64', 'Kivori_1.2.3_x64-setup.exe', windows],
-      ['linux-x86_64', 'Kivori_1.2.3_amd64.AppImage', linux],
+      ['windows-x86_64', 'Solmarin_1.2.3_x64-setup.exe', windows],
+      ['linux-x86_64', 'Solmarin_1.2.3_amd64.AppImage', linux],
     ]) {
       const installer = join(dir, filename);
       writeFileSync(`${installer}.sig`, `${platform}-signature\n`);
@@ -593,7 +614,7 @@ test('updater CLI reads signatures and merges CI platform artifacts', async () =
     assert.equal(manifest.platforms['windows-x86_64'].signature, 'windows-x86_64-signature');
     assert.equal(
       manifest.platforms['linux-x86_64'].url,
-      'https://github.com/cunilab/Kivori/releases/download/v1.2.3/Kivori_1.2.3_amd64.AppImage',
+      'https://github.com/cunilab/Solmarin/releases/download/v1.2.3/Solmarin_1.2.3_amd64.AppImage',
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

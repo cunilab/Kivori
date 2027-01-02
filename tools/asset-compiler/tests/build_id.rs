@@ -1,7 +1,7 @@
-//! The firmware source id (`kivori_asset_compiler::build_id`): a content hash of the committed
+//! The firmware source id (`solmarin_asset_compiler::build_id`): a content hash of the committed
 //! input files, so identical inputs give an identical id whatever the commit.
 
-use kivori_asset_compiler::build_id::{detect, read_inputs, watch_paths, BuildId, ID_DIGITS};
+use solmarin_asset_compiler::build_id::{detect, read_inputs, watch_paths, BuildId, ID_DIGITS};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,7 +10,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("kivori-build-id-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("solmarin-build-id-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Scratch(dir)

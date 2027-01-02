@@ -1,21 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
-  <title>Kivori — keycap companion</title>
-  <desc>A living keycap. #body is the fixed base (side walls and front lip); #cap is the top face with the
-upper wall wedges and the K legend, and moves down on a press while the base stays on the desk. Eye
-groups draw only the LEFT eye inside its crop (88,96 32x40); the compiler reuses it for the right eye.
-Mouth groups draw inside the mouth crop (96,134 48x24). No raster images or external resources.</desc>
+  <title>Asa, the Solmarin starfish</title>
+  <desc>#body is the starfish's deep-blue side, which stays on the desk during a press; only its lower
+part, so that it never shows above a pressed star. #cap is the star with its pale face disc, and moves
+down on a press. Eye groups draw only the LEFT eye inside its crop (88,96 32x40); the compiler reuses
+it for the right eye. Mouth groups draw inside the mouth crop (108,139 24x13). The shapes follow the
+Solmarin brand files. No raster images or external resources.</desc>
   <defs>
+    <clipPath id="lower"><rect x="0" y="109" width="240" height="131"/></clipPath>
+    <!-- the star where a full press puts it: the side never reaches past it -->
+    <mask id="pressed" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+      <g transform="translate(120 140) scale(0.8) translate(-120 -128)">
+        <path d="M120 46 L146 100 L200 104 L164 138 L184 196 L120 170 L56 196 L76 138 L40 104 L94 100 Z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/>
+      </g>
+    </mask>
     <g id="body">
-      <!-- side walls: vertical from the wedge line down, rounded bottom corners -->
-      <path id="walls" d="M44 104 L44 192 Q44 206 58 206 L182 206 Q196 206 196 192 L196 104 Z" fill="#35a87c"/>
-      <!-- front lip under the top face, slanted front corners -->
-      <path id="lip" d="M56 158 L184 158 L190 194 Q189 206 176 206 L64 206 Q51 206 50 194 Z" fill="#4fcf9f"/>
+      <g clip-path="url(#lower)">
+        <g mask="url(#pressed)">
+          <g transform="translate(120 131) scale(0.8) translate(-120 -128)">
+            <path d="M120 46 L146 100 L200 104 L164 138 L184 196 L120 170 L56 196 L76 138 L40 104 L94 100 Z" fill="#2f7fb5" stroke="#2f7fb5" stroke-width="30" stroke-linejoin="round"/>
+          </g>
+        </g>
+      </g>
     </g>
     <g id="cap">
-      <!-- upper walls: leave the top face where its rounded corner ends (y72), curve out to the base edge (x44/196), down past the base top; no stroke so they line up with the base walls exactly -->
-      <path id="wedges" d="M52 72 C50 80 44 84 44 94 L44 116 L196 116 L196 94 C196 84 190 80 188 72 Z" fill="#35a87c"/>
-      <rect id="top" x="52" y="56" width="136" height="112" rx="16" fill="#7df2c4"/>
-      <path id="legend" d="M67 71 L67 89 M79 71 L69 80.5 L79.5 89" fill="none" stroke="#10131a" stroke-opacity="0.8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(120 124) scale(0.8) translate(-120 -128)">
+        <path d="M120 46 L146 100 L200 104 L164 138 L184 196 L120 170 L56 196 L76 138 L40 104 L94 100 Z" fill="#55b4e4" stroke="#55b4e4" stroke-width="30" stroke-linejoin="round"/>
+      </g>
+      <circle cx="120" cy="124" r="38" fill="#86d0f4"/>
     </g>
     <!-- eyes: left eye only, centred at (104,116) -->
     <g id="eyes-booting"><circle cx="104" cy="116" r="4.5" fill="#10131a"/></g>
@@ -39,7 +50,7 @@ Mouth groups draw inside the mouth crop (96,134 48x24). No raster images or exte
     <g id="mouth-strained"><path d="M110.5 147 L115 142 L120 147 L125 142 L129.5 147" fill="none" stroke="#10131a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
     <g id="mouth-muted"><path d="M110 145 L130 145" stroke="#10131a" stroke-width="3.5" stroke-linecap="round"/><path d="M114 141 L114 149 M120 141 L120 149 M126 141 L126 149" stroke="#10131a" stroke-width="2.8" stroke-linecap="round"/></g>
     <g id="mouth-attentive"><circle cx="120" cy="145" r="4" fill="none" stroke="#10131a" stroke-width="3"/></g>
-    <g id="mouth-micmuted"><rect x="109" y="140" width="22" height="11" rx="5" fill="#35a87c" stroke="#10131a" stroke-width="2"/><path d="M114 146 L126 146" stroke="#10131a" stroke-width="2.5" stroke-linecap="round"/></g>
+    <g id="mouth-micmuted"><rect x="109" y="140" width="22" height="11" rx="5" fill="#2f7fb5" stroke="#10131a" stroke-width="2"/><path d="M114 146 L126 146" stroke="#10131a" stroke-width="2.5" stroke-linecap="round"/></g>
   </defs>
   <use href="#body"/>
   <use href="#cap"/>

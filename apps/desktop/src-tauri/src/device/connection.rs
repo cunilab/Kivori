@@ -3,8 +3,8 @@
 //! Identity is authoritative only via the handshake. The raw device id is never exposed above the
 //! transport layer — it is hashed to a short, non-reversible token for the UI and logs.
 
-use kivori_model::{Capabilities, ProtocolVersion};
-use kivori_protocol::{
+use solmarin_model::{Capabilities, ProtocolVersion};
+use solmarin_protocol::{
     evaluate_hello_ack, DeviceId, FirmwareVersion, HandshakeOutcome, Hello, HelloAck,
 };
 

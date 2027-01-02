@@ -32,7 +32,7 @@ export async function getGnomeFocusStatus(): Promise<GnomeFocusStatus> {
     return parse(await invoke<unknown>('get_gnome_focus_status'));
   }
   if (import.meta.env.DEV) return mockStatus();
-  throw new Error('Kivori: the native runtime is unavailable.');
+  throw new Error('Solmarin: the native runtime is unavailable.');
 }
 
 export async function enableGnomeFocus(): Promise<GnomeFocusStatus> {
@@ -48,7 +48,7 @@ export async function enableGnomeFocus(): Promise<GnomeFocusStatus> {
     mockEnabled = true;
     return mockStatus();
   }
-  throw new Error('Kivori: the native runtime is unavailable.');
+  throw new Error('Solmarin: the native runtime is unavailable.');
 }
 
 export async function logoutGnome(): Promise<void> {
@@ -57,7 +57,7 @@ export async function logoutGnome(): Promise<void> {
     return invoke<void>('logout_gnome');
   }
   if (import.meta.env.DEV) return;
-  throw new Error('Kivori: the native runtime is unavailable.');
+  throw new Error('Solmarin: the native runtime is unavailable.');
 }
 
 /** Restrictions apply only on GNOME Wayland; the native dispatcher enforces them too. */

@@ -5,7 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Kivori theme, shared by the desktop app and the website (@kivori/ui). The brand accent is the keycap buddy's green (assets/mascot.svg: top #7df2c4, lip
+ * Solmarin theme, shared by the desktop app and the website (@solmarin/ui). The brand accent is the keycap asa's green (assets/mascot.svg: top #7df2c4, lip
  * #4fcf9f, walls #35a87c) on the device's deep navy #0c101c. Light mode uses a darker green so white
  * text on it stays at WCAG AA (#0f7a56 on white is 5.3:1); dark mode uses the keycap top itself.
  * The --panel-* colors are the device screen's own palette and stay as the firmware draws them.

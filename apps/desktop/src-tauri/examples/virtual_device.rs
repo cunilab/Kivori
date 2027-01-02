@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kivori_desktop::catalog::Catalog;
-use kivori_desktop::ipc::dto::DeviceInternalsDto;
-use kivori_desktop::virtual_device::{Sandbox, Snapshot};
+use solmarin_desktop::catalog::Catalog;
+use solmarin_desktop::ipc::dto::DeviceInternalsDto;
+use solmarin_desktop::virtual_device::{Sandbox, Snapshot};
 
 struct State(Mutex<Sandbox>);
 
@@ -136,7 +136,7 @@ fn smoke(mut sandbox: Sandbox, output: PathBuf) -> Result<(), String> {
     // A live value takes the whole screen as the Volume view: the 270 degree gauge (centre (120, 128),
     // centre line 89 px out, from 5/8 turn clockwise) has a solid accent fill up to the observed 56%
     // (a hollow preview would leave the centre line the track colour) and the track beyond it.
-    let accent = kivori_model::Rgb565::from_rgb888(0x4f, 0xc3, 0xf7).raw();
+    let accent = solmarin_model::Rgb565::from_rgb888(0x4f, 0xc3, 0xf7).raw();
     let on_gauge = |frame: &[u16], fraction: f64| {
         let turns = 5.0 / 8.0 + 0.75 * fraction;
         let angle = turns * std::f64::consts::TAU;
@@ -183,7 +183,7 @@ fn smoke(mut sandbox: Sandbox, output: PathBuf) -> Result<(), String> {
     // What the selected board must read back through the app's own projections: the UI chip token,
     // flash size and silicon revision (the C3 reports one, the RP2040 does not), and the identity's
     // product and board names, which the catalog owns.
-    let board_id = kivori_desktop::virtual_device::virtual_board();
+    let board_id = solmarin_desktop::virtual_device::virtual_board();
     let (chip_model, flash, revision) = match board_id.as_str() {
         "rp2040-zero" => ("rp2040", 2 << 20, None),
         _ => ("esp32c3", 4 << 20, Some((0, 4))),
@@ -199,7 +199,7 @@ fn smoke(mut sandbox: Sandbox, output: PathBuf) -> Result<(), String> {
         return Err(format!("Unexpected device internals: {internals:?}"));
     }
     let product = Catalog::embedded()
-        .product("pip")
+        .product("capstan")
         .ok_or("The simulator product is not in the catalog")?;
     let board = product
         .boards
@@ -226,7 +226,7 @@ fn smoke(mut sandbox: Sandbox, output: PathBuf) -> Result<(), String> {
         ]);
     }
     std::fs::write(output, ppm).map_err(|error| error.to_string())?;
-    println!("PASS KIVORI-VIRTUAL-DEVICE: real firmware handshake, three raw detents (slowest {} ms) → fake volume56, raw press/release → confirmed fake output mute; modelled device internals and identity read back; firmware frame captured. Simulated device/OS, real elapsed time; no physical evidence.", slowest.as_millis());
+    println!("PASS SOLMARIN-VIRTUAL-DEVICE: real firmware handshake, three raw detents (slowest {} ms) → fake volume56, raw press/release → confirmed fake output mute; modelled device internals and identity read back; firmware frame captured. Simulated device/OS, real elapsed time; no physical evidence.", slowest.as_millis());
     Ok(())
 }
 
@@ -272,28 +272,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("too many arguments".into());
     }
     if endurance_smoke {
-        return kivori_desktop::virtual_device::endurance_smoke(&runner).map_err(Into::into);
+        return solmarin_desktop::virtual_device::endurance_smoke(&runner).map_err(Into::into);
     }
     if presence_smoke {
-        return kivori_desktop::virtual_device::presence_smoke(&runner).map_err(Into::into);
+        return solmarin_desktop::virtual_device::presence_smoke(&runner).map_err(Into::into);
     }
     if recovery_smoke {
-        return kivori_desktop::virtual_device::recovery_smoke(&runner).map_err(Into::into);
+        return solmarin_desktop::virtual_device::recovery_smoke(&runner).map_err(Into::into);
     }
     if desktop_smoke {
         let settings = tempfile::tempdir()?;
-        return kivori_desktop::virtual_device::desktop_smoke(&runner, settings.path())
+        return solmarin_desktop::virtual_device::desktop_smoke(&runner, settings.path())
             .map_err(Into::into);
     }
     if connection_smoke {
-        return kivori_desktop::virtual_device::connection_smoke(&runner).map_err(Into::into);
+        return solmarin_desktop::virtual_device::connection_smoke(&runner).map_err(Into::into);
     }
     let sandbox = Sandbox::open(&runner)?;
     if let Some(output) = smoke_output {
         return smoke(sandbox, output).map_err(Into::into);
     }
 
-    let mut context = kivori_desktop::virtual_device::context();
+    let mut context = solmarin_desktop::virtual_device::context();
     context.config_mut().app.windows.clear();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = Arc::new(Mutex::new(None));
@@ -315,7 +315,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "main",
                 tauri::WebviewUrl::App("virtual-device.html".into()),
             )
-            .title("Kivori — Simulated device / Simulated OS")
+            .title("Solmarin — Simulated device / Simulated OS")
             .inner_size(520.0, 720.0)
             .min_inner_size(360.0, 420.0)
             .build()?;

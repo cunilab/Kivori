@@ -137,7 +137,7 @@ pub(super) fn screen_locked() -> bool {
 mod tests {
     use super::*;
 
-    /// Real OS call: `cargo test -p kivori-desktop -- --ignored --nocapture frontmost_app_now`.
+    /// Real OS call: `cargo test -p solmarin-desktop -- --ignored --nocapture frontmost_app_now`.
     #[test]
     #[ignore = "reads the live frontmost app"]
     fn frontmost_app_now() {

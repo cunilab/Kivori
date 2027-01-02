@@ -4,13 +4,13 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { MenuIcon } from 'lucide-react';
 import { useState, type ReactElement } from 'react';
-import { Button } from '@kivori/ui/components/button';
+import { Button } from '@solmarin/ui/components/button';
 import {
   NavigationMenu,
   NavigationMenuItem,
   NavigationMenuLink,
   NavigationMenuList,
-} from '@kivori/ui/components/navigation-menu';
+} from '@solmarin/ui/components/navigation-menu';
 import {
   Sheet,
   SheetContent,
@@ -18,7 +18,7 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@kivori/ui/components/sheet';
+} from '@solmarin/ui/components/sheet';
 import { MAIN_NAV } from '@/lib/nav';
 import { ThemeMenu } from '@/components/theme-menu';
 
@@ -74,7 +74,7 @@ export function SiteNav(): ReactElement {
           </SheetTrigger>
           <SheetContent side="right" className="md:hidden">
             <SheetHeader>
-              <SheetTitle className="font-display text-xl">Kivori</SheetTitle>
+              <SheetTitle className="font-display text-xl">Solmarin</SheetTitle>
               <SheetDescription className="sr-only">Site navigation</SheetDescription>
             </SheetHeader>
             <nav aria-label="Mobile" className="flex flex-col px-4">

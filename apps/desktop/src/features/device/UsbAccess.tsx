@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { ShieldAlert } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@kivori/ui/components/alert';
-import { Button } from '@kivori/ui/components/button';
+import { Alert, AlertDescription, AlertTitle } from '@solmarin/ui/components/alert';
+import { Button } from '@solmarin/ui/components/button';
 import { fixSerialAccess } from '@/lib/ipc';
-import { useSerialAccess } from '@/hooks/use-kivori';
+import { useSerialAccess } from '@/hooks/use-solmarin';
 import { strings } from '@/lib/i18n/strings';
 
 const t = strings.device.usbAccess;
@@ -17,7 +17,7 @@ function reason(error: unknown): string {
 }
 
 /**
- * "Kivori needs permission to use the USB device": shown only while the desktop's last attempt to
+ * "Solmarin needs permission to use the USB device": shown only while the desktop's last attempt to
  * open the device was refused for permission (Linux). With `pkexec` there is one button; without it
  * the same fix is a command to copy. It disappears by itself once the device opens.
  */

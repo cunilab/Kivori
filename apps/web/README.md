@@ -1,6 +1,6 @@
-# kivori-web
+# solmarin-web
 
-The Kivori website: Next.js 16 (App Router) on Cloudflare Workers through `@opennextjs/cloudflare`.
+The Solmarin website: Next.js 16 (App Router) on Cloudflare Workers through `@opennextjs/cloudflare`.
 Brand art is imported from the repo-root `assets/` via the `@brand` alias and is never copied.
 
 ## Commands
@@ -9,12 +9,12 @@ Run from the repo root (or `cd apps/web`).
 
 | Task                                   | Command                                                    |
 | -------------------------------------- | ---------------------------------------------------------- |
-| Dev server (port 3000)                 | `just web-dev` / `bun --filter kivori-web dev`             |
-| Plain Next build (no Cloudflare creds) | `bun --filter kivori-web build`                            |
-| Tests, typecheck                       | `bun --filter kivori-web test` / `... typecheck`           |
+| Dev server (port 3000)                 | `just web-dev` / `bun --filter solmarin-web dev`             |
+| Plain Next build (no Cloudflare creds) | `bun --filter solmarin-web build`                            |
+| Tests, typecheck                       | `bun --filter solmarin-web test` / `... typecheck`           |
 | Preview in the local Workers runtime   | `just web-preview` (serves http://localhost:8787)          |
 | Deploy to Cloudflare                   | `just web-deploy`                                          |
-| Regenerate Worker binding types        | `bun --filter kivori-web cf-typegen` (output is gitignored) |
+| Regenerate Worker binding types        | `bun --filter solmarin-web cf-typegen` (output is gitignored) |
 
 `SITE_URL` sets `metadataBase` and JSON-LD URLs. Production reads it from `vars.SITE_URL` in
 `wrangler.jsonc` (currently `https://kivori-web.andres12holivin.workers.dev`), which CI also passes
@@ -23,12 +23,13 @@ and tests fall back to `http://localhost:3000`.
 
 ## Products and published releases
 
-Kivori is the shared desktop platform. The first device is presented as Kivori KV-P1; its internal
-catalog identity remains `pip`. `scripts/build-product-catalog.mjs` generates the public model/art
+Solmarin is the shared desktop platform. The first device is Solmarin Capstan, model SLM-CP; its
+catalog identity is `capstan`. `scripts/build-product-catalog.mjs` generates the public model/art
 subset from the repository's `products/` catalog before development, builds, tests, and typechecks.
 Join editorial product content by catalog ID. Do not hand-edit `catalog.generated.ts` or put current
 firmware versions in product copy. Product catalog changes also trigger website CI/deployment.
-The old `/products/kivori` URL redirects to `/products/kv-p1`; historic waitlist payloads remain valid.
+Earlier product page addresses redirect to `/products/slm-cp` (`lib/legacy-names.ts`); historic waitlist
+payloads remain valid.
 
 `/download` reads published desktop releases at runtime, so publishing a release does not require
 a website deployment. Stable desktop releases supply the default download; beta releases remain
@@ -106,7 +107,7 @@ passed to the browser; the verification secret stays in the server API route.
 
 The owner has created both account secrets with Workers scope. Deployment credentials need
 permission to bind Secrets Store resources. For API tokens, add **Account → Secrets Store → Edit**
-for the Kivori account; Read does not permit bindings. Dashboard users need Secrets Store Deployer
+for the Solmarin account; Read does not permit bindings. Dashboard users need Secrets Store Deployer
 or Super Administrator. Keep the existing Worker/deployment permissions when updating the token.
 See [Secrets Store access control](https://developers.cloudflare.com/secrets-store/access-control/).
 The configuration declares the bindings, so a dashboard-only binding is not required. An approved
@@ -128,7 +129,7 @@ for local tests. Automated integration tests instead use isolated dummy bindings
 
 ### Local signup and deletion rehearsal
 
-Run `bun --filter kivori-web test lib/waitlist.integration.test.ts` from the repository root.
+Run `bun --filter solmarin-web test lib/waitlist.integration.test.ts` from the repository root.
 This calls the real API route with dummy `example.com` addresses, a disposable local D1 database
 using the committed migration, and mocked Turnstile, rate limiting and analytics. The isolated
 Wrangler configuration disables remote bindings, persistence and environment-file loading.

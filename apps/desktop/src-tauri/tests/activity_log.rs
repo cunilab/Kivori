@@ -2,10 +2,10 @@
 
 use std::sync::{Arc, Barrier};
 
-use kivori_desktop::activity::{ActivityEventKind, ActivityLog, ActivityMetadata};
-use kivori_desktop::ipc::dto;
-use kivori_desktop::ipc::events;
-use kivori_model::ConnectionState;
+use solmarin_desktop::activity::{ActivityEventKind, ActivityLog, ActivityMetadata};
+use solmarin_desktop::ipc::dto;
+use solmarin_desktop::ipc::events;
+use solmarin_model::ConnectionState;
 
 #[test]
 fn activity_log_evicts_oldest_entries_and_returns_chronological_history() {

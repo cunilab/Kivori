@@ -19,7 +19,7 @@ pub struct RunningApp {
     pub name: String,
 }
 
-/// The running apps, Kivori itself and protected or unreadable ones left out, by name.
+/// The running apps, Solmarin itself and protected or unreadable ones left out, by name.
 #[must_use]
 pub fn running_apps() -> Vec<RunningApp> {
     #[cfg(target_os = "macos")]

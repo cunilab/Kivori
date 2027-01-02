@@ -1,6 +1,6 @@
 """Convert canonical renderer PPM exports to PNG and a six-state review sheet (stdlib only).
 
-Run after: cargo run -p kivori-golden-frames --example mascot_review
+Run after: cargo run -p solmarin-golden-frames --example mascot_review
 This only packages renderer output; it does not draw or animate the mascot.
 """
 from pathlib import Path

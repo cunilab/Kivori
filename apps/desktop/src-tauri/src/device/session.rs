@@ -18,17 +18,18 @@ use crate::device::transport::SerialLink;
 use crate::identity::DeviceIdentity;
 use crate::input::DeviceClock;
 use crate::orchestrator::Orchestrator;
-use kivori_model::desk::{
+use solmarin_model::desk::{
     ActionFeedback, ControlLabels, DeskStatus, FeedbackKind, MediaInfo, MicState,
 };
-use kivori_model::internals::DeviceInternals;
-use kivori_model::picker::{HoldActions, ProfileChoices, ProfilePick};
-use kivori_model::{
+use solmarin_model::internals::DeviceInternals;
+use solmarin_model::picker::{HoldActions, ProfileChoices, ProfilePick};
+use solmarin_model::{
     Capabilities, CompanionState, MascotAction, MascotPersonality, ProtocolVersion, SendableState,
 };
-use kivori_protocol::{
-    decode_frame, decode_message, encode_message, evaluate_hello_ack, BuddySettings, BuildInfo,
-    Bye, ByeReason, ControlLabelsUpdate, Feedback, FirmwareVersion, HandshakeOutcome,
+use solmarin_protocol::frame::{handshake_suffixes, HANDSHAKE_WIRE_LIMIT};
+use solmarin_protocol::{
+    decode_frame, decode_message, encode_message, evaluate_hello_ack, AsaSettings, BuildInfo, Bye,
+    ByeReason, ControlLabelsUpdate, DeviceId, Feedback, FirmwareVersion, HandshakeOutcome,
     HeldTurnModeUpdate, Hello, HoldActionsUpdate, InputEvent, InternalsRequest,
     MascotActionApplied, MediaInfoUpdate, Message, MicStateUpdate, Ping, PlayMascotAction,
     Presentation, ProfileChoicesUpdate, ProtoError, SeqClass, SequenceTracker, SetState, Status,
@@ -84,13 +85,14 @@ impl Default for SessionConfig {
                 .union(Capabilities::HOLD_RING_V1)
                 .union(Capabilities::KNOB_HOLD_V1)
                 .union(Capabilities::HELD_TURN_MODE_V1)
-                .union(Capabilities::BUOY_LINK_V1)
-                .union(Capabilities::BUOY_ATTENTION_V1)
-                .union(Capabilities::BUOY_DISPLAYS_V1)
+                .union(Capabilities::BOBBER_LINK_V1)
+                .union(Capabilities::BOBBER_ATTENTION_V1)
+                .union(Capabilities::BOBBER_DISPLAYS_V1)
                 .union(Capabilities::USAGE_SCREEN_V1)
                 .union(Capabilities::USAGE_MEDIA_V1)
                 .union(Capabilities::USAGE_TOKENS_V1)
-                .union(Capabilities::USAGE_LIMIT_STATUS_V1),
+                .union(Capabilities::USAGE_LIMIT_STATUS_V1)
+                .union(Capabilities::USAGE_STEP_V1),
             supported_majors: vec![PROTOCOL_MAJOR],
         }
     }
@@ -132,7 +134,7 @@ pub struct SessionDiagnostics {
 
 /// A display control the board asked for, with the earliest it can have arrived.
 pub type QueuedControl = (
-    kivori_protocol::buoy::displays::Control,
+    solmarin_protocol::bobber::displays::Control,
     Option<std::time::Instant>,
 );
 
@@ -158,12 +160,14 @@ pub struct Session {
     pending_inputs: Vec<InputEvent>,
     /// Picks the device made in its profile picker since the last [`Self::take_profile_picks`].
     pending_picks: Vec<ProfilePick>,
-    pending_buoy_actions: heapless::Vec<kivori_protocol::buoy::Action, 8>,
-    pending_buoy_controls: heapless::Vec<QueuedControl, 8>,
-    usage_screen: Option<kivori_protocol::usage_screen::Report>,
-    discard_disposable_frame: bool,
+    pending_bobber_actions: heapless::Vec<solmarin_protocol::bobber::Action, 8>,
+    pending_bobber_controls: heapless::Vec<QueuedControl, 8>,
+    usage_screen: Option<solmarin_protocol::usage_screen::Report>,
+    tx_needs_delimiter: bool,
     last_mascot_action_applied: Option<MascotActionApplied>,
     connection_generation: u32,
+    last_device: Option<DeviceId>,
+    device_epoch: u64,
     activity: Vec<SessionActivity>,
     /// The caller's host clock (ms) as of the last [`Session::set_host_ms`]; the session has no
     /// clock of its own.
@@ -215,12 +219,14 @@ impl Session {
             negotiated_caps: Capabilities::NONE,
             pending_inputs: Vec::new(),
             pending_picks: Vec::new(),
-            pending_buoy_actions: heapless::Vec::new(),
-            pending_buoy_controls: heapless::Vec::new(),
+            pending_bobber_actions: heapless::Vec::new(),
+            pending_bobber_controls: heapless::Vec::new(),
             usage_screen: None,
-            discard_disposable_frame: false,
+            tx_needs_delimiter: false,
             last_mascot_action_applied: None,
             connection_generation: 0,
+            last_device: None,
+            device_epoch: 0,
             activity: Vec::new(),
             host_ms: 0,
             host_instant: None,
@@ -276,6 +282,8 @@ impl Session {
         };
         let hello = build_hello(self.config.app_version, self.config.capabilities, nonce);
         self.sent_hello = Some(hello);
+        // A previous process may have left part of a frame in the device's input.
+        self.tx_needs_delimiter = true;
         self.send(link, &Message::Hello(hello))?;
         self.observe(ActivityEventKind::ConnectionOpened, None);
         self.observe(ActivityEventKind::HandshakeStarted, None);
@@ -324,7 +332,7 @@ impl Session {
             && (!product
                 .required_capabilities
                 .iter()
-                .any(|cap| cap == "BUOY_LINK_V1")
+                .any(|cap| cap == "BOBBER_LINK_V1")
                 || self
                     .negotiated_caps
                     .contains(Capabilities::MASCOT_INTERACTION))
@@ -332,27 +340,27 @@ impl Session {
 
     /// A confirmed session that can exchange usage, agents and action results.
     #[must_use]
-    pub fn supports_buoy(&self) -> bool {
+    pub fn supports_bobber(&self) -> bool {
         self.identity()
             .and_then(|identity| identity.resolve())
             .is_some_and(|(product, _)| {
                 product
                     .required_capabilities
                     .iter()
-                    .any(|cap| cap == "BUOY_LINK_V1")
+                    .any(|cap| cap == "BOBBER_LINK_V1")
             })
             && self
                 .negotiated_caps
-                .contains(Capabilities::BUOY_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
+                .contains(Capabilities::BOBBER_LINK_V1.union(Capabilities::PRODUCT_IDENTITY_V1))
     }
 
     /// A confirmed session with the 0.7 display extension.
     #[must_use]
-    pub fn supports_buoy_displays(&self) -> bool {
-        self.supports_buoy()
+    pub fn supports_bobber_displays(&self) -> bool {
+        self.supports_bobber()
             && self
                 .negotiated_caps
-                .contains(Capabilities::BUOY_DISPLAYS_V1)
+                .contains(Capabilities::BOBBER_DISPLAYS_V1)
     }
 
     pub fn supports_usage_tokens(&self) -> bool {
@@ -365,16 +373,17 @@ impl Session {
     }
 
     pub fn supports_usage_media(&self) -> bool {
-        self.supports_buoy_displays() && self.negotiated_caps.contains(Capabilities::USAGE_MEDIA_V1)
+        self.supports_bobber_displays()
+            && self.negotiated_caps.contains(Capabilities::USAGE_MEDIA_V1)
     }
 
     /// Sends an optional peak after the normal link work. Never waits for another write slot.
     pub fn send_usage_media_level<L: SerialLink>(&mut self, link: &mut L, peak: u8) {
-        use kivori_protocol::buoy::displays::MediaLevel;
+        use solmarin_protocol::bobber::displays::MediaLevel;
         let Some(session) = self.current_session.filter(|_| self.supports_usage_media()) else {
             return;
         };
-        if self.discard_disposable_frame {
+        if self.tx_needs_delimiter {
             return;
         }
         let mut wire = heapless::Vec::new();
@@ -388,49 +397,49 @@ impl Session {
         {
             if let Some(written) = link.write_disposable(&wire) {
                 self.tx_seq = self.tx_seq.wrapping_add(1);
-                self.discard_disposable_frame = written < wire.len();
+                self.tx_needs_delimiter = written < wire.len();
             }
         }
     }
 
     /// Sends usage display data for the confirmed session. Periodic data uses the same
     /// silent send path as heartbeat and desk status.
-    pub fn send_buoy<L: SerialLink>(
+    pub fn send_bobber<L: SerialLink>(
         &mut self,
         link: &mut L,
         message: &Message,
     ) -> Result<(), SessionError<L::Error>> {
         let nonce = match message {
-            Message::BuoyUsage(msg) => msg.session,
-            Message::BuoyAgents(msg) => msg.session,
-            Message::BuoyTime(msg) => msg.session,
-            Message::BuoyAlert(msg) => msg.session,
-            Message::BuoyResult(msg) => msg.session,
-            Message::BuoySettings(msg) if self.supports_buoy_displays() => msg.session,
-            Message::BuoyUsageDetails(msg) if self.supports_buoy_displays() => msg.session,
-            Message::BuoyMedia(msg) if self.supports_buoy_displays() => msg.session,
-            Message::BuoyLoad(msg) if self.supports_buoy_displays() => msg.session,
-            Message::BuoyWelcome(msg) if self.supports_buoy_displays() => msg.session,
-            Message::BuoyControlResult(msg) if self.supports_buoy_displays() => msg.session,
+            Message::BobberUsage(msg) => msg.session,
+            Message::BobberAgents(msg) => msg.session,
+            Message::BobberTime(msg) => msg.session,
+            Message::BobberAlert(msg) => msg.session,
+            Message::BobberResult(msg) => msg.session,
+            Message::BobberSettings(msg) if self.supports_bobber_displays() => msg.session,
+            Message::BobberUsageDetails(msg) if self.supports_bobber_displays() => msg.session,
+            Message::BobberMedia(msg) if self.supports_bobber_displays() => msg.session,
+            Message::BobberLoad(msg) if self.supports_bobber_displays() => msg.session,
+            Message::BobberWelcome(msg) if self.supports_bobber_displays() => msg.session,
+            Message::BobberControlResult(msg) if self.supports_bobber_displays() => msg.session,
             _ => return Ok(()),
         };
-        if self.supports_buoy() && self.current_session == Some(nonce) {
-            if let Message::BuoyControlResult(mut result) = *message {
+        if self.supports_bobber() && self.current_session == Some(nonce) {
+            if let Message::BobberControlResult(mut result) = *message {
                 if !self.supports_usage_media() {
                     result.status = result.status.for_legacy_media();
-                    return self.send(link, &Message::BuoyControlResult(result));
+                    return self.send(link, &Message::BobberControlResult(result));
                 }
             }
-            if let Message::BuoyResult(result) = *message {
-                use kivori_protocol::buoy::ResultKind;
-                if result.kind == ResultKind::KivoriWaiting
+            if let Message::BobberResult(result) = *message {
+                use solmarin_protocol::bobber::ResultKind;
+                if result.kind == ResultKind::SolmarinWaiting
                     && !self
                         .negotiated_caps
-                        .contains(Capabilities::BUOY_ATTENTION_V1)
+                        .contains(Capabilities::BOBBER_ATTENTION_V1)
                 {
                     return self.send(
                         link,
-                        &Message::BuoyResult(kivori_protocol::buoy::Result {
+                        &Message::BobberResult(solmarin_protocol::bobber::Result {
                             kind: ResultKind::Unavailable,
                             ..result
                         }),
@@ -443,17 +452,17 @@ impl Session {
     }
 
     /// Takes the current connection's requests. A full queue relies on the device's bounded retry.
-    pub fn take_buoy_actions(&mut self) -> heapless::Vec<kivori_protocol::buoy::Action, 8> {
-        std::mem::take(&mut self.pending_buoy_actions)
+    pub fn take_bobber_actions(&mut self) -> heapless::Vec<solmarin_protocol::bobber::Action, 8> {
+        std::mem::take(&mut self.pending_bobber_actions)
     }
 
     /// Takes the current connection's queued Part 2 requests. A request is read some time after it
     /// arrived, so what limits its lifetime counts from the time that comes with it.
-    pub fn take_buoy_controls(&mut self) -> heapless::Vec<QueuedControl, 8> {
-        std::mem::take(&mut self.pending_buoy_controls)
+    pub fn take_bobber_controls(&mut self) -> heapless::Vec<QueuedControl, 8> {
+        std::mem::take(&mut self.pending_bobber_controls)
     }
 
-    pub fn take_usage_screen(&mut self) -> Option<kivori_protocol::usage_screen::Report> {
+    pub fn take_usage_screen(&mut self) -> Option<solmarin_protocol::usage_screen::Report> {
         self.usage_screen.take()
     }
 
@@ -503,7 +512,7 @@ impl Session {
             .contains(Capabilities::MASCOT_INTERACTION)
     }
 
-    /// Whether the device runs the buddy's idle life itself (`IDLE_LIFE_V1`). If so the desktop
+    /// Whether the device runs Asa's idle life itself (`IDLE_LIFE_V1`). If so the desktop
     /// sends it settings and no self-play; otherwise the companion director keeps playing for it.
     #[must_use]
     pub fn supports_idle_life(&self) -> bool {
@@ -528,6 +537,11 @@ impl Session {
     #[must_use]
     pub const fn connection_generation(&self) -> u32 {
         self.connection_generation
+    }
+
+    /// Changes when a verified handshake identifies a different physical device.
+    pub(crate) const fn device_epoch(&self) -> u64 {
+        self.device_epoch
     }
 
     /// Drains observations created while parsing safe session events.
@@ -598,7 +612,7 @@ impl Session {
                 if self.rx.is_empty() && !self.discard_rx {
                     self.drained_at = self.host_instant;
                 }
-                break;
+                return Ok(());
             }
             for &byte in &chunk[..n] {
                 if byte == 0 {
@@ -610,7 +624,8 @@ impl Session {
                     self.rx.clear();
                     self.discard_rx = false;
                 } else if !self.discard_rx {
-                    if self.rx.len() == MAX_WIRE {
+                    let limit = MAX_WIRE + self.sent_hello.map_or(0, |_| HANDSHAKE_WIRE_LIMIT);
+                    if self.rx.len() == limit {
                         self.rx.clear();
                         self.discard_rx = true;
                     } else {
@@ -619,6 +634,9 @@ impl Session {
                 }
             }
         }
+        tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+            buffered_bytes = self.rx.len(), discarding = self.discard_rx,
+            "receive budget reached");
         Ok(())
     }
 
@@ -700,12 +718,12 @@ impl Session {
         Ok(true)
     }
 
-    /// Sends the buddy and display settings the device applies itself. Returns `Ok(false)` without
+    /// Sends Asa and display settings the device applies itself. Returns `Ok(false)` without
     /// writing when there is no session or `IDLE_LIFE_V1` was not negotiated.
     ///
     /// # Errors
     /// [`SessionError::Transport`] if the write fails.
-    pub fn send_buddy_settings<L: SerialLink>(
+    pub fn send_asa_settings<L: SerialLink>(
         &mut self,
         link: &mut L,
         personality: MascotPersonality,
@@ -720,7 +738,7 @@ impl Session {
         }
         self.send(
             link,
-            &Message::BuddySettings(BuddySettings {
+            &Message::AsaSettings(AsaSettings {
                 session,
                 personality,
                 self_play,
@@ -767,6 +785,8 @@ impl Session {
         link: &mut L,
         t_ms: u32,
     ) -> Result<(), SessionError<L::Error>> {
+        tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+            host_ms = t_ms, previous_misses = self.heartbeat.misses(), "ping issued");
         self.heartbeat.on_ping_sent(t_ms);
         self.send(link, &Message::Ping(Ping { t_ms }))
     }
@@ -1046,7 +1066,18 @@ impl Session {
         orchestrator: &mut Orchestrator,
     ) -> Result<(), SessionError<L::Error>> {
         let mut scratch: heapless::Vec<u8, MAX_FRAME> = heapless::Vec::new();
-        match decode_message(packet, &mut scratch, &self.config.supported_majors) {
+        let decoded = decode_message(packet, &mut scratch, &self.config.supported_majors);
+        let decoded = decoded.or_else(|error| {
+            // Older usage firmware could append its ack directly after a partial screen report.
+            let hello = self.sent_hello.ok_or(error)?;
+            handshake_suffixes(packet)
+                .filter_map(|suffix| {
+                    decode_message(suffix, &mut scratch, &self.config.supported_majors).ok()
+                })
+                .find(|(_, msg)| matches!(msg, Message::HelloAck(ack) if ack.nonce_echo == hello.nonce))
+                .ok_or(error)
+        });
+        match decoded {
             Ok((header, message)) => {
                 match self.inbound.classify(header.seq) {
                     SeqClass::Duplicate => return Ok(()),
@@ -1083,10 +1114,21 @@ impl Session {
                 }
             }
             Err(error) => {
+                tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                    encoded_bytes = packet.len(), ?error, "frame rejected");
                 let mut header_scratch: heapless::Vec<u8, MAX_FRAME> = heapless::Vec::new();
                 let safe_header = decode_frame(packet, &mut header_scratch)
                     .ok()
                     .map(|(header, _)| header);
+                // An intact frame this app cannot read still comes from a live device. Only a
+                // device with the usage link counts: it sends nothing outside a session, while
+                // others go on sending health after a restart that ended it.
+                if matches!(error, ProtoError::Postcard)
+                    && safe_header.is_some()
+                    && self.supports_bobber()
+                {
+                    self.heartbeat.on_activity();
+                }
                 self.diagnostics.malformed_frames =
                     self.diagnostics.malformed_frames.saturating_add(1);
                 self.observe(
@@ -1112,6 +1154,10 @@ impl Session {
     ) -> Result<(), SessionError<L::Error>> {
         match message {
             Message::HelloAck(ack) => {
+                tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                    host_ms = self.host_ms, firmware_major = ack.firmware_version.major,
+                    firmware_minor = ack.firmware_version.minor,
+                    firmware_patch = ack.firmware_version.patch, "hello ack received");
                 let Some(sent) = self.sent_hello else {
                     return Ok(()); // unsolicited HelloAck — ignore
                 };
@@ -1123,6 +1169,10 @@ impl Session {
                     &self.config.supported_majors,
                 ) {
                     HandshakeOutcome::Compatible(ready) => {
+                        if self.last_device != Some(ack.device_id) {
+                            self.last_device = Some(ack.device_id);
+                            self.device_epoch += 1;
+                        }
                         // Session identity is scoped to this connection: the nonce we sent becomes
                         // the current session only once the handshake is accepted.
                         self.current_session = Some(sent.nonce);
@@ -1173,6 +1223,9 @@ impl Session {
                 }
             }
             Message::Pong(pong) => {
+                tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                    host_ms = self.host_ms, ping_ms = pong.t_ms_echo, device_ms = pong.uptime_ms,
+                    misses = self.heartbeat.misses(), "pong received");
                 self.heartbeat.on_pong(pong.t_ms_echo, self.host_ms);
                 self.diagnostics.last_pong = Some((std::time::Instant::now(), pong.uptime_ms));
                 self.device_clock
@@ -1207,19 +1260,29 @@ impl Session {
                 );
             }
             Message::Health(health) => self.diagnostics.free_bytes = Some(health.free_bytes),
-            Message::Diagnostic(diagnostic) => self.observe(
-                device_diagnostic_kind(diagnostic.code),
-                Some(ActivityMetadata::DeviceDiagnostic {
-                    category: diagnostic.category,
-                    code: diagnostic.code,
-                }),
-            ),
+            Message::Diagnostic(diagnostic) => {
+                if let Some((metric, value)) =
+                    solmarin_protocol::frame_timing::Metric::decode(diagnostic)
+                        .filter(|_| self.supports_bobber())
+                {
+                    tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                        ?metric, value, "device frame timing");
+                } else {
+                    self.observe(
+                        device_diagnostic_kind(diagnostic.code),
+                        Some(ActivityMetadata::DeviceDiagnostic {
+                            category: diagnostic.category,
+                            code: diagnostic.code,
+                        }),
+                    );
+                }
+            }
             Message::Error(error) => {
                 self.diagnostics.device_errors = self.diagnostics.device_errors.saturating_add(1);
                 self.observe(
                     match error.category {
-                        kivori_protocol::ErrorCategory::Busy => ActivityEventKind::DeviceBusy,
-                        kivori_protocol::ErrorCategory::Timeout => {
+                        solmarin_protocol::ErrorCategory::Busy => ActivityEventKind::DeviceBusy,
+                        solmarin_protocol::ErrorCategory::Timeout => {
                             ActivityEventKind::DeviceTimedOut
                         }
                         _ => ActivityEventKind::DeviceError,
@@ -1263,6 +1326,9 @@ impl Session {
                     && self.current_session == Some(report.session)
                     && self.identity.is_none() =>
             {
+                if self.supports_bobber() {
+                    self.heartbeat.on_activity();
+                }
                 let identity = DeviceIdentity::from_wire(&report);
                 self.identity = Some(identity);
                 self.transmit_set_state(link, orchestrator.resync_state())?;
@@ -1275,22 +1341,29 @@ impl Session {
             {
                 self.build = Some(report);
             }
-            Message::BuoyAction(action)
-                if self.current_session == Some(action.session) && self.supports_buoy() =>
+            Message::BobberAction(action)
+                if self.current_session == Some(action.session) && self.supports_bobber() =>
             {
-                let _ = self.pending_buoy_actions.push(action);
+                self.heartbeat.on_activity();
+                let _ = self.pending_bobber_actions.push(action);
             }
-            Message::BuoyControl(control)
+            Message::BobberControl(control)
                 if self.current_session == Some(control.session)
-                    && self.supports_buoy_displays() =>
+                    && self.supports_bobber_displays() =>
             {
-                let _ = self.pending_buoy_controls.push((control, self.drained_at));
+                self.heartbeat.on_activity();
+                let _ = self
+                    .pending_bobber_controls
+                    .push((control, self.drained_at));
             }
             Message::UsageScreen(report)
                 if self.current_session == Some(report.session)
                     && self.negotiated_caps.contains(Capabilities::USAGE_SCREEN_V1)
-                    && self.supports_buoy_displays() =>
+                    && self.supports_bobber_displays() =>
             {
+                self.heartbeat.on_activity();
+                tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                    host_ms = self.host_ms, device_ms = report.drawn_ms, "screen report received");
                 self.usage_screen = Some(report);
             }
             // The device is ending the session: no connection, no session identity.
@@ -1306,7 +1379,7 @@ impl Session {
     }
 
     fn supports_input(&self, event: &InputEvent) -> bool {
-        use kivori_protocol::{ControlId, InputKind};
+        use solmarin_protocol::{ControlId, InputKind};
         let caps = self.effective_caps();
         caps.contains(Capabilities::PHYSICAL_INPUT_V1)
             && match event.control {
@@ -1349,10 +1422,10 @@ impl Session {
         link: &mut L,
         message: &Message,
     ) -> Result<(), SessionError<L::Error>> {
-        if self.discard_disposable_frame {
-            // Close a partial COBS packet before sending the next required frame.
+        if self.tx_needs_delimiter {
+            // Close a partial COBS packet before sending the next required frame or opening.
             match link.write(&[0]) {
-                Ok(1) => self.discard_disposable_frame = false,
+                Ok(1) => self.tx_needs_delimiter = false,
                 Ok(_) => {
                     self.clear_session_identity();
                     return Err(SessionError::WriteZero);
@@ -1375,21 +1448,42 @@ impl Session {
             self.clear_session_identity();
             return Err(SessionError::Encoding);
         }
+        let sequence = self.tx_seq;
         self.tx_seq = self.tx_seq.wrapping_add(1);
+        let kind = match message {
+            Message::Hello(_) => Some("hello"),
+            Message::Ready(_) => Some("ready"),
+            Message::Ping(_) => Some("ping"),
+            Message::BobberUsage(_) => Some("usage"),
+            Message::BobberUsageDetails(_) => Some("usage details"),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                sequence, kind, encoded_bytes = wire.len(), "frame write started");
+        }
         let mut sent = 0;
         while sent < wire.len() {
             let n = match link.write(&wire[sent..]) {
                 Ok(n) => n,
                 Err(error) => {
+                    tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                        sequence, sent, encoded_bytes = wire.len(), "frame write failed");
                     self.clear_session_identity();
                     return Err(SessionError::Transport(error));
                 }
             };
             if n == 0 {
+                tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                    sequence, sent, encoded_bytes = wire.len(), "frame write stopped");
                 self.clear_session_identity();
                 return Err(SessionError::WriteZero);
             }
             sent += n;
+        }
+        if let Some(kind) = kind {
+            tracing::trace!(target: "solmarin_link", generation = self.connection_generation,
+                sequence, kind, "frame write finished");
         }
         Ok(())
     }
@@ -1401,8 +1495,8 @@ impl Session {
         self.negotiated_caps = Capabilities::NONE;
         self.pending_inputs.clear();
         self.pending_picks.clear();
-        self.pending_buoy_actions.clear();
-        self.pending_buoy_controls.clear();
+        self.pending_bobber_actions.clear();
+        self.pending_bobber_controls.clear();
         self.usage_screen = None;
         self.rx.clear();
         self.discard_rx = false;
@@ -1467,7 +1561,7 @@ mod tests {
 
     use super::*;
     use crate::device::nonce::FixedNonceSource;
-    use kivori_protocol::HelloAck;
+    use solmarin_protocol::HelloAck;
 
     struct NullLink;
 
@@ -1534,6 +1628,44 @@ mod tests {
     }
 
     #[test]
+    fn only_a_different_device_starts_a_new_epoch() {
+        let mut session = Session::with_nonce_source(
+            SessionConfig::default(),
+            Box::new(FixedNonceSource::new(vec![7, 8, 9])),
+        );
+        let mut link = NullLink;
+        let mut manager = ConnectionManager::new();
+        let mut orchestrator = Orchestrator::new();
+        let mut epochs = Vec::new();
+        for (nonce_echo, device) in [(7, 1), (8, 1), (9, 2)] {
+            session.open(&mut link, &mut manager).expect("open");
+            let ack = HelloAck {
+                device_caps: Capabilities::NONE,
+                device_id: [device; 16],
+                firmware_version: FirmwareVersion {
+                    major: 0,
+                    minor: 1,
+                    patch: 6,
+                },
+                nonce_echo,
+            };
+            session
+                .handle_message(
+                    ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR),
+                    Message::HelloAck(ack),
+                    &mut link,
+                    &mut manager,
+                    &mut orchestrator,
+                )
+                .expect("handle_message");
+            assert_eq!(session.current_session(), Some(nonce_echo));
+            epochs.push(session.device_epoch());
+        }
+        assert_eq!(epochs[0], epochs[1]);
+        assert_ne!(epochs[1], epochs[2]);
+    }
+
+    #[test]
     fn a_pong_teaches_the_device_clock_and_a_new_connection_forgets_it() {
         let mut session = Session::with_nonce_source(
             SessionConfig::default(),
@@ -1548,7 +1680,7 @@ mod tests {
         session
             .handle_message(
                 ProtocolVersion::new(PROTOCOL_MAJOR, PROTOCOL_MINOR),
-                Message::Pong(kivori_protocol::Pong {
+                Message::Pong(solmarin_protocol::Pong {
                     t_ms_echo: 1_000,
                     uptime_ms: 5_020,
                 }),
@@ -1604,7 +1736,7 @@ mod tests {
         assert_eq!(session.diagnostics().free_bytes, None);
         deliver(
             &mut session,
-            Message::Health(kivori_protocol::Health {
+            Message::Health(solmarin_protocol::Health {
                 free_bytes: 123_456,
             }),
             &mut link,
@@ -1623,7 +1755,7 @@ mod tests {
         session.set_host_ms(1_025);
         deliver(
             &mut session,
-            Message::Pong(kivori_protocol::Pong {
+            Message::Pong(solmarin_protocol::Pong {
                 t_ms_echo: 1_000,
                 uptime_ms: 77_000,
             }),
@@ -1644,8 +1776,8 @@ mod tests {
         let (mut session, mut link, mut manager, mut orchestrator) = fixtures();
         deliver(
             &mut session,
-            Message::Error(kivori_protocol::ErrorReport {
-                category: kivori_protocol::ErrorCategory::Busy,
+            Message::Error(solmarin_protocol::ErrorReport {
+                category: solmarin_protocol::ErrorCategory::Busy,
                 code: 1,
             }),
             &mut link,

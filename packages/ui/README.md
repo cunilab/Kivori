@@ -1,4 +1,4 @@
-# @kivori/ui
+# @solmarin/ui
 
 Shared shadcn/ui setup (style `base-nova`, built on Base UI) for the desktop app and the website.
 It follows shadcn's monorepo layout: components, hooks, `cn` and the theme live here; each app has
@@ -16,17 +16,17 @@ source only (no build step) and expects React 19.
 
 ```css
 /* app stylesheet */
-@import '@kivori/ui/globals.css';
+@import '@solmarin/ui/globals.css';
 @source '../../../packages/ui/src'; /* adjust the relative path */
 ```
 
 ```tsx
-import { Button } from '@kivori/ui/components/button';
-import { cn } from '@kivori/ui/lib/utils';
+import { Button } from '@solmarin/ui/components/button';
+import { cn } from '@solmarin/ui/lib/utils';
 ```
 
 - Desktop (Vite): `resolve.dedupe: ['react', 'react-dom']`.
-- Web (Next): `transpilePackages: ['@kivori/ui']`.
+- Web (Next): `transpilePackages: ['@solmarin/ui']`.
 - App-only components stay in the app. `Toaster` takes `theme` as a prop; the package has no theme state.
 
 ## Adding a component

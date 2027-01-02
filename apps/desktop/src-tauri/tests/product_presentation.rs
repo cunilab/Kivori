@@ -1,7 +1,7 @@
 //! Catalog presentation is current-session metadata, not capability authorization or diagnostics.
-use kivori_desktop::catalog::Catalog;
-use kivori_desktop::identity::{DeviceIdentity, IdentitySource};
-use kivori_desktop::ipc::dto::{
+use solmarin_desktop::catalog::Catalog;
+use solmarin_desktop::identity::{DeviceIdentity, IdentitySource};
+use solmarin_desktop::ipc::dto::{
     initial_status, product_presentation_dto, ConnectionStatusDto, DeviceInfoDto,
     ProtocolVersionDto,
 };
@@ -25,7 +25,7 @@ fn status() -> ConnectionStatusDto {
 fn fake_product_presentation_comes_from_its_own_catalog_metadata() {
     let catalog = Catalog::parse(
         "[products]\nfixture = 42\n[boards]\ntest-board = 9\n",
-        &[("fixture", "display_name = 'Test dial'\nshort_name = 'Dial'\nmodel = 'KV-T2'\nimage = 'unit.png'\nrequired_capabilities = []\n[boards.test-board]\ndisplay_name = 'Test board'\nflash = 'uf2'\nusb = []\n[boards.test-board.firmware]\ncrate = 'test-firmware'\nartifact = 'test-image'\nmin_protocol = '0.1'\n")],
+        &[("fixture", "display_name = 'Test dial'\nshort_name = 'Dial'\nmodel = 'SLM-T2'\nimage = 'unit.png'\nrequired_capabilities = []\n[boards.test-board]\ndisplay_name = 'Test board'\nflash = 'uf2'\nusb = []\n[boards.test-board.firmware]\ncrate = 'test-firmware'\nartifact = 'test-image'\nmin_protocol = '0.1'\n")],
     ).unwrap();
     let product = catalog.product("fixture").unwrap();
     let mut without_art = product.clone();
@@ -35,7 +35,7 @@ fn fake_product_presentation_comes_from_its_own_catalog_metadata() {
     assert_eq!(
         serde_json::to_value(dto).unwrap(),
         serde_json::json!({
-            "displayName": "Test dial", "model": "KV-T2", "art": "fixture", "controlLayout": null,
+            "displayName": "Test dial", "model": "SLM-T2", "art": "fixture", "controlLayout": null,
             "desktopFeatures": [], "recognitionHint": null
         })
     );
@@ -54,11 +54,11 @@ fn known_and_legacy_identities_get_presentation_without_authorizing_features() {
         };
         let dto = status().with_identity(Some(identity));
         let presentation = dto.device.unwrap().presentation.unwrap();
-        assert_eq!(presentation.display_name, "Kivori Pip");
-        assert_eq!(presentation.model, "KV-P1");
+        assert_eq!(presentation.display_name, "Solmarin Capstan");
+        assert_eq!(presentation.model, "SLM-CP");
         assert_eq!(
             presentation.control_layout,
-            Some(kivori_desktop::catalog::ControlLayout::RotaryThreeButton)
+            Some(solmarin_desktop::catalog::ControlLayout::RotaryThreeButton)
         );
         assert!(dto.capabilities.is_empty());
     }

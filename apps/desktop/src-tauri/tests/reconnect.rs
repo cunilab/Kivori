@@ -1,11 +1,11 @@
 //! Reconnect backoff + within-process desired-state resync tests (T087; FR-008/009/010; US3).
 
-use kivori_desktop::device::connection::ConnectedDevice;
-use kivori_desktop::device::fsm::{ConnectionManager, ManagerEvent};
-use kivori_desktop::device::reconnect::{base_delay_ms, with_jitter, Backoff, BASE_MS, MAX_MS};
-use kivori_desktop::orchestrator::Orchestrator;
-use kivori_model::{ConnectionState, ProtocolVersion, SendableState};
-use kivori_protocol::{FirmwareVersion, PROTOCOL_MAJOR, PROTOCOL_MINOR};
+use solmarin_desktop::device::connection::ConnectedDevice;
+use solmarin_desktop::device::fsm::{ConnectionManager, ManagerEvent};
+use solmarin_desktop::device::reconnect::{base_delay_ms, with_jitter, Backoff, BASE_MS, MAX_MS};
+use solmarin_desktop::orchestrator::Orchestrator;
+use solmarin_model::{ConnectionState, ProtocolVersion, SendableState};
+use solmarin_protocol::{FirmwareVersion, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 
 fn device() -> ConnectedDevice {
     ConnectedDevice {

@@ -1,13 +1,13 @@
 //! macOS sleep/wake and lock/unlock, as [`HostEvent`]s (M3 S2).
 //!
 //! Sleep comes from IOKit's `IORegisterForSystemPower` (hand-declared C FFI, like the CoreAudio
-//! code): a `kivori-power` thread owns the notification port and runs its CFRunLoop. On
+//! code): a `solmarin-power` thread owns the notification port and runs its CFRunLoop. On
 //! `kIOMessageSystemWillSleep` the callback sends `Suspending` with an ack channel, waits at most
 //! [`SUSPEND_ACK_BUDGET`] for the device thread to write its goodbye, then calls
 //! `IOAllowPowerChange` so the Mac can sleep. NSWorkspace observers were rejected: they need
 //! runtime-built ObjC classes or blocks and this crate has no objc dependency.
 //!
-//! Lock has no IOKit notification, so a `kivori-lock` thread polls `CGSSessionScreenIsLocked`
+//! Lock has no IOKit notification, so a `solmarin-lock` thread polls `CGSSessionScreenIsLocked`
 //! (the same read the foreground classifier uses) at 4 Hz while a display needs it.
 
 use std::ffi::c_void;
@@ -91,7 +91,7 @@ const fn react(message: u32) -> PowerReaction {
     }
 }
 
-/// Owned by the `kivori-power` thread, reached from the callback through `refcon`.
+/// Owned by the `solmarin-power` thread, reached from the callback through `refcon`.
 struct PowerContext {
     tx: Sender<HostSignal>,
     /// The `io_connect_t` `IORegisterForSystemPower` returned; set once, before the run loop starts.
@@ -191,7 +191,7 @@ pub fn start(tx: Sender<HostSignal>) -> Result<HostEventsGuard, HostEventsError>
     let power_tx = tx.clone();
     let power_stop = Arc::clone(&stop);
     std::thread::Builder::new()
-        .name("kivori-power".to_string())
+        .name("solmarin-power".to_string())
         .spawn(move || power_thread(power_tx, &power_stop, &ready_tx))
         .map_err(|error| HostEventsError::Unavailable(error.to_string()))?;
     match ready_rx.recv() {
@@ -206,7 +206,7 @@ pub fn start(tx: Sender<HostSignal>) -> Result<HostEventsGuard, HostEventsError>
 
     let lock_stop = Arc::clone(&stop);
     let lock_thread = std::thread::Builder::new()
-        .name("kivori-lock".to_string())
+        .name("solmarin-lock".to_string())
         .spawn(move || {
             let mut was_locked = false;
             while !lock_stop.load(Ordering::SeqCst) {

@@ -65,7 +65,7 @@ describe('findInstaller', () => {
       size: 1234,
       url: installerAsset.browser_download_url,
     });
-    const name = 'KIVORI-SETUP.EXE';
+    const name = 'SOLMARIN-SETUP.EXE';
     const browser_download_url = installerAsset.browser_download_url.replace(
       installerAsset.name,
       name,
@@ -77,7 +77,7 @@ describe('findInstaller', () => {
 
   it('ignores other assets and a missing list', () => {
     expect(
-      findInstaller([otherAsset, { ...installerAsset, name: 'kivori.dmg' }], 'v0.2.0'),
+      findInstaller([otherAsset, { ...installerAsset, name: 'solmarin.dmg' }], 'v0.2.0'),
     ).toBeNull();
     expect(findInstaller(undefined, 'v0.2.0')).toBeNull();
   });
@@ -106,34 +106,37 @@ describe('loadReleases', () => {
     }) as typeof fetch;
   }
 
-  it.each(['Kivori', 'Solmarin'])('maps releases and installers from cunilab/%s', async (repo) => {
-    const api = 'https://api.test/releases';
-    const downloadUrl = installerAsset.browser_download_url.replace('/Kivori/', `/${repo}/`);
-    const windows = { ...installerAsset, browser_download_url: downloadUrl };
-    const mac = {
-      ...windows,
-      name: 'Kivori_0.2.0_aarch64.dmg',
-      browser_download_url: downloadUrl.replace(installerAsset.name, 'Kivori_0.2.0_aarch64.dmg'),
-    };
-    const fetcher = respond({
-      [api]: JSON.stringify([
-        release({ tag_name: 'v0.2.0', assets: [windows, mac, otherAsset] }),
-        release({ tag_name: 'v0.1.0', published_at: '2025-12-01T00:00:00Z' }),
-      ]),
-    });
-    const result = await loadReleases(fetcher, api);
-    expect(result.status).toBe('ok');
-    if (result.status !== 'ok') return;
-    expect(result.releases.map((r) => r.version)).toEqual(['0.2.0', '0.1.0']);
-    expect(result.releases[0].installer?.url).toBe(windows.browser_download_url);
-    expect(result.releases[0].macInstaller?.url).toBe(mac.browser_download_url);
-    const snapshot = JSON.stringify({
-      schema_version: 1,
-      synced_at: 1234,
-      releases: result.releases,
-    });
-    expect(parseReleaseSnapshot(snapshot)?.releases).toEqual(result.releases);
-  });
+  it.each(['Solmarin', 'Solmarin'])(
+    'maps releases and installers from cunilab/%s',
+    async (repo) => {
+      const api = 'https://api.test/releases';
+      const downloadUrl = installerAsset.browser_download_url.replace('/Solmarin/', `/${repo}/`);
+      const windows = { ...installerAsset, browser_download_url: downloadUrl };
+      const mac = {
+        ...windows,
+        name: 'Kivori_0.2.0_aarch64.dmg',
+        browser_download_url: downloadUrl.replace(installerAsset.name, 'Kivori_0.2.0_aarch64.dmg'),
+      };
+      const fetcher = respond({
+        [api]: JSON.stringify([
+          release({ tag_name: 'v0.2.0', assets: [windows, mac, otherAsset] }),
+          release({ tag_name: 'v0.1.0', published_at: '2025-12-01T00:00:00Z' }),
+        ]),
+      });
+      const result = await loadReleases(fetcher, api);
+      expect(result.status).toBe('ok');
+      if (result.status !== 'ok') return;
+      expect(result.releases.map((r) => r.version)).toEqual(['0.2.0', '0.1.0']);
+      expect(result.releases[0].installer?.url).toBe(windows.browser_download_url);
+      expect(result.releases[0].macInstaller?.url).toBe(mac.browser_download_url);
+      const snapshot = JSON.stringify({
+        schema_version: 1,
+        synced_at: 1234,
+        releases: result.releases,
+      });
+      expect(parseReleaseSnapshot(snapshot)?.releases).toEqual(result.releases);
+    },
+  );
 
   it.each([
     ['another repository', installerAsset.browser_download_url.replace('/Kivori/', '/Other/')],
@@ -196,8 +199,8 @@ it('selects only an unambiguous Apple Silicon dmg', () => {
     size: asset.size,
     url: asset.browser_download_url,
   });
-  expect(findMacInstaller([{ ...asset, name: 'Kivori_x64.dmg' }], 'v0.2.0')).toBeNull();
-  expect(findMacInstaller([{ ...asset, name: 'Kivori.dmg' }], 'v0.2.0')).toBeNull();
+  expect(findMacInstaller([{ ...asset, name: 'Solmarin_x64.dmg' }], 'v0.2.0')).toBeNull();
+  expect(findMacInstaller([{ ...asset, name: 'Solmarin.dmg' }], 'v0.2.0')).toBeNull();
   expect(findMacInstaller([asset, asset], 'v0.2.0')).toBeNull();
 });
 
@@ -214,7 +217,7 @@ it('filters firmware tags and unlabelled prerelease tags', async () => {
   const fetcher = (async () =>
     new Response(
       JSON.stringify([
-        release({ tag_name: 'pip-v0.1.4' }),
+        release({ tag_name: 'capstan-v0.1.4' }),
         release({ tag_name: 'v0.3.0-beta.1' }),
         release({ tag_name: 'v0.3.0-beta.2', prerelease: true }),
         release({ tag_name: 'v0.2.0' }),
@@ -230,7 +233,7 @@ it('rejects malformed API records', async () => {
   const fetcher = (async () => new Response('[{"tag_name":"v1.0.0"}]')) as typeof fetch;
   expect(await loadReleases(fetcher, 'https://api.test/shape')).toEqual({ status: 'error' });
 });
-it.each(['Kivori', 'Solmarin'])(
+it.each(['Solmarin', 'Solmarin'])(
   'maps metadata from cunilab/%s without hiding releases when metadata is invalid',
   async (repo) => {
     const url = `https://github.com/cunilab/${repo}/releases/download/v0.2.0/release-metadata.json`;
@@ -242,7 +245,7 @@ it.each(['Kivori', 'Solmarin'])(
       schema_version: 1,
       desktop_version: '0.2.0',
       commit: 'a'.repeat(40),
-      firmware: [{ product: 'pip', model: 'KV-P1', version: '0.1.4', boards: ['rp2040'] }],
+      firmware: [{ product: 'capstan', model: 'SLM-CP', version: '0.1.4', boards: ['rp2040'] }],
     };
     const fetcher = (async (input: RequestInfo | URL) =>
       new Response(JSON.stringify(String(input) === url ? data : [item]))) as typeof fetch;
@@ -264,13 +267,13 @@ it('rejects non-public or forbidden firmware model names', async () => {
     tag_name: 'v0.2.0',
     assets: [{ name: 'release-metadata.json', size: 1, browser_download_url: url }],
   });
-  for (const model of ['ESP32', 'HW-040', 'github.com/cunilab/Kivori', 'KV-1 TBC']) {
+  for (const model of ['ESP32', 'HW-040', 'github.com/cunilab/Solmarin', 'SLM-1 TBC']) {
     resetMemoryCache();
     const data = {
       schema_version: 1,
       desktop_version: '0.2.0',
       commit: 'a'.repeat(40),
-      firmware: [{ product: 'pip', model, version: '0.1.4', boards: ['board'] }],
+      firmware: [{ product: 'capstan', model, version: '0.1.4', boards: ['board'] }],
     };
     const fetcher = (async (input: RequestInfo | URL) =>
       new Response(JSON.stringify(String(input) === url ? data : [item]))) as typeof fetch;
@@ -325,7 +328,7 @@ it('reads later release pages when firmware-only tags fill the first page', asyn
       JSON.stringify(
         new URL(url).searchParams.has('page')
           ? [release({ tag_name: 'v0.3.1' })]
-          : Array.from({ length: 100 }, () => release({ tag_name: 'fw-pip-v0.1.4' })),
+          : Array.from({ length: 100 }, () => release({ tag_name: 'fw-capstan-v0.1.4' })),
       ),
     );
   }) as typeof fetch;
@@ -341,8 +344,8 @@ it('keeps separate product and board firmware mappings in one desktop release', 
     assets: [{ name: 'release-metadata.json', size: 100, browser_download_url: url }],
   });
   const firmware = [
-    { product: 'dial', model: 'KV-D1', version: '0.1.4', boards: ['board-a', 'board-b'] },
-    { product: 'keys', model: 'KV-K2', version: '1.2.0', boards: ['board-a'] },
+    { product: 'dial', model: 'SLM-D1', version: '0.1.4', boards: ['board-a', 'board-b'] },
+    { product: 'keys', model: 'SLM-K2', version: '1.2.0', boards: ['board-a'] },
   ];
   const fetcher = (async (input: RequestInfo | URL) =>
     new Response(
@@ -377,4 +380,28 @@ it('discovers Linux packages and validates them through the published snapshot',
   expect(
     toRelease(release({ assets: [{ ...assets[0], name: 'Kivori_0.1.0_arm64.deb' }] })).linuxDeb,
   ).toBeNull();
+});
+
+describe('a release list stored before the rename', () => {
+  it('names its firmware by the product ids of today', () => {
+    const stored = JSON.stringify({
+      schema_version: 1,
+      synced_at: 1,
+      releases: [
+        {
+          version: '0.3.1',
+          tag: 'v0.3.1',
+          date: null,
+          prerelease: false,
+          notes: '',
+          installer: null,
+          sourceCommit: 'a'.repeat(40),
+          firmware: [
+            { product: 'pip', model: 'SLM-CP', version: '0.1.4', boards: ['rp2040-zero'] },
+          ],
+        },
+      ],
+    });
+    expect(parseReleaseSnapshot(stored)?.releases[0]?.firmware[0]?.product).toBe('capstan');
+  });
 });

@@ -1,6 +1,6 @@
-@import '@kivori/ui/globals.css';
+@import '@solmarin/ui/globals.css';
 
-/* The startup splash: the buddy, the version, one status line and an indeterminate sweep. Colours
+/* The startup splash: Asa, the version, one status line and an indeterminate sweep. Colours
    are the shared theme tokens, so it follows the same light/dark choice as the app. */
 html,
 body {
@@ -28,7 +28,7 @@ body {
   opacity: 0;
 }
 
-.buddy {
+.asa {
   width: 96px;
   height: 96px;
   animation: splash-float 3s ease-in-out infinite;
@@ -81,7 +81,7 @@ body {
 
 /* Still: no float, no sweep, and no fade. The sweep bar becomes a plain, full-width line. */
 @media (prefers-reduced-motion: reduce) {
-  .buddy,
+  .asa,
   .sweep {
     animation: none;
   }

@@ -4,14 +4,14 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use kivori_desktop::config::{
+use solmarin_desktop::config::{
     ActionSpec, ConfigError, ConfigFile, ConfigNotice, ConfigStore, DisplaySettings, Intensity,
     MacroSpec, ProfileId, ProfileOverride, SecondaryView, SlotSpec, StepSpec, View,
 };
 
 #[test]
 fn v1_migrates_and_a_stored_hold_rotate_pair_is_read_ignored_and_dropped_on_the_next_save() {
-    use kivori_desktop::config::ProfileRef;
+    use solmarin_desktop::config::ProfileRef;
     let dir = tempfile::tempdir().unwrap();
     let mut original = serde_json::to_value(ConfigFile::default()).unwrap();
     original["version"] = 1.into();
@@ -64,8 +64,8 @@ fn changed(store: &ConfigStore) -> ConfigFile {
             secondary_view: SecondaryView::Cycle,
             brightness: 2,
         };
-        file.buddy.reactions = false;
-        file.buddy.intensity = Intensity::High;
+        file.asa.reactions = false;
+        file.asa.intensity = Intensity::High;
     })
 }
 
@@ -256,7 +256,7 @@ fn the_file_uses_the_documented_shape() {
             "customProfiles": [],
             "macros": [],
             "display": { "defaultView": "clock", "secondaryView": "cycle", "brightness": 2 },
-            "buddy": { "reactions": false, "intensity": "high" },
+            "asa": { "reactions": false, "intensity": "high" },
             "onboarding": { "completed": false, "accessibilityAsked": false },
             "updates": { "autoCheck": true, "skippedVersion": null, "snoozed": null }
         })
@@ -276,13 +276,13 @@ fn update_settings_default_to_checking_and_round_trip() {
     assert_eq!(store.notice(), Some(ConfigNotice::Migrated));
     assert_eq!(
         store.file().updates,
-        kivori_desktop::config::UpdateSettings::default()
+        solmarin_desktop::config::UpdateSettings::default()
     );
     assert!(store.file().updates.auto_check);
     let next = store.edited(|file| {
         file.updates.auto_check = false;
         file.updates.skipped_version = Some("0.5.0".to_string());
-        file.updates.snoozed = Some(kivori_desktop::config::UpdateSnooze {
+        file.updates.snoozed = Some(solmarin_desktop::config::UpdateSnooze {
             version: "0.6.0".to_string(),
             at: 1_800_000_000,
         });
@@ -315,7 +315,7 @@ fn an_unknown_update_field_is_set_aside_like_any_other() {
     let store = ConfigStore::open(dir.path());
     assert_eq!(
         store.notice(),
-        Some(kivori_desktop::config::ConfigNotice::RecoveredCorrupt)
+        Some(solmarin_desktop::config::ConfigNotice::RecoveredCorrupt)
     );
     assert!(store.file().updates.auto_check);
 }
@@ -327,7 +327,7 @@ fn a_custom_profile_is_written_with_its_apps_and_pin_cycle_flag() {
     store.add_custom_profile("Figma.exe", "Figma").unwrap();
     store
         .assign_app(
-            &kivori_desktop::config::ProfileRef::Builtin(ProfileId::Code),
+            &solmarin_desktop::config::ProfileRef::Builtin(ProfileId::Code),
             "sublime_text.exe",
         )
         .unwrap();
@@ -411,7 +411,7 @@ fn garbage_oversize_and_unknown_fields_are_backed_up_and_reported() {
         ("unknown field", br#"{"version":1,"theme":"dark"}"#.to_vec()),
         (
             "unknown nested field",
-            br#"{"version":1,"buddy":{"reactions":true,"intensity":"low","mood":1}}"#.to_vec(),
+            br#"{"version":1,"asa":{"reactions":true,"intensity":"low","mood":1}}"#.to_vec(),
         ),
         (
             "bad view",
@@ -513,7 +513,7 @@ fn reset_keeps_the_previous_file_and_writes_defaults() {
 
     // The single slot holds the most recent previous file.
     store
-        .save(store.edited(|file| file.buddy.intensity = Intensity::Low))
+        .save(store.edited(|file| file.asa.intensity = Intensity::Low))
         .unwrap();
     store.reset().unwrap();
     assert_ne!(
@@ -703,13 +703,13 @@ fn an_existing_file_without_the_field_counts_as_already_set_up() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("config.json"),
-        br#"{"version":1,"buddy":{"reactions":false,"intensity":"low"}}"#,
+        br#"{"version":1,"asa":{"reactions":false,"intensity":"low"}}"#,
     )
     .unwrap();
     let store = ConfigStore::open(dir.path());
     assert_eq!(store.notice(), Some(ConfigNotice::Migrated));
     assert!(store.file().onboarding.completed);
-    assert!(!store.file().buddy.reactions);
+    assert!(!store.file().asa.reactions);
 }
 
 #[test]
@@ -730,12 +730,12 @@ fn reset_keeps_onboarding_completed() {
     store
         .save(store.edited(|file| {
             file.onboarding.completed = true;
-            file.buddy.reactions = false;
+            file.asa.reactions = false;
         }))
         .unwrap();
     store.reset().unwrap();
     assert!(store.file().onboarding.completed);
-    assert!(store.file().buddy.reactions);
+    assert!(store.file().asa.reactions);
     assert!(ConfigStore::open(dir.path()).file().onboarding.completed);
 }
 
@@ -770,7 +770,7 @@ fn a_brightness_step_the_device_does_not_have_is_refused_and_corrupt_on_load() {
     assert_eq!(store.file(), &ConfigFile::default());
 
     let original =
-        br#"{"version":1,"display":{"defaultView":"buddy","secondaryView":"system","brightness":9}}"#;
+        br#"{"version":1,"display":{"defaultView":"asa","secondaryView":"system","brightness":9}}"#;
     fs::write(dir.path().join("config.json"), original).unwrap();
     let reopened = ConfigStore::open(dir.path());
     assert_eq!(reopened.notice(), Some(ConfigNotice::RecoveredCorrupt));
@@ -778,7 +778,7 @@ fn a_brightness_step_the_device_does_not_have_is_refused_and_corrupt_on_load() {
 }
 
 mod profiles {
-    use kivori_desktop::config::{ProfileRef, MAX_CUSTOM_PROFILES};
+    use solmarin_desktop::config::{ProfileRef, MAX_CUSTOM_PROFILES};
 
     use super::*;
 
@@ -887,7 +887,7 @@ mod profiles {
         assert_eq!(figma.name, "Figma");
         assert_eq!(figma.ids, ["figma.exe"]);
         assert!(!figma.in_pin_cycle);
-        let bound = |p: &kivori_desktop::desk::profile::Profile| p.bindings.press.action.clone();
+        let bound = |p: &solmarin_desktop::desk::profile::Profile| p.bindings.press.action.clone();
         assert_ne!(
             bound(figma),
             bound(&resolved.profiles[0]),
@@ -1046,7 +1046,7 @@ mod profiles {
         let mut store = ConfigStore::open(dir.path());
         store.add_custom_profile("figma.exe", "Figma").unwrap();
         store.set_pin_cycle(&custom("custom-1"), true).unwrap();
-        let dto = kivori_desktop::ipc::dto::config_dto(&store);
+        let dto = solmarin_desktop::ipc::dto::config_dto(&store);
         assert_eq!(dto.profiles.len(), ProfileId::ALL.len() + 1);
         assert!(dto.profiles[..6]
             .iter()
@@ -1067,7 +1067,7 @@ fn a_file_with_a_stale_led_section_still_loads() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("config.json"),
-        br##"{"version":3,"display":{"defaultView":"buddy","secondaryView":"system","brightness":3},"led":{"mode":"solid","color":"#FF8800","brightness":40,"speed":"fast","profileColors":{"zoom":"#00FF00"}}}"##,
+        br##"{"version":3,"display":{"defaultView":"asa","secondaryView":"system","brightness":3},"led":{"mode":"solid","color":"#FF8800","brightness":40,"speed":"fast","profileColors":{"zoom":"#00FF00"}}}"##,
     )
     .unwrap();
     let store = ConfigStore::open(dir.path());

@@ -1,13 +1,13 @@
 //! Firmware flashing state-machine coverage without hardware or a real bootloader drive.
 
-use kivori_desktop::activity::ActivityEventKind;
-use kivori_desktop::device::discovery::PortCandidate;
-use kivori_desktop::firmware::{
+use solmarin_desktop::activity::ActivityEventKind;
+use solmarin_desktop::device::discovery::PortCandidate;
+use solmarin_desktop::firmware::{
     update_advice, FirmwarePhase, FlashFailure, FlashWorkflow, ResumeTarget, UpdateAdvice,
 };
-use kivori_desktop::runtime::device_task::run_accepted_firmware_flash;
-use kivori_desktop::runtime::state::{AppState, DeviceCommand};
-use kivori_desktop::{activity::ActivityLog, ipc::dto};
+use solmarin_desktop::runtime::device_task::run_accepted_firmware_flash;
+use solmarin_desktop::runtime::state::{AppState, DeviceCommand};
+use solmarin_desktop::{activity::ActivityLog, ipc::dto};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -86,12 +86,12 @@ fn interrupted_flash_can_recover_on_a_new_port_without_accepting_a_stale_handsha
         )));
 
         assert_eq!(
-            flash.request_recovery(&[kivori_port("COM8")]).unwrap(),
+            flash.request_recovery(&[solmarin_port("COM8")]).unwrap(),
             "COM8"
         );
         assert_eq!(flash.status().failure, None);
         assert_eq!(flash.recovered_hash(), None);
-        assert!(flash.request_recovery(&[kivori_port("COM9")]).is_err());
+        assert!(flash.request_recovery(&[solmarin_port("COM9")]).is_err());
         assert!(!flash.handshake("COM8", "recovered-unit", true));
         let mut recovered_activity = Vec::new();
         assert_eq!(
@@ -329,7 +329,7 @@ fn workflow_owns_initial_availability_and_preparation_rejection() {
     );
 }
 
-fn kivori_port(name: &str) -> PortCandidate {
+fn solmarin_port(name: &str) -> PortCandidate {
     PortCandidate::new(name, Some(0x303A), Some(0x1001))
 }
 
@@ -343,24 +343,24 @@ fn recovery_is_refused_without_exactly_one_allowlisted_port() {
         .request_recovery(std::slice::from_ref(&other))
         .is_err());
     assert!(flash
-        .request_recovery(&[kivori_port("COM7"), kivori_port("COM8")])
+        .request_recovery(&[solmarin_port("COM7"), solmarin_port("COM8")])
         .is_err());
     assert_eq!(flash.status().phase, FirmwarePhase::Idle);
 
     assert_eq!(
         flash
-            .request_recovery(&[other, kivori_port("COM7")])
+            .request_recovery(&[other, solmarin_port("COM7")])
             .unwrap(),
         "COM7"
     );
     assert_eq!(flash.status().phase, FirmwarePhase::Preparing);
-    assert!(flash.request_recovery(&[kivori_port("COM7")]).is_err());
+    assert!(flash.request_recovery(&[solmarin_port("COM7")]).is_err());
 }
 
 #[test]
 fn recovery_accepts_a_new_device_hash_and_records_it() {
     let mut flash = FlashWorkflow::new(true, 512);
-    flash.request_recovery(&[kivori_port("COM7")]).unwrap();
+    flash.request_recovery(&[solmarin_port("COM7")]).unwrap();
     assert_eq!(
         flash.finish(Ok(())),
         ResumeTarget::SamePort("COM7".to_string())
@@ -510,14 +510,14 @@ fn firmware_status_exposes_no_port_or_path() {
             assert!(!text.contains(forbidden), "{forbidden} leaked into {text}");
         }
         flash.finish(Err(FlashFailure::Unknown));
-        flash.request_recovery(&[kivori_port("COM7")]).unwrap();
+        flash.request_recovery(&[solmarin_port("COM7")]).unwrap();
     }
 }
 
 #[test]
 fn a_wrong_product_refusal_writes_nothing_and_carries_both_names() {
-    use kivori_desktop::identity::{check_image_for_device, DeviceIdentity};
-    let image = kivori_desktop::firmware_marker::ImageIdentity {
+    use solmarin_desktop::identity::{check_image_for_device, DeviceIdentity};
+    let image = solmarin_desktop::firmware_marker::ImageIdentity {
         product: 1,
         board: 1,
         version: "0.1.0".into(),
@@ -537,7 +537,7 @@ fn a_wrong_product_refusal_writes_nothing_and_carries_both_names() {
     assert_eq!(status.failure, Some(FlashFailure::WrongProduct));
     let names = status.wrong_product.as_ref().expect("both names");
     assert_eq!(names.device, "Unknown product (7) on Unknown board (1)");
-    assert_eq!(names.image, "Kivori Pip on C3 SuperMini");
+    assert_eq!(names.image, "Solmarin Capstan on C3 SuperMini");
     // The flasher was never reserved: nothing owns the port.
     assert!(!flash.is_busy());
     let kinds: Vec<_> = flash.drain_activity().iter().map(|a| a.kind).collect();
@@ -572,7 +572,7 @@ fn offer_restore_choice(state: &AppState) {
     let mut status = state.firmware_status.lock().unwrap();
     status.phase = FirmwarePhase::Failed;
     status.failure = Some(FlashFailure::ChooseProduct);
-    status.restore_choices = vec![kivori_desktop::firmware::RestoreChoice {
+    status.restore_choices = vec![solmarin_desktop::firmware::RestoreChoice {
         question_id: 7,
         id: "fixture".into(),
         name: "Fixture".into(),

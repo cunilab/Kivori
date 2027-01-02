@@ -1,7 +1,7 @@
 //! Linux focused app, on X11: the root window's `_NET_ACTIVE_WINDOW`, that window's `_NET_WM_PID`,
 //! and the executable behind it. The decision itself is `platform::foreground::classify_linux`.
 //!
-//! WAYLAND: the optional Kivori GNOME Shell extension reports title-free app identity over
+//! WAYLAND: the optional Solmarin GNOME Shell extension reports title-free app identity over
 //! local D-Bus. Without it the answer stays Unknown; XWayland is never used as a substitute.
 //!
 //! The X work is done by the background worker in `x11` (one connection, a cache with a freshness
@@ -152,7 +152,7 @@ mod tests {
         assert!(t.elapsed() < Duration::from_millis(50), "never blocks");
     }
 
-    /// Real X server: `cargo test -p kivori-desktop -- --ignored --nocapture focused_app_now`.
+    /// Real X server: `cargo test -p solmarin-desktop -- --ignored --nocapture focused_app_now`.
     #[test]
     #[ignore = "reads the live focused app (needs an X11 session)"]
     fn focused_app_now() {

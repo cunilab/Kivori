@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { KivoriDemo } from '@/components/kivori-demo';
+import { SolmarinDemo } from '@/components/solmarin-demo';
 
 export function TryBand(): ReactElement {
   return (
@@ -12,11 +12,11 @@ export function TryBand(): ReactElement {
         <h2 id="try-title" className="home-display text-[clamp(2.75rem,7vw,5.5rem)] text-white">
           Try it here.
         </h2>
-        <p className="mx-auto mt-5 max-w-[46ch] text-lg text-[#98a69f]">
+        <p className="mx-auto mt-5 max-w-[46ch] text-lg text-[#b3d6d6]">
           Turn the knob or press a key and watch the screen.
         </p>
         <div className="mx-auto mt-12 max-w-[640px] text-left sm:mt-16">
-          <KivoriDemo />
+          <SolmarinDemo />
         </div>
       </div>
     </section>

@@ -1,6 +1,6 @@
-use kivori_desktop::input::{InputIngress, LogicalInput, RejectReason};
-use kivori_model::input::Direction;
-use kivori_protocol::message::{ControlId, InputEvent, InputKind};
+use solmarin_desktop::input::{InputIngress, LogicalInput, RejectReason};
+use solmarin_model::input::Direction;
+use solmarin_protocol::message::{ControlId, InputEvent, InputKind};
 
 fn ev(session: u32, gesture_id: u16, kind: InputKind) -> InputEvent {
     InputEvent {
@@ -117,9 +117,9 @@ fn a_gesture_cannot_continue_after_it_ended() {
     );
 }
 
-use kivori_desktop::action::volume::{apply_step, BASE_STEP_PERCENT};
-use kivori_desktop::action::{resolve_binding, ActionId, Outcome};
-use kivori_desktop::platform::{ActionAvailability, FakeVolumeBackend};
+use solmarin_desktop::action::volume::{apply_step, BASE_STEP_PERCENT};
+use solmarin_desktop::action::{resolve_binding, ActionId, Outcome};
+use solmarin_desktop::platform::{ActionAvailability, FakeVolumeBackend};
 
 #[test]
 fn the_global_rotary_binding_resolves_to_master_volume() {
@@ -163,14 +163,14 @@ fn the_first_reverse_detent_leaves_the_boundary_immediately() {
 #[test]
 fn a_successful_set_with_readback_is_state_confirmed() {
     let backend = FakeVolumeBackend::new(40);
-    let outcome = kivori_desktop::action::execute_volume(&backend, 60);
+    let outcome = solmarin_desktop::action::execute_volume(&backend, 60);
     assert_eq!(outcome, Outcome::StateConfirmed { volume_percent: 60 });
 }
 
 #[test]
 fn state_confirmed_reports_the_observed_value_not_the_requested_one() {
     let backend = FakeVolumeBackend::quantised(40, 5);
-    let outcome = kivori_desktop::action::execute_volume(&backend, 62);
+    let outcome = solmarin_desktop::action::execute_volume(&backend, 62);
     assert_eq!(
         outcome,
         Outcome::StateConfirmed { volume_percent: 60 },
@@ -182,7 +182,7 @@ fn state_confirmed_reports_the_observed_value_not_the_requested_one() {
 fn a_write_without_readback_is_unverified_never_confirmed() {
     let backend = FakeVolumeBackend::unreadable_after_write(30);
     assert_eq!(
-        kivori_desktop::action::execute_volume(&backend, 40),
+        solmarin_desktop::action::execute_volume(&backend, 40),
         Outcome::TriggeredUnverified
     );
 }
@@ -193,22 +193,23 @@ fn an_unavailable_backend_fails_rather_than_silently_succeeding() {
         reason: "no default render endpoint".to_string(),
     });
     assert!(matches!(
-        kivori_desktop::action::execute_volume(&backend, 40),
+        solmarin_desktop::action::execute_volume(&backend, 40),
         Outcome::Failed { .. }
     ));
 }
 
 #[test]
 fn an_unimplemented_backend_does_not_attempt_execution() {
-    let backend = kivori_desktop::platform::unimplemented::UnimplementedVolumeBackend::new("macos");
+    let backend =
+        solmarin_desktop::platform::unimplemented::UnimplementedVolumeBackend::new("macos");
     assert!(matches!(
-        kivori_desktop::action::execute_volume(&backend, 40),
+        solmarin_desktop::action::execute_volume(&backend, 40),
         Outcome::Failed { .. }
     ));
 }
 
-use kivori_desktop::action::gesture_value::{GestureValue, ValueUpdate};
-use kivori_model::presentation::ValueConfidence;
+use solmarin_desktop::action::gesture_value::{GestureValue, ValueUpdate};
+use solmarin_model::presentation::ValueConfidence;
 
 fn preview(percent: u8) -> Option<ValueUpdate> {
     Some(ValueUpdate {
@@ -428,8 +429,8 @@ fn an_endpoint_rebind_mid_gesture_discards_the_gesture_rather_than_retargeting()
     );
 }
 
-use kivori_desktop::presentation::{PresentationResolver, ProductSnapshot};
-use kivori_model::presentation::{PrimaryState, ValueKind};
+use solmarin_desktop::presentation::{PresentationResolver, ProductSnapshot};
+use solmarin_model::presentation::{PrimaryState, ValueKind};
 
 #[test]
 fn revision_increases_strictly_within_a_session() {
@@ -494,7 +495,8 @@ fn a_detent_against_an_unimplemented_backend_emits_no_value_overlay() {
     // never even attempts a write. Turning the knob must therefore paint nothing at all — a
     // dashed bar marching upward while nothing happens is state the desktop cannot observe
     // (invariant 2) presented instead of unavailability (invariant 19).
-    let backend = kivori_desktop::platform::unimplemented::UnimplementedVolumeBackend::new("macos");
+    let backend =
+        solmarin_desktop::platform::unimplemented::UnimplementedVolumeBackend::new("macos");
     let mut gv = GestureValue::new();
     let mut r = PresentationResolver::new(1);
 

@@ -1,4 +1,4 @@
-//! The honest fallback for targets Kivori has not implemented a backend for.
+//! The honest fallback for targets Solmarin has not implemented a backend for.
 //!
 //! This reports `NotImplementedYet`, never "unsupported": any desktop OS can change its master
 //! volume. Claiming otherwise would tell a user their machine cannot do something it can. Windows,
@@ -8,7 +8,7 @@ use super::{
     ActionAvailability, ActionError, AppVolumeBackend, AppVolumeError, BackendError, InputSynth,
     MediaObserver, MicBackend, MicDevice, Shortcut, VolumeBackend,
 };
-use kivori_model::desk::MediaStatus;
+use solmarin_model::desk::MediaStatus;
 
 #[derive(Debug, Clone, Copy)]
 pub struct UnimplementedVolumeBackend {

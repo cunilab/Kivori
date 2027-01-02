@@ -4,7 +4,7 @@
 //! It defaults to `Idle`, resets to `Idle` on every cold start (no persistence), and is re-transmitted
 //! to the device on each (re)connect (FR-009 within-process restoration).
 
-use kivori_model::SendableState;
+use solmarin_model::SendableState;
 
 /// Owns the desktop's desired companion state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

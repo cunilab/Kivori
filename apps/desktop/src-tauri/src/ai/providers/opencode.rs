@@ -20,7 +20,7 @@ impl Tool for OpenCode {
     }
 
     fn hook_file(&self, config_dir: &Path) -> PathBuf {
-        config_dir.join("plugins/kivori/index.js")
+        config_dir.join("plugins/solmarin/index.js")
     }
 
     fn hooks(&self) -> &'static [HookSpec] {
@@ -204,7 +204,7 @@ impl Limits {
     }
 }
 
-pub const PLUGIN_HEADER: &str = "// Managed by Kivori. Agent alerts only.\n";
+pub const PLUGIN_HEADER: &str = "// Managed by Solmarin. Agent alerts only.\n";
 
 pub fn plugin(account: &str, endpoint: &Path, program: &Path) -> String {
     plugin_with_body(account, endpoint, program, "", QUEUE, PARENT_EVENT)
@@ -477,16 +477,16 @@ async function send(report, signal) {
       socket.once("connect", () => socket.end(JSON.stringify({ ...report, token }) + "\n"));
     });
   } catch {
-    // Closing Kivori or restarting the desktop simply drops this event.
+    // Closing Solmarin or restarting the desktop simply drops this event.
   } finally {
     await file?.close().catch(() => {});
   }
 }
 
 export default {
-  id: "kivori",
+  id: "solmarin",
   setup(ctx) {
-    if (process.env.KIVORI_USAGE_READ !== undefined) return;
+    if (process.env.SOLMARIN_USAGE_READ !== undefined) return;
     const stop = new AbortController();
 "#;
 

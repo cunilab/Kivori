@@ -14,7 +14,7 @@
 //! virtual-main mute selector.
 //! ponytail: no per-channel mute fallback; add it when a device with channel-only mute shows up.
 //!
-//! THREADING mirrors the Windows backend: a dedicated `kivori-audio` thread owns all state and
+//! THREADING mirrors the Windows backend: a dedicated `solmarin-audio` thread owns all state and
 //! makes every CoreAudio call; the public API sends it commands. HAL listener callbacks are
 //! ingress only: they post a command and return.
 //!
@@ -25,7 +25,7 @@
 //!
 //! ECHO: CoreAudio has no event-context GUID. Each own write is recorded with its read-back
 //! value and time; a notification whose freshly read state differs from the last reported state
-//! only in that field, equal to that value, within [`ECHO_WINDOW`], is `Kivori`. Else `External`.
+//! only in that field, equal to that value, within [`ECHO_WINDOW`], is `Solmarin`. Else `External`.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -207,9 +207,9 @@ impl MacVolumeBackend {
 
         let thread_available = Arc::clone(&available);
         let thread = std::thread::Builder::new()
-            .name("kivori-audio".to_string())
+            .name("solmarin-audio".to_string())
             .spawn(move || audio_thread(token, command_rx, change_tx, thread_available, ready_tx))
-            .expect("spawn kivori-audio thread");
+            .expect("spawn solmarin-audio thread");
 
         // Wait for the initial bind so `availability()` is right as soon as `new()` returns. If
         // the thread dies first the channel closes and availability stays unavailable.
@@ -227,7 +227,7 @@ impl MacVolumeBackend {
         &self,
         make: impl FnOnce(Sender<Result<T, BackendError>>) -> Command,
     ) -> Result<T, BackendError> {
-        let gone = || BackendError::Os("kivori-audio thread is gone".to_string());
+        let gone = || BackendError::Os("solmarin-audio thread is gone".to_string());
         let (reply_tx, reply_rx) = mpsc::channel();
         self.commands.send(make(reply_tx)).map_err(|_| gone())?;
         reply_rx.recv().map_err(|_| gone())?
@@ -295,7 +295,7 @@ enum OwnWrite {
 }
 
 /// Pure echo classification. `observed` is the freshly read (percent, muted); `previous` the
-/// last state reported. It is Kivori's echo only if the field Kivori wrote now holds the written
+/// last state reported. It is Solmarin's echo only if the field Solmarin wrote now holds the written
 /// value, the other field is unchanged, and the write was at most [`ECHO_WINDOW`] ago.
 fn classify(
     observed: (u8, Option<bool>),
@@ -320,7 +320,7 @@ fn classify(
         }
     };
     if echo {
-        ChangeOrigin::Kivori
+        ChangeOrigin::Solmarin
     } else {
         ChangeOrigin::External
     }
@@ -434,7 +434,7 @@ fn unavailable_reason(binding: &Result<AudioObjectId, BackendError>) -> Result<(
     }
 }
 
-/// State owned by the `kivori-audio` thread.
+/// State owned by the `solmarin-audio` thread.
 struct Audio {
     token: usize,
     binding: Result<AudioObjectId, BackendError>,
@@ -661,13 +661,13 @@ mod tests {
         );
         assert_eq!(
             classify((10, Some(false)), Some((10, Some(true))), write, at),
-            ChangeOrigin::Kivori,
+            ChangeOrigin::Solmarin,
             "a settled unchanged volume permits a mute-only echo"
         );
     }
 
     #[test]
-    fn echo_is_kivori_only_for_the_written_field_within_the_window() {
+    fn echo_is_solmarin_only_for_the_written_field_within_the_window() {
         let t0 = Instant::now();
         let soon = t0 + Duration::from_millis(100);
         let late = t0 + Duration::from_millis(300);
@@ -677,7 +677,7 @@ mod tests {
 
         assert_eq!(
             classify((50, Some(false)), prev, vol, soon),
-            ChangeOrigin::Kivori
+            ChangeOrigin::Solmarin
         );
         assert_eq!(
             classify((50, Some(false)), prev, vol, late),
@@ -701,7 +701,7 @@ mod tests {
         );
         assert_eq!(
             classify((40, Some(true)), prev, mute, soon),
-            ChangeOrigin::Kivori
+            ChangeOrigin::Solmarin
         );
         assert_eq!(
             classify((41, Some(true)), prev, mute, soon),
@@ -709,7 +709,7 @@ mod tests {
         );
         assert_eq!(
             classify((50, Some(false)), None, vol, soon),
-            ChangeOrigin::Kivori,
+            ChangeOrigin::Solmarin,
             "nothing reported yet"
         );
     }

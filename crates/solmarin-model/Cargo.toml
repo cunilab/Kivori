@@ -1,0 +1,11 @@
+[package]
+name = "solmarin-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared canonical domain types for Solmarin (no_std, no alloc)."
+
+[dependencies]
+# no_std serde for wire-serializable domain types (used by solmarin-protocol via postcard).
+serde = { version = "1", default-features = false, features = ["derive"] }

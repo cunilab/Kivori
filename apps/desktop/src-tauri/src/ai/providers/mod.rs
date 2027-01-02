@@ -20,8 +20,8 @@ use super::model::{HookTrust, Provider, UsageProblem, UsageRead, UsageWindow};
 use super::process::Run;
 use super::sessions::AgentEvent;
 
-/// Set on the tools Kivori starts, so that their hooks are never counted as the person's agents.
-pub const READ_MARKER: &str = "KIVORI_USAGE_READ";
+/// Set on the tools Solmarin starts, so that their hooks are never counted as the person's agents.
+pub const READ_MARKER: &str = "SOLMARIN_USAGE_READ";
 
 /// Major, minor and patch number of a tool.
 pub type Version = (u64, u64, u64);
@@ -56,7 +56,7 @@ fn parse_version(line: &str) -> Option<Version> {
     Some((version.major, version.minor, version.patch))
 }
 
-/// One hook line Kivori adds.
+/// One hook line Solmarin adds.
 #[derive(Debug, Clone, Copy)]
 pub struct HookSpec {
     pub event: &'static str,
@@ -98,7 +98,7 @@ pub struct BackgroundTask {
     pub kind: String,
 }
 
-/// Kivori's own alert lines in one account's settings, for a tool that runs a line only once it is
+/// Solmarin's own alert lines in one account's settings, for a tool that runs a line only once it is
 /// trusted.
 pub struct Alerts {
     pub target: super::hooks::Target,
@@ -132,7 +132,7 @@ pub struct ReadContext<'a> {
     pub home: &'a Path,
     /// `None` = the tool's own default folder.
     pub folder: Option<&'a Path>,
-    /// An empty folder of Kivori's own, so no project's settings take part.
+    /// An empty folder of Solmarin's own, so no project's settings take part.
     pub work_dir: &'a Path,
     pub timeout: Duration,
     /// The lines to trust, or to look at during a usage read.
@@ -161,7 +161,7 @@ pub trait Tool: Sync {
     /// The settings file in an account's folder that holds hooks.
     fn hook_file(&self, config_dir: &Path) -> PathBuf;
     fn hooks(&self) -> &'static [HookSpec];
-    /// The oldest version the alert lines are made for, where Kivori states one.
+    /// The oldest version the alert lines are made for, where Solmarin states one.
     fn minimum_version(&self) -> Option<Version> {
         None
     }
@@ -186,7 +186,7 @@ pub trait Tool: Sync {
     fn needs_trust(&self) -> bool {
         false
     }
-    /// Trusts Kivori's own lines, those in the context, and says how they then stand.
+    /// Trusts Solmarin's own lines, those in the context, and says how they then stand.
     fn trust_hooks(&self, _context: &ReadContext<'_>) -> HookTrust {
         HookTrust::Trusted
     }
@@ -406,7 +406,7 @@ mod tests {
             provider: Provider::Codex,
             account_id: "0123456789abcdef".into(),
             file: dir.join("hooks.json"),
-            program: dir.join("kivori"),
+            program: dir.join("solmarin"),
             endpoint: dir.join("endpoint.json"),
             version: None,
         };
@@ -509,7 +509,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_trusts_only_kivoris_own_lines() {
+    fn codex_trusts_only_solmarins_own_lines() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let alerts = alerts(root);
@@ -865,14 +865,14 @@ mod tests {
         fake(
             dir,
             "@echo off\ncd /d \"%~dp0\"\nif \"%1\"==\"auth\" goto auth\n\
-             if defined KIVORI_TEST_PREPARED set > env-read.txt\necho %*> args.txt\n\
+             if defined SOLMARIN_TEST_PREPARED set > env-read.txt\necho %*> args.txt\n\
              :next\nif \"%~1\"==\"\" goto read\n\
              if \"%~1\"==\"--settings\" copy /y \"%~2\" seen-settings.json >nul\nshift\ngoto next\n\
              :read\nfindstr \"^\" > stdin.txt\ntype run.jsonl\nexit /b 0\n\
-             :auth\nif defined KIVORI_TEST_PREPARED set > env-auth.txt\ntype auth.json\nexit /b 1\n",
-            "if [ \"$1\" = auth ]; then if [ -n \"$KIVORI_TEST_PREPARED\" ]; then env > env-auth.txt; fi\n\
+             :auth\nif defined SOLMARIN_TEST_PREPARED set > env-auth.txt\ntype auth.json\nexit /b 1\n",
+            "if [ \"$1\" = auth ]; then if [ -n \"$SOLMARIN_TEST_PREPARED\" ]; then env > env-auth.txt; fi\n\
              cat auth.json; exit 1; fi\n\
-             if [ -n \"$KIVORI_TEST_PREPARED\" ]; then env > env-read.txt; fi\n\
+             if [ -n \"$SOLMARIN_TEST_PREPARED\" ]; then env > env-read.txt; fi\n\
              printf '%s\\n' \"$*\" > args.txt\n\
              for a in \"$@\"; do if [ \"$p\" = --settings ]; then cp \"$a\" seen-settings.json; fi; p=$a; done\n\
              cat > stdin.txt\ncat run.jsonl\n",
@@ -994,7 +994,7 @@ mod tests {
     /// what the stand-in tool then writes down.
     #[test]
     fn a_claude_tool_really_gets_no_other_sign_in_and_a_longer_path() {
-        if std::env::var_os("KIVORI_TEST_PREPARED").is_none() {
+        if std::env::var_os("SOLMARIN_TEST_PREPARED").is_none() {
             let mut again = Command::new(std::env::current_exe().unwrap());
             let test = named("a_claude_tool_really_gets_no_other_sign_in_and_a_longer_path");
             again.args(["--exact", &test]).env_clear();
@@ -1016,7 +1016,7 @@ mod tests {
             }
             again.env("CLAUDE_CONFIG_DIR", "from-outside");
             again.env(SESSION_EVENTS, "1");
-            let output = again.env("KIVORI_TEST_PREPARED", "1").output().unwrap();
+            let output = again.env("SOLMARIN_TEST_PREPARED", "1").output().unwrap();
             let said = String::from_utf8_lossy(&output.stdout);
             assert!(
                 output.status.success() && said.contains("1 passed"),
@@ -1071,7 +1071,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn argument_observer() {
-        if let Some(out) = std::env::var_os("KIVORI_TEST_OBSERVE") {
+        if let Some(out) = std::env::var_os("SOLMARIN_TEST_OBSERVE") {
             let given: Vec<String> = std::env::args()
                 .skip_while(|arg| arg != "--")
                 .skip(1)
@@ -1097,7 +1097,7 @@ mod tests {
         )
         .unwrap();
         let shim = format!(
-            "@ECHO off\nSETLOCAL\nSET \"_prog={}\"\nSET \"KIVORI_TEST_OBSERVE=%~dp0argv.txt\"\n\
+            "@ECHO off\nSETLOCAL\nSET \"_prog={}\"\nSET \"SOLMARIN_TEST_OBSERVE=%~dp0argv.txt\"\n\
              \"%_prog%\" --exact {} -- %* >nul\ntype \"%~dp0run.jsonl\"\n",
             std::env::current_exe().unwrap().display(),
             named("argument_observer"),
@@ -1218,7 +1218,7 @@ mod tests {
                 r#""result":{"account":{"type":"amazonBedrock"},"requiresOpenaiAuth":false}"#,
                 Some(true),
             ),
-            // A type Kivori does not know proves nothing.
+            // A type Solmarin does not know proves nothing.
             (
                 r#""result":{"account":{"type":""},"requiresOpenaiAuth":true}"#,
                 None,

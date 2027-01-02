@@ -9,8 +9,10 @@
       "deb": {
         "depends": ["libpulse0", "libudev1"],
         "section": "utils",
+        "replaces": ["kivori"],
+        "conflicts": ["kivori"],
         "files": {
-          "/usr/lib/udev/rules.d/60-kivori.rules": "linux/60-kivori.rules"
+          "/usr/lib/udev/rules.d/60-solmarin.rules": "linux/60-solmarin.rules"
         },
         "postInstallScript": "linux/postinst",
         "postRemoveScript": "linux/postrm"

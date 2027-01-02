@@ -1,6 +1,6 @@
 //! Windows media playback observation via the Global System Media Transport Controls.
 //!
-//! THREADING: a dedicated `kivori-media` thread joins the MTA, owns every WinRT object, and polls
+//! THREADING: a dedicated `solmarin-media` thread joins the MTA, owns every WinRT object, and polls
 //! the current session once a second (playback status, plus title and artist from the media
 //! properties), storing the mapped result for the (Sync) public API. The blocking
 //! `RequestAsync().join()` / `TryGetMediaPropertiesAsync().join()` are acceptable there because
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use kivori_model::desk::MediaStatus;
+use solmarin_model::desk::MediaStatus;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -54,7 +54,7 @@ impl WindowsMediaObserver {
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_status, thread_stop) = (Arc::clone(&status), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
-            .name("kivori-media".to_string())
+            .name("solmarin-media".to_string())
             .spawn(move || media_thread(&thread_status, &thread_stop))
             .ok();
         // A failed spawn leaves the status at `None`: unknown, not a panic.

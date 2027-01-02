@@ -353,7 +353,7 @@ describe('virtual device internals', () => {
     },
   };
 
-  it('shows the modelled compose, flush, fps and busy figures of a connected virtual Pip', async () => {
+  it('shows the modelled compose, flush, fps and busy figures of a connected virtual Capstan', async () => {
     internalsBridge.get.mockResolvedValue(modelled);
     mockedInvoke.mockImplementation(async (command) =>
       command === 'virtual_snapshot' ? { ...connectedSnapshot } : undefined,
@@ -380,7 +380,7 @@ describe('virtual device internals', () => {
     await act(async () => {
       render(<VirtualDevice />);
     });
-    expect(screen.getByText('Connect your Kivori to see its internals.')).toBeInTheDocument();
+    expect(screen.getByText('Connect your Solmarin to see its internals.')).toBeInTheDocument();
     expect(internalsBridge.get).not.toHaveBeenCalled();
     expect(screen.queryByTestId('internals-virtual-note')).not.toBeInTheDocument();
   });

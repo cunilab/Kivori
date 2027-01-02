@@ -11,9 +11,9 @@
 //! the device reads live, so the state says live, not muted.
 //!
 //! OUTSIDE CHANGES: one `IAudioEndpointVolumeCallback` per endpoint. Every own write carries
-//! [`KIVORI_MIC_EVENT_CONTEXT`], so the callback can tell Kivori's echo from the user toggling
+//! [`SOLMARIN_MIC_EVENT_CONTEXT`], so the callback can tell Solmarin's echo from the user toggling
 //! mute in Sound settings. Callbacks are INGRESS ONLY: they post a command and return; all COM
-//! work happens on the owning `kivori-mic` thread (same rules as the output-volume backend).
+//! work happens on the owning `solmarin-mic` thread (same rules as the output-volume backend).
 //!
 //! IN USE: the privacy consent store,
 //! `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone`.
@@ -54,8 +54,8 @@ use crate::platform::{
     MicChange, MicDevice, MicMute,
 };
 
-/// Identifies mute changes Kivori itself originated (see the output-volume backend's context).
-const KIVORI_MIC_EVENT_CONTEXT: GUID = GUID::from_u128(0x4b49_564f_5249_0003_0000_0000_0000_0001);
+/// Identifies mute changes Solmarin itself originated (see the output-volume backend's context).
+const SOLMARIN_MIC_EVENT_CONTEXT: GUID = GUID::from_u128(0x4b49_564f_5249_0003_0000_0000_0000_0001);
 
 enum Command {
     Devices(Sender<Result<Vec<MicDevice>, BackendError>>),
@@ -89,7 +89,7 @@ impl WindowsMicBackend {
         let thread_available = Arc::clone(&available);
         let thread_commands = command_tx.clone();
         let thread = std::thread::Builder::new()
-            .name("kivori-mic".to_string())
+            .name("solmarin-mic".to_string())
             .spawn(move || {
                 mic_thread(
                     command_rx,
@@ -99,7 +99,7 @@ impl WindowsMicBackend {
                     ready_tx,
                 );
             })
-            .expect("spawn kivori-mic thread");
+            .expect("spawn solmarin-mic thread");
         // Block until the first scan, so `availability()` is right as soon as `new()` returns. A
         // thread that dies first closes the channel and `available` stays false.
         let _ = ready_rx.recv();
@@ -135,7 +135,7 @@ impl Drop for WindowsMicBackend {
 }
 
 fn gone() -> BackendError {
-    BackendError::Os("kivori-mic thread is gone".to_string())
+    BackendError::Os("solmarin-mic thread is gone".to_string())
 }
 
 impl MicBackend for WindowsMicBackend {
@@ -173,7 +173,7 @@ impl MicBackend for WindowsMicBackend {
     }
 }
 
-/// One bound capture endpoint, owned by the `kivori-mic` thread.
+/// One bound capture endpoint, owned by the `solmarin-mic` thread.
 struct Endpoint {
     id: String,
     name: String,
@@ -194,8 +194,8 @@ impl Endpoint {
     /// Write, then read back. A failed write is left to the read-back to report (the device then
     /// still reads live), so the result is always what the OS says.
     fn write(&self, muted: bool) -> MicMute {
-        // SAFETY: as in `read`; `KIVORI_MIC_EVENT_CONTEXT` is a valid `'static` GUID.
-        let _ = unsafe { self.volume.SetMute(muted, &KIVORI_MIC_EVENT_CONTEXT) };
+        // SAFETY: as in `read`; `SOLMARIN_MIC_EVENT_CONTEXT` is a valid `'static` GUID.
+        let _ = unsafe { self.volume.SetMute(muted, &SOLMARIN_MIC_EVENT_CONTEXT) };
         self.read()
     }
 
@@ -231,7 +231,7 @@ impl Drop for Endpoint {
     }
 }
 
-/// State owned by the `kivori-mic` thread.
+/// State owned by the `solmarin-mic` thread.
 struct Mic {
     enumerator: IMMDeviceEnumerator,
     commands: Sender<Command>,
@@ -342,7 +342,7 @@ impl Mic {
         let written = guard.each(&self.endpoints, |e| e.device(e.write(muted)))?;
         self.hold_muted = muted;
         let devices = self.observe(written);
-        self.report(devices.clone(), ChangeOrigin::Kivori);
+        self.report(devices.clone(), ChangeOrigin::Solmarin);
         Ok(devices)
     }
 
@@ -383,7 +383,7 @@ fn friendly_name(device: &IMMDevice) -> Option<String> {
     name.filter(|n| !n.is_empty())
 }
 
-/// Body of the dedicated `kivori-mic` OS thread. Owns every COM object for its whole lifetime.
+/// Body of the dedicated `solmarin-mic` OS thread. Owns every COM object for its whole lifetime.
 fn mic_thread(
     commands: Receiver<Command>,
     changes: Sender<MicChange>,
@@ -477,8 +477,8 @@ impl IAudioEndpointVolumeCallback_Impl for MicCallback_Impl {
         }
         // SAFETY: the audio engine guarantees `notify` is valid for the duration of this call.
         let data = unsafe { &*notify };
-        let origin = if data.guidEventContext == KIVORI_MIC_EVENT_CONTEXT {
-            ChangeOrigin::Kivori
+        let origin = if data.guidEventContext == SOLMARIN_MIC_EVENT_CONTEXT {
+            ChangeOrigin::Solmarin
         } else {
             ChangeOrigin::External
         };

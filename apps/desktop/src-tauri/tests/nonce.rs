@@ -1,4 +1,4 @@
-use kivori_desktop::device::nonce::{
+use solmarin_desktop::device::nonce::{
     FailingNonceSource, FixedNonceSource, NonceError, NonceSource, OsNonceSource,
 };
 

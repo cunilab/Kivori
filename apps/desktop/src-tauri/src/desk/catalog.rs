@@ -1,4 +1,4 @@
-//! The action catalog: every action Kivori can bind, with its slot, scope, how its outcome is
+//! The action catalog: every action Solmarin can bind, with its slot, scope, how its outcome is
 //! verified, what it needs from the user, and whether it runs in a protected context.
 //!
 //! The catalog is data for the config UI (`list_action_catalog`); `execute` stays the one place
@@ -66,8 +66,8 @@ impl ActionToken {
     /// What the device is told. The wire has no App Volume, App Mute or macro: they show as the
     /// kind of what they do (a macro's real kind is its first step's, decided when macros land).
     #[must_use]
-    pub const fn wire_kind(self) -> kivori_model::desk::ActionKind {
-        use kivori_model::desk::ActionKind;
+    pub const fn wire_kind(self) -> solmarin_model::desk::ActionKind {
+        use solmarin_model::desk::ActionKind;
         match self {
             Self::Volume | Self::AppVolume => ActionKind::Volume,
             Self::PlayPause => ActionKind::PlayPause,
@@ -470,8 +470,8 @@ mod tests {
         FakeAppVolumeBackend, FakeForeground, FakeInputSynth, FakeMediaObserver, FakeMicBackend,
         FakeMicQuirk, FakeVolumeBackend, Shortcut, VolumeBackend,
     };
-    use kivori_model::desk::FeedbackKind;
-    use kivori_model::input::Direction;
+    use solmarin_model::desk::FeedbackKind;
+    use solmarin_model::input::Direction;
     use std::sync::Arc;
 
     fn fakes() -> Platform {

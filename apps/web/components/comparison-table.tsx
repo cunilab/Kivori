@@ -8,7 +8,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@kivori/ui/components/table';
+} from '@solmarin/ui/components/table';
 import type { Comparison } from '@/lib/comparison';
 
 /** Spec comparison generated from product data. Scrolls sideways on narrow screens (focusable for keyboards). */
@@ -23,7 +23,7 @@ export function ComparisonTable({ comparison }: { comparison: Comparison }): Rea
     >
       <Table className="min-w-[30rem]">
         <TableCaption className="sr-only">
-          Specifications compared across the Kivori lineup
+          Specifications compared across the Solmarin lineup
         </TableCaption>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

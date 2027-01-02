@@ -10,7 +10,7 @@ import type {
   ActionSpec,
   ActivityEventDto,
   AppInfoDto,
-  BuoySettingsDto,
+  BobberSettingsDto,
   CompanionState,
   ConfigDto,
   DeviceInternalsDto,
@@ -20,6 +20,7 @@ import type {
   ProductPresentationDto,
   FirmwareOfferDto,
   FirmwareStatusDto,
+  CarryOverDto,
   OnboardingDto,
   SerialAccessDto,
   StartupSettingsDto,
@@ -41,7 +42,7 @@ import type {
   SlotSpec,
 } from './types';
 import {
-  BUOY_DISPLAYS,
+  BOBBER_DISPLAYS,
   CAPABILITY_NAMES,
   CONTROL_REFS,
   COMPANION_STATES,
@@ -49,7 +50,7 @@ import {
   PREVIEW_DIM,
   PROFILE_LIMITS,
 } from './types';
-import { parseBuoySettings } from './validate';
+import { parseBobberSettings } from './validate';
 import { usageSimulationEnabled } from '../usage-simulation';
 import {
   mockTapUsageDisplay as tapDisplay,
@@ -58,15 +59,15 @@ import {
   simulatedConnection,
   simulationPresentation,
 } from './mock-usage-screen';
-import rotaryArt from '../../../../../products/pip/recognition.png';
+import rotaryArt from '../../../../../products/capstan/recognition.png';
 
 /// A unique marker string; `scripts/check-mock-excluded.mjs` fails if it appears in a prod bundle.
-export const MOCK_BUILD_SENTINEL = 'kivori-ipc-browser-mock-must-not-ship';
+export const MOCK_BUILD_SENTINEL = 'solmarin-ipc-browser-mock-must-not-ship';
 
 export * from './mock-ai';
 
-let buoySettings: BuoySettingsDto = {
-  order: [...BUOY_DISPLAYS],
+let bobberSettings: BobberSettingsDto = {
+  order: [...BOBBER_DISPLAYS],
   enabled: [true, true, true, true, true, true],
   usageFace: 'livingSeaB',
   clockFace: 'digital',
@@ -78,24 +79,24 @@ let buoySettings: BuoySettingsDto = {
   volume: 100,
 };
 
-export function mockGetBuoySettings(): BuoySettingsDto {
-  return parseBuoySettings(buoySettings);
+export function mockGetBobberSettings(): BobberSettingsDto {
+  return parseBobberSettings(bobberSettings);
 }
 
-export function mockSetBuoySettings(settings: BuoySettingsDto): BuoySettingsDto {
-  buoySettings = parseBuoySettings(settings);
-  return mockGetBuoySettings();
+export function mockSetBobberSettings(settings: BobberSettingsDto): BobberSettingsDto {
+  bobberSettings = parseBobberSettings(settings);
+  return mockGetBobberSettings();
 }
 
 export function mockTapUsageDisplay(): void {
-  tapDisplay(buoySettings);
+  tapDisplay(bobberSettings);
 }
 
 export function mockGetUsageScreen(
   generation: number,
   includePixels: boolean,
 ): ReturnType<typeof mockUsageScreen> {
-  return mockUsageScreen(buoySettings, generation, includePixels);
+  return mockUsageScreen(bobberSettings, generation, includePixels);
 }
 
 export function mockAppInfo(): AppInfoDto {
@@ -111,11 +112,20 @@ export function mockAppInfo(): AppInfoDto {
 // Browser preview scenarios for design review: `?mock=connected`, `?mock=incompatible`,
 // `?mock=connecting`, `?mock=update` (connected, older firmware) and `?mock=flashfail` (connected,
 // last flash failed). Without the parameter the mock is the plain disconnected default.
+// Beside any of them, `&fail=devices` never loads the list of devices and `&fail=copies` shows
+// settings of the earlier app whose saved copy is missing.
 function scenario(): string {
   if (usageSimulationEnabled()) return 'simulated';
   return typeof location === 'undefined'
     ? ''
     : (new URLSearchParams(location.search).get('mock') ?? '');
+}
+
+function fails(what: 'devices' | 'copies'): boolean {
+  return (
+    typeof location !== 'undefined' &&
+    new URLSearchParams(location.search).getAll('fail').includes(what)
+  );
 }
 
 /** The scenarios that show a connected device. */
@@ -149,6 +159,18 @@ export function mockSetOnboarding(completed: boolean): OnboardingDto {
   return mockGetOnboarding();
 }
 
+export function mockGetCarryOver(): CarryOverDto {
+  const missing = fails('copies');
+  return {
+    oldName: missing ? 'Earlier' : '',
+    settings: missing ? 'switching' : null,
+    keptFolder: missing ? 'C:/Example/settings-before-the-new-name' : '',
+    missingCopies: missing ? ['config.json'] : [],
+    missingSettings: [],
+    oldAppInstalled: false,
+  };
+}
+
 export function mockMarkAccessibilityAsked(): OnboardingDto {
   mockGetOnboarding();
   accessibilityAsked = true;
@@ -180,7 +202,7 @@ export function mockResetAccessibility(): AccessibilityState {
   return mockGetAccessibility();
 }
 
-/** Stands in for the user ticking (or, with `false`, unticking) Kivori in System Settings. */
+/** Stands in for the user ticking (or, with `false`, unticking) Solmarin in System Settings. */
 export function mockGrantAccessibility(granted = true): void {
   accessibilityGranted = granted;
 }
@@ -214,7 +236,7 @@ export function mockGetSerialAccess(): SerialAccessDto {
     canFix,
     manualCommand:
       denied && !canFix
-        ? 'printf \'%s\\n\' \'SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a"\' | sudo tee /etc/udev/rules.d/60-kivori.rules >/dev/null'
+        ? 'printf \'%s\\n\' \'SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a"\' | sudo tee /etc/udev/rules.d/60-solmarin.rules >/dev/null'
         : null,
   };
 }
@@ -333,7 +355,7 @@ function initialFirmwareOffer(): FirmwareOfferDto {
     return {
       ...none,
       kind: 'offerOptional',
-      product: 'Kivori Pip',
+      product: 'Solmarin Capstan',
       from: '0.1.0',
       to: '0.2.0',
       key: '1:mock:0.2.0',
@@ -358,7 +380,7 @@ export function mockOnFirmwareOffer(handler: (offer: FirmwareOfferDto) => void):
 }
 
 export function mockAcceptFirmwareOffer(): never {
-  throw new Error('Open the native Kivori app to flash firmware.');
+  throw new Error('Open the native Solmarin app to flash firmware.');
 }
 
 export function mockDismissFirmwareOffer(): FirmwareOfferDto {
@@ -375,9 +397,9 @@ export function mockDismissFirmwareOffer(): FirmwareOfferDto {
   return next;
 }
 
-/** What a device that reports no identity looks like: the original Kivori Pip. */
+/** What a device that reports no identity looks like: the original Solmarin Capstan. */
 const mockIdentity: DeviceIdentityDto = {
-  product: 'Kivori Pip',
+  product: 'Solmarin Capstan',
   board: 'C3 SuperMini',
   hwRev: null,
   source: 'legacy',
@@ -386,7 +408,7 @@ const mockIdentity: DeviceIdentityDto = {
 
 const legacyPresentation: ProductPresentationDto = {
   displayName: mockIdentity.product,
-  model: 'KV-P1',
+  model: 'SLM-CP',
   art: null,
   controlLayout: 'rotary-three-button',
   desktopFeatures: ['controls', 'display'],
@@ -394,6 +416,7 @@ const legacyPresentation: ProductPresentationDto = {
 };
 
 export function mockDeviceCatalog(): DeviceCatalogDto {
+  if (fails('devices')) throw new Error('The list of devices is not available.');
   return {
     remembered:
       scenario() === 'none'
@@ -406,7 +429,7 @@ export function mockDeviceCatalog(): DeviceCatalogDto {
 }
 
 export function mockProductArt(key: string): string | null {
-  return key === 'pip' ? rotaryArt : simulatedArt(key);
+  return key === 'capstan' ? rotaryArt : simulatedArt(key);
 }
 
 export function mockFirmwareStatus(): FirmwareStatusDto {
@@ -442,7 +465,7 @@ export function mockFirmwareStatus(): FirmwareStatusDto {
       return {
         ...base,
         available: false,
-        message: 'Open the native Kivori app to flash firmware.',
+        message: 'Open the native Solmarin app to flash firmware.',
         imageSize: 0,
         bundledVersion: null,
       };
@@ -489,7 +512,7 @@ export function mockConnectionStatus(): ConnectionStatusDto {
       return {
         ...base,
         connection: 'incompatible',
-        incompatibleReason: 'This Kivori speaks a protocol version this app does not support.',
+        incompatibleReason: 'This Solmarin speaks a protocol version this app does not support.',
       };
     case 'connecting':
       return { ...base, connection: 'connecting', retryCount: 2 };
@@ -513,7 +536,7 @@ export function mockActivityLog(): ActivityEventDto[] {
       id: 1,
       at: at(320),
       type: 'connectionAttempted',
-      summary: 'Looking for a Kivori.',
+      summary: 'Looking for a Solmarin.',
       severity: 'info',
       source: 'connection',
       outcome: 'started',
@@ -595,7 +618,7 @@ const connectedDesk: Partial<DeskStatusDto> = connectedScenario()
   : {};
 
 let deskStatus: DeskStatusDto = {
-  mode: 'buddy',
+  mode: 'asa',
   volumePercent: 42,
   muted: false,
   media: null,
@@ -734,6 +757,27 @@ export function mockTestRotate(rotate: RotateSpec): DeskActionDto {
     permissionRequired: false,
   };
   updateDesk({ lastAction: outcome });
+  return outcome;
+}
+
+/** Mirrors the native on-screen turn: two points a step, clamped, and only for a volume. */
+export function mockTurnVolume(rotate: RotateSpec, detents: number): DeskActionDto {
+  if (rotate.kind !== 'systemVolume' && rotate.kind !== 'appVolume') {
+    throw new Error('only a volume can be turned from the app');
+  }
+  if (detents === 0 || Math.abs(detents) > 25)
+    throw new Error('a turn is 1 to 25 steps either way');
+  const app = rotate.kind === 'appVolume';
+  const outcome: DeskActionDto = {
+    action: app ? 'appVolume' : 'volume',
+    result: app && scenario() === 'mac' ? 'error' : 'stateConfirmed',
+    permissionRequired: false,
+  };
+  const volume = Math.max(0, Math.min(100, (deskStatus.volumePercent ?? 0) + detents * 2));
+  updateDesk({
+    volumePercent: app ? deskStatus.volumePercent : volume,
+    lastAction: outcome,
+  });
   return outcome;
 }
 
@@ -1034,15 +1078,15 @@ function defaultConfig(): ConfigDto {
     notice: null,
     profiles: builtinProfiles(),
     macros: [],
-    display: { defaultView: 'buddy', secondaryView: 'system', brightness: 5 },
-    buddy: { reactions: true, intensity: 'normal' },
+    display: { defaultView: 'asa', secondaryView: 'system', brightness: 5 },
+    asa: { reactions: true, intensity: 'normal' },
   };
 }
 let config: ConfigDto = defaultConfig();
 const configListeners = new Set<(config: ConfigDto) => void>();
 
 function saveConfig(
-  next: Pick<ConfigDto, 'display' | 'buddy' | 'profiles'> & Partial<Pick<ConfigDto, 'macros'>>,
+  next: Pick<ConfigDto, 'display' | 'asa' | 'profiles'> & Partial<Pick<ConfigDto, 'macros'>>,
   notice: ConfigDto['notice'],
 ): ConfigDto {
   config = { ...config, ...next, notice, revision: config.revision + 1 };
@@ -1185,7 +1229,7 @@ export function mockSetDisplaySettings(
   const saved = saveConfig(
     {
       display: { defaultView, secondaryView, brightness: config.display.brightness },
-      buddy: config.buddy,
+      asa: config.asa,
       profiles: config.profiles,
     },
     null,
@@ -1201,16 +1245,16 @@ export function mockSetBrightness(step: number): ConfigDto {
   return saveConfig(
     {
       display: { ...config.display, brightness: step },
-      buddy: config.buddy,
+      asa: config.asa,
       profiles: config.profiles,
     },
     null,
   );
 }
 
-export function mockSetBuddySettings(reactions: boolean, intensity: Intensity): ConfigDto {
+export function mockSetAsaSettings(reactions: boolean, intensity: Intensity): ConfigDto {
   return saveConfig(
-    { display: config.display, buddy: { reactions, intensity }, profiles: config.profiles },
+    { display: config.display, asa: { reactions, intensity }, profiles: config.profiles },
     null,
   );
 }
@@ -1272,7 +1316,8 @@ function editProfile(
   resetting: boolean,
   edit: (profile: ProfileConfigDto, builtin: ProfileConfigDto) => void,
 ): ConfigDto {
-  const profiles = structuredClone(config.profiles);
+  // One at a time: built-in profiles share parts, and a clone of the list would keep sharing them.
+  const profiles = config.profiles.map((p) => structuredClone(p));
   const profile = profiles.find((p) => p.id === id);
   if (!profile) throw new Error('unknown profile');
   const original = builtinProfiles().find((p) => p.id === id) ?? profile;
@@ -1282,7 +1327,7 @@ function editProfile(
   edit(profile, original);
   // A custom profile holds every slot, so none of them reads as changed.
   if (profile.custom) clearOverridden(profile);
-  const saved = saveConfig({ display: config.display, buddy: config.buddy, profiles }, null);
+  const saved = saveConfig({ display: config.display, asa: config.asa, profiles }, null);
   syncDesk();
   return saved;
 }
@@ -1483,7 +1528,7 @@ export function mockSaveMacro(spec: MacroSpec): ConfigDto {
   config = { ...config, macros: list };
   relabelMacros(profiles);
   const result = saveConfig(
-    { display: config.display, buddy: config.buddy, profiles, macros: list },
+    { display: config.display, asa: config.asa, profiles, macros: list },
     null,
   );
   syncDesk();
@@ -1499,7 +1544,7 @@ export function mockDeleteMacro(id: string): ConfigDto {
   return saveConfig(
     {
       display: config.display,
-      buddy: config.buddy,
+      asa: config.asa,
       profiles: config.profiles,
       macros: config.macros.filter((m) => m.id !== id),
     },
@@ -1538,7 +1583,7 @@ export function mockResetProfile(profile: ProfileId): ConfigDto {
     const profiles = structuredClone(config.profiles);
     const fresh = copyOfGeneral();
     Object.assign(profiles.find((p) => p.id === profile) ?? {}, fresh);
-    return saveConfig({ display: config.display, buddy: config.buddy, profiles }, null);
+    return saveConfig({ display: config.display, asa: config.asa, profiles }, null);
   }
   const profiles = structuredClone(config.profiles);
   const mine = profiles.find((p) => p.id === profile) as ProfileConfigDto;
@@ -1551,7 +1596,7 @@ export function mockResetProfile(profile: ProfileId): ConfigDto {
     apps: original.apps.filter((app) => !heldElsewhere(app)),
   });
   returnApps(profiles, given);
-  const saved = saveConfig({ display: config.display, buddy: config.buddy, profiles }, null);
+  const saved = saveConfig({ display: config.display, asa: config.asa, profiles }, null);
   syncDesk();
   return saved;
 }
@@ -1612,7 +1657,7 @@ function moveApp(profiles: ProfileConfigDto[], target: ProfileId, app: string): 
 export function mockAssignApp(profile: ProfileId, appId: string): ConfigDto {
   const profiles = structuredClone(config.profiles);
   moveApp(profiles, profile, mockAppKey(appId));
-  return saveConfig({ display: config.display, buddy: config.buddy, profiles }, null);
+  return saveConfig({ display: config.display, asa: config.asa, profiles }, null);
 }
 
 export function mockAddCustomProfile(appId: string, name: string): ConfigDto {
@@ -1633,7 +1678,7 @@ export function mockAddCustomProfile(appId: string, name: string): ConfigDto {
     ...copyOfGeneral(),
   });
   moveApp(profiles, id, app);
-  return saveConfig({ display: config.display, buddy: config.buddy, profiles }, null);
+  return saveConfig({ display: config.display, asa: config.asa, profiles }, null);
 }
 
 function mockCustom(profiles: ProfileConfigDto[], id: ProfileId, what: string): ProfileConfigDto {
@@ -1647,7 +1692,7 @@ export function mockRenameProfile(profile: ProfileId, name: string): ConfigDto {
   const profiles = structuredClone(config.profiles);
   const target = mockCustom(profiles, profile, 'a built-in profile keeps its name');
   target.name = mockProfileName(name);
-  return saveConfig({ display: config.display, buddy: config.buddy, profiles }, null);
+  return saveConfig({ display: config.display, asa: config.asa, profiles }, null);
 }
 
 export function mockSetProfilePinCycle(profile: ProfileId, enabled: boolean): ConfigDto {
@@ -1658,7 +1703,7 @@ export function mockSetProfilePinCycle(profile: ProfileId, enabled: boolean): Co
     throw new Error('the device holds at most 10 pinned profiles; unpin one first');
   }
   target.inPinCycle = enabled;
-  return saveConfig({ display: config.display, buddy: config.buddy, profiles }, null);
+  return saveConfig({ display: config.display, asa: config.asa, profiles }, null);
 }
 
 export function mockDeleteProfile(profile: ProfileId): ConfigDto {
@@ -1666,7 +1711,7 @@ export function mockDeleteProfile(profile: ProfileId): ConfigDto {
   const target = mockCustom(profiles, profile, 'a built-in profile cannot be deleted');
   const rest = profiles.filter((p) => p !== target);
   returnApps(rest, target.apps);
-  const saved = saveConfig({ display: config.display, buddy: config.buddy, profiles: rest }, null);
+  const saved = saveConfig({ display: config.display, asa: config.asa, profiles: rest }, null);
   if (deskStatus.profileId === profile) updateDesk({ profileId: 'general', profile: null });
   syncDesk();
   return saved;
@@ -1693,6 +1738,11 @@ export function mockOnConfigChanged(handler: (config: ConfigDto) => void): () =>
   return () => {
     configListeners.delete(handler);
   };
+}
+
+/** The browser has no real knob, so nothing ever turns it. */
+export function mockOnKnobTurn(): () => void {
+  return () => {};
 }
 
 export function mockOnDeskStatus(handler: (status: DeskStatusDto) => void): () => void {
@@ -1767,3 +1817,5 @@ export function mockPinProfile(profile: ProfileId | null): void {
   });
   syncDesk();
 }
+
+export { mockGetPreviewScreen } from './mock-screens';

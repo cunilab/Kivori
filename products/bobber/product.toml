@@ -1,0 +1,23 @@
+display_name = "Solmarin Bobber"
+short_name = "Bobber"
+model = "SLM-BR"
+public_catalog = false
+announced = false
+recognition_hint = "Round screen with a touch sensor"
+image = "recognition.png"
+desktop_features = ["usage-displays", "ai-accounts", "touch"]
+required_capabilities = ["PRODUCT_IDENTITY_V1", "HOST_TAKEOVERS_V1", "BOBBER_LINK_V1"]
+
+[boards.rp2040-zero]
+display_name = "RP2040-Zero"
+flash = "uf2"
+usb = ["2E8A:000A"]
+
+[boards.rp2040-zero.firmware]
+crate = "firmware/bobber"
+artifact = "target/thumbv6m-none-eabi/release/solmarin-bobber"
+min_protocol = "0.6"
+
+[boards.rp2040-zero.firmware.build]
+target = "thumbv6m-none-eabi"
+features = ["embedded"]

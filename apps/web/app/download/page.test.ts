@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { OLD_BRAND } from '@/lib/legacy-names';
 import { loadReleases, type Release, type ReleasesResult } from '@/lib/releases';
 import DownloadPage from './page';
 
@@ -30,17 +31,42 @@ describe('download page release states', () => {
         {
           ...release,
           firmware: [
-            { product: 'pip', model: 'KV-P1', version: '0.1.4', boards: ['rp2040-zero'] },
-            { product: 'buoy', model: 'KV-B1', version: '0.1.3', boards: ['rp2040-zero'] },
+            { product: 'capstan', model: 'SLM-CP', version: '0.1.4', boards: ['rp2040-zero'] },
+            { product: 'bobber', model: 'SLM-BR', version: '0.1.3', boards: ['rp2040-zero'] },
           ],
         },
       ],
     });
-    expect(html).toContain('KV-P1 0.1.4');
-    expect(html).not.toContain('KV-B1');
+    expect(html).toContain('SLM-CP 0.1.4');
+    expect(html).not.toContain('SLM-BR');
     expect(html).toContain('href="/download/windows/latest"');
     expect(html).toContain('href="/download/macos/latest"');
   });
+
+  it.each(['0.3.2', '0.4.0', '1.0.0'])(
+    'tells a Mac user that the earlier app has to be removed by hand, once %s is offered',
+    async (version) => {
+      const html = await page({ status: 'ok', releases: [{ ...release, version }] });
+      expect(html.replace(/<!-- -->/g, '')).toContain(
+        `Coming from ${OLD_BRAND}? Installing Solmarin does not remove it. Quit ${OLD_BRAND} and move it to the Bin.`,
+      );
+    },
+  );
+
+  it('says nothing about the earlier app while no Mac download is offered', async () => {
+    const offered: Release = { ...release, version: '0.4.0' };
+    delete offered.macInstaller;
+    expect(await page({ status: 'ok', releases: [offered] })).not.toContain('Coming from');
+  });
+
+  it.each(['0.1.0', '0.3.1'])(
+    'does not say to remove the earlier app while %s, which is that app, is the download',
+    async (version) => {
+      const html = await page({ status: 'ok', releases: [{ ...release, version }] });
+      expect(html).toContain('href="/download/macos/latest"');
+      expect(html).not.toContain('Coming from');
+    },
+  );
 
   it('offers each available installer and preserves the stale notice', async () => {
     const html = await page({ status: 'ok', releases: [release], stale: true });

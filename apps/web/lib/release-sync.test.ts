@@ -40,7 +40,7 @@ it('authenticates each provider separately and persists only published data usin
         schema_version: 1,
         desktop_version: '0.3.1',
         commit: 'a'.repeat(40),
-        firmware: [{ product: 'pip', model: 'KV-P1', version: '0.1.4', boards: ['board'] }],
+        firmware: [{ product: 'capstan', model: 'SLM-CP', version: '0.1.4', boards: ['board'] }],
       });
     }
     expect(new URL(url).hostname).toBe('api.cloudflare.com');
@@ -53,7 +53,7 @@ it('authenticates each provider separately and persists only published data usin
   expect(write?.params[0]).toContain('DROP TABLE');
   expect(write?.params[0]).not.toContain('unpublished notes');
   const snapshot = parseReleaseSnapshot(write!.params[0]!);
-  expect(snapshot?.releases[0]?.firmware[0]).toMatchObject({ model: 'KV-P1', version: '0.1.4' });
+  expect(snapshot?.releases[0]?.firmware[0]).toMatchObject({ model: 'SLM-CP', version: '0.1.4' });
 });
 
 it('does not overwrite the last snapshot after an upstream failure', async () => {
@@ -125,7 +125,7 @@ it('rejects malformed, cross-repository, and draft snapshot records', () => {
     { ...base, installer: { size: 100, url: 'https://evil.example/file-setup.exe' } },
     {
       ...base,
-      firmware: [{ product: 'pip', model: 'KV-P1', version: '0.1.4', boards: ['board'] }],
+      firmware: [{ product: 'capstan', model: 'SLM-CP', version: '0.1.4', boards: ['board'] }],
     },
   ])
     expect(parseReleaseSnapshot(encode([record]))).toBeNull();

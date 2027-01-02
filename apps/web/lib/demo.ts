@@ -1,15 +1,15 @@
-// Pure logic behind the interactive Kivori on the home page (components/kivori-demo.tsx): detents,
+// Pure logic behind the interactive Solmarin on the home page (components/solmarin-demo.tsx): detents,
 // profiles, what the screen shows and what the readout says. No DOM here, so it is unit-tested.
 // Everything mirrors what the real device does at a selling-point level; nothing is sent anywhere.
 
 export type ProfileId = 'general' | 'browser' | 'code' | 'music' | 'meeting';
-export type View = 'buddy' | 'happy' | 'volume' | 'tabs' | 'media' | 'clock' | 'system';
+export type View = 'asa' | 'happy' | 'volume' | 'tabs' | 'media' | 'clock' | 'system';
 export type MoodName = 'mood-idle' | 'mood-happy' | 'mood-listening' | 'mood-attentive';
 /** Status light: green check (Confirmed) or amber question mark (Unverified). */
 export type Flash = 'ok' | 'unverified';
 
-/** Window event the waitlist form fires after a successful signup; the demo buddy celebrates. */
-export const JOINED_EVENT = 'kivori:joined';
+/** Window event the waitlist form fires after a successful signup; the demo asa celebrates. */
+export const JOINED_EVENT = 'solmarin:joined';
 
 export const TAB_COUNT = 6;
 /** One detent is this many degrees of knob travel. */
@@ -35,7 +35,7 @@ export interface Outcome {
   state: DemoState;
   flash: Flash | null;
   say: Readout;
-  /** Milliseconds until the screen returns to the buddy; null when the view is the buddy already. */
+  /** Milliseconds until the screen returns to Asa; null when the view is Asa already. */
   revertMs: number | null;
 }
 
@@ -45,7 +45,7 @@ export const INITIAL_STATE: DemoState = {
   muted: false,
   playing: false,
   tab: 2,
-  view: 'buddy',
+  view: 'asa',
 };
 
 export interface ProfileInfo {
@@ -84,7 +84,7 @@ export function detentTab(tab: number, dir: number): number {
   return (((tab + Math.sign(dir)) % TAB_COUNT) + TAB_COUNT) % TAB_COUNT;
 }
 
-/** The buddy's face for the current state. */
+/** Asa's face for the current state. */
 export function moodFor(state: DemoState): MoodName {
   if (state.view === 'happy') return 'mood-happy';
   if (state.profile === 'meeting') return 'mood-attentive';
@@ -98,7 +98,7 @@ export interface ScreenLabels {
   columns: readonly (readonly [x: number, heading: string, value: string])[];
 }
 
-/** The profile name, MUTED tag and the TURN / PRESS / HOLD labels under the buddy. */
+/** The profile name, MUTED tag and the TURN / PRESS / HOLD labels under Asa. */
 export function screenLabels(state: DemoState): ScreenLabels {
   const info = PROFILES[state.profile];
   return {
@@ -130,7 +130,7 @@ export function turn(state: DemoState, dir: number): Outcome {
       flash: 'unverified',
       say: {
         lead: 'Next tab.',
-        rest: 'The demo shows an amber question mark. On the device, a shortcut shows a short key pulse because Kivori cannot confirm its effect.',
+        rest: 'The demo shows an amber question mark. On the device, a shortcut shows a short key pulse because Solmarin cannot confirm its effect.',
       },
     };
   }
@@ -140,7 +140,7 @@ export function turn(state: DemoState, dir: number): Outcome {
     flash: 'ok',
     say: {
       lead: `Volume ${vol}%.`,
-      rest: 'Green check: Kivori read the volume back from your computer, so it knows it worked.',
+      rest: 'Green check: Solmarin read the volume back from your computer, so it knows it worked.',
     },
   };
 }
@@ -154,15 +154,15 @@ export function press(state: DemoState): Outcome {
       flash: 'unverified',
       say: {
         lead: 'Playing.',
-        rest: 'The demo shows an amber question mark. On the device, media keys show a short key pulse because Kivori cannot confirm their effect.',
+        rest: 'The demo shows an amber question mark. On the device, media keys show a short key pulse because Solmarin cannot confirm their effect.',
       },
     };
   }
   return {
-    state: { ...state, playing, view: 'buddy' },
+    state: { ...state, playing, view: 'asa' },
     flash: 'unverified',
     revertMs: null,
-    say: { lead: 'Paused.', rest: 'The buddy stops listening.' },
+    say: { lead: 'Paused.', rest: 'Asa stops listening.' },
   };
 }
 
@@ -186,7 +186,7 @@ export function pressKey(state: DemoState, index: 0 | 1 | 2): Outcome {
     flash: 'unverified',
     say: {
       lead: `${index === 0 ? 'Previous' : 'Next'} track.`,
-      rest: 'Three keys, your rules: set each one per app in the Kivori app.',
+      rest: 'Three keys, your rules: set each one per app in the Solmarin app.',
     },
   };
 }
@@ -199,28 +199,28 @@ const APP_SAY: Record<ProfileId, Readout> = {
   browser: { lead: 'Browser in front.', rest: 'The screen now says TURN: Tabs. Try the knob.' },
   code: {
     lead: 'Code editor in front.',
-    rest: 'Kivori switched profile. Give the keys your own shortcuts.',
+    rest: 'Solmarin switched profile. Give the keys your own shortcuts.',
   },
-  music: { lead: 'Music in front.', rest: 'The buddy settles in to listen.' },
-  meeting: { lead: 'Meeting in front.', rest: 'The buddy puts on its meeting face.' },
+  music: { lead: 'Music in front.', rest: 'Asa settles in to listen.' },
+  meeting: { lead: 'Meeting in front.', rest: 'Asa puts on its meeting face.' },
 };
 
 /** "Pretend you switched to...": a new app in front, so a new profile. */
 export function switchApp(state: DemoState, profile: ProfileId): Outcome {
   return {
-    state: { ...state, profile, view: 'buddy' },
+    state: { ...state, profile, view: 'asa' },
     flash: null,
     revertMs: null,
     say: APP_SAY[profile],
   };
 }
 
-/** A waitlist signup went through: the buddy celebrates with a happy face and a green check. */
+/** A waitlist signup went through: Asa celebrates with a happy face and a green check. */
 export function celebrate(state: DemoState): Outcome {
   return {
     ...settle(state, 'happy', 2200),
     flash: 'ok',
-    say: { lead: 'You are on the list.', rest: 'The buddy is thrilled.' },
+    say: { lead: 'You are on the list.', rest: 'Asa is thrilled.' },
   };
 }
 

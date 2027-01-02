@@ -1,4 +1,4 @@
-"""Kivori enclosure v5, "Visor Dashboard" (v4 inside, v2 "big keycap" outside; 0.3 mm enamelled wire, no solder): parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
+"""Solmarin enclosure v5, "Visor Dashboard" (v4 inside, v2 "big keycap" outside; 0.3 mm enamelled wire, no solder): parametric build script (FreeCAD 1.1, Part workbench, no GUI needed).
 
 Run it inside FreeCAD (GUI Python console, the FreeCAD MCP, or freecadcmd):
 
@@ -303,7 +303,7 @@ OVH_MAX = 45.0              # steepest overhang that prints without support: deg
 BRIDGE_MAX = 10.0           # longest bridge accepted (mm)
 OVH_LEDGE = 0.5             # a flat ledge this narrow (about a line width) needs no support either
 
-DOC_NAME = "KivoriCaseV5"
+DOC_NAME = "SolmarinCaseV5"
 EXPORT = True
 
 # ---------------------------------------------------------------------------------------------
@@ -1564,7 +1564,7 @@ def export(doc, here):
     comp = Part.makeCompound(section)
     comp.translate(V(0, 0, -zc))
     write_dxf(comp, os.path.join(exp, "pcb-outline.dxf"))
-    doc.saveAs(os.path.join(here, "kivori-case-v5.FCStd"))
+    doc.saveAs(os.path.join(here, "solmarin-case-v5.FCStd"))
 
 
 def main():

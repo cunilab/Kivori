@@ -16,7 +16,7 @@ interface LocalStatement {
 interface LocalDb {
   prepare(sql: string): LocalStatement;
 }
-const directory = mkdtempSync(join(tmpdir(), 'kivori-release-test-'));
+const directory = mkdtempSync(join(tmpdir(), 'solmarin-release-test-'));
 let platform: PlatformProxy<{ WAITLIST_DB: LocalDb }>;
 let db: LocalDb;
 beforeAll(async () => {
@@ -24,7 +24,7 @@ beforeAll(async () => {
   writeFileSync(
     configPath,
     JSON.stringify({
-      name: 'kivori-release-local-test',
+      name: 'solmarin-release-local-test',
       compatibility_date: '2026-09-01',
       d1_databases: [
         { binding: 'WAITLIST_DB', database_name: 'local-test', database_id: 'local-test' },
@@ -60,7 +60,7 @@ afterEach(() => vi.unstubAllGlobals());
 it('executes the publisher upsert in D1 without touching waitlist rows or accepting old and failed syncs', async () => {
   await db
     .prepare(
-      "INSERT INTO waitlist (email, product, created_at) VALUES ('keep@example.com', 'kivori', '2026-01-01')",
+      "INSERT INTO waitlist (email, product, created_at) VALUES ('keep@example.com', 'solmarin', '2026-01-01')",
     )
     .run();
   const config = {

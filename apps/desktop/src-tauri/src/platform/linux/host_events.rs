@@ -157,7 +157,7 @@ fn inhibit(manager: &Proxy<'_>) -> Option<OwnedFd> {
             "Inhibit",
             &(
                 "sleep",
-                "Kivori",
+                "Solmarin",
                 "Tell the device the computer is going to sleep",
                 "delay",
             ),
@@ -190,7 +190,7 @@ pub fn start(tx: Sender<HostSignal>) -> Result<HostEventsGuard, HostEventsError>
     let session_signals =
         MessageIterator::for_match_rule(rule, &conn, None).map_err(unavailable)?;
 
-    // The lock that is already on when Kivori starts.
+    // The lock that is already on when Solmarin starts.
     if let Ok(session_proxy) = proxy(&conn, session.as_str(), SESSION_IFACE) {
         if session_proxy
             .get_property::<bool>("LockedHint")
@@ -207,14 +207,14 @@ pub fn start(tx: Sender<HostSignal>) -> Result<HostEventsGuard, HostEventsError>
     let sleep_thread = {
         let (tx, inhibitor, stopped) = (tx.clone(), Arc::clone(&inhibitor), Arc::clone(&stopped));
         std::thread::Builder::new()
-            .name("kivori-power".to_string())
+            .name("solmarin-power".to_string())
             .spawn(move || sleep_loop(sleep_signals, &manager, &tx, &inhibitor, &stopped))
             .map_err(unavailable)?
     };
     let lock_thread = {
         let stopped = Arc::clone(&stopped);
         std::thread::Builder::new()
-            .name("kivori-lock".to_string())
+            .name("solmarin-lock".to_string())
             .spawn(move || lock_loop(session_signals, &tx, &stopped))
             .map_err(unavailable)?
     };
@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(sleep_event(false), HostEvent::Resumed);
     }
 
-    /// Real logind: `cargo test -p kivori-desktop -- --ignored --nocapture logind_host_events_now`.
+    /// Real logind: `cargo test -p solmarin-desktop -- --ignored --nocapture logind_host_events_now`.
     #[test]
     #[ignore = "talks to the live system bus"]
     fn logind_host_events_now() {

@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react';
-import { CircleCheck, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { TextAct } from '@/components/solmarin/parts';
 import { FirmwareUpdate } from '@/features/device/FirmwareUpdate';
+import { ProductList } from '@/features/device/ProductList';
 import { UsbAccess } from '@/features/device/UsbAccess';
-import { uiConnection } from '@/hooks/use-kivori';
+import { uiConnection } from '@/hooks/use-solmarin';
 import { sessionState } from '@/lib/device-support';
-import type { ConnectionStatusDto } from '@/lib/ipc/types';
+import type { ConnectionStatusDto, ProductPresentationDto } from '@/lib/ipc/types';
 import { strings } from '@/lib/i18n/strings';
 import { StepFrame } from './frame';
 
@@ -24,14 +25,21 @@ export function needsRecovery(connection: ConnectionStatusDto | null): boolean {
 
 /**
  * Continue requires a current usable identity, not just a transport connection. An
- * incompatible or stuck device leads to the same BOOT-button recovery the Device page has.
+ * incompatible or stuck device leads to the same BOOT-button recovery the device panel has.
  */
 export function PlugIn({
   connection,
   updateAvailable,
+  products = [],
+  onRestore,
+  showFirmware = true,
 }: {
   connection: ConnectionStatusDto | null;
   updateAvailable: boolean;
+  products?: readonly ProductPresentationDto[] | undefined;
+  /** Restores a device that does not show up at all. */
+  onRestore?: (() => void) | undefined;
+  showFirmware?: boolean;
 }): ReactElement {
   const ui = uiConnection(connection);
   const recovery = needsRecovery(connection);
@@ -52,45 +60,36 @@ export function PlugIn({
                 ? t.stuck
                 : t.waiting;
 
+  const tone = session === 'ready' ? undefined : warning ? 'bad' : 'busy';
   return (
     <StepFrame title={t.title} body={t.body}>
       <UsbAccess />
-      <div
-        role="status"
-        aria-live="polite"
-        data-state={ui}
-        className="flex items-center gap-3 rounded-lg bg-muted px-3 py-2.5 text-sm font-medium"
-      >
-        {session === 'ready' ? (
-          <CircleCheck className="size-4 text-success" aria-hidden="true" />
-        ) : warning ? (
-          <TriangleAlert className="size-4 text-destructive" aria-hidden="true" />
-        ) : (
-          <LoaderCircle
-            className="size-4 text-muted-foreground motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-        )}
+      <p role="status" aria-live="polite" data-state={ui} className="setup__status">
+        <span className="dot" data-tone={tone} aria-hidden="true" />
         {message}
-      </div>
-
+      </p>
       {updateAvailable && session === 'ready' ? (
-        <p className="text-sm" role="status" data-testid="onboarding-update-hint">
+        <p className="small field" role="status" data-testid="onboarding-update-hint">
           {t.updateHint}
         </p>
       ) : null}
-
-      <FirmwareUpdate connected={session === 'ready'} incompatible={recovery} recoveryOnly />
-
+      {showFirmware ? (
+        <FirmwareUpdate connected={session === 'ready'} incompatible={recovery} recoveryOnly />
+      ) : null}
       {ui !== 'connected' ? (
-        <div className="space-y-2">
-          <h2 className="text-sm font-semibold">{t.tipsHeading}</h2>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        <>
+          <ul className="tips field" aria-label={t.tipsHeading}>
             {t.tips.map((tip) => (
               <li key={tip}>{tip}</li>
             ))}
           </ul>
-        </div>
+          <ProductList products={products} />
+          {ui === 'disconnected' && onRestore ? (
+            <p className="field">
+              <TextAct onClick={onRestore}>{strings.deviceMenu.recovery}</TextAct>
+            </p>
+          ) : null}
+        </>
       ) : null}
     </StepFrame>
   );

@@ -40,11 +40,16 @@ impl HeartbeatMonitor {
     /// counter. The round trip is only taken from an echo of the latest `Ping`, so a late reply to
     /// an older one cannot report a stretched figure.
     pub fn on_pong(&mut self, t_ms_echo: u32, now_ms: u32) {
-        self.misses = 0;
+        self.on_activity();
         if self.last_ping_ms == Some(t_ms_echo) {
             self.rtt_ms = Some(now_ms.wrapping_sub(t_ms_echo));
             self.last_ping_ms = None;
         }
+    }
+
+    /// A verified frame from the current session proves liveness without measuring round trip.
+    pub fn on_activity(&mut self) {
+        self.misses = 0;
     }
 
     /// The round trip of the latest answered `Ping` in ms (`None` before the first one).

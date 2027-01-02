@@ -180,8 +180,8 @@ if (import.meta.main) {
     const fromCli = values.product !== undefined || values.board !== undefined;
     const plan = resolveFirmware(
       repo,
-      fromCli ? values.product : process.env.KIVORI_PRODUCT,
-      fromCli ? values.board : process.env.KIVORI_BOARD,
+      fromCli ? values.product : process.env.SOLMARIN_PRODUCT,
+      fromCli ? values.board : process.env.SOLMARIN_BOARD,
     );
     console.log(buildFirmware(plan));
   } catch (error) {

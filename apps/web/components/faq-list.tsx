@@ -4,7 +4,7 @@ import {
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
-} from '@kivori/ui/components/accordion';
+} from '@solmarin/ui/components/accordion';
 import type { FaqItem } from '@/content/products/types';
 
 /** Shared Accordion (Base UI): keyboard accessible, one answer open at a time by default. */

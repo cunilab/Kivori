@@ -5,14 +5,14 @@
 //! Numbers resolve only through [`Catalog::by_wire`]; an unknown number is shown as such and never
 //! guessed into a known product.
 
-use kivori_model::{Capabilities, ConnectionState};
-use kivori_protocol::{Identity, IdentitySource as WireSource};
+use solmarin_model::{Capabilities, ConnectionState};
+use solmarin_protocol::{Identity, IdentitySource as WireSource};
 
 use crate::catalog::{Board, Catalog, Product, UsbId};
 use crate::firmware_marker::ImageIdentity;
 
 /// The product a device that sends no `Identity` is (every unit shipped before `PRODUCT_IDENTITY_V1`).
-const LEGACY_PRODUCT: &str = "pip";
+const LEGACY_PRODUCT: &str = "capstan";
 /// The board a device that sends no `Identity` is.
 const LEGACY_BOARD: &str = "c3-supermini";
 
@@ -145,7 +145,7 @@ fn label(catalog: &Catalog, product: u16, board: u16) -> String {
 /// Every capability name the catalog may require, with its flag.
 pub const CAPABILITY_NAMES: [(&str, Capabilities); 13] = [
     ("PRODUCT_IDENTITY_V1", Capabilities::PRODUCT_IDENTITY_V1),
-    ("BUOY_LINK_V1", Capabilities::BUOY_LINK_V1),
+    ("BOBBER_LINK_V1", Capabilities::BOBBER_LINK_V1),
     ("MASCOT_INTERACTION", Capabilities::MASCOT_INTERACTION),
     ("PHYSICAL_INPUT_V1", Capabilities::PHYSICAL_INPUT_V1),
     ("PRESENTATION_V1", Capabilities::PRESENTATION_V1),
@@ -355,12 +355,13 @@ mod tests {
         }
     }
 
-    /// A two-product catalog: `pip` and a pretend second product sharing the C3 SuperMini USB ids.
+    /// A two-product catalog: `capstan` and a pretend second product sharing the C3 SuperMini USB ids.
     fn two_products() -> Catalog {
-        let registry = "[products]\npip = 1\nlamp = 2\n[boards]\nc3-supermini = 1\nrp2350 = 2\n";
+        let registry =
+            "[products]\ncapstan = 1\nlamp = 2\n[boards]\nc3-supermini = 1\nrp2350 = 2\n";
         let product = |name: &str, board: &str, usb: &str| {
             format!(
-                "display_name = \"{name}\"\nshort_name = \"{name}\"\nmodel = \"KV-X1\"\n\
+                "display_name = \"{name}\"\nshort_name = \"{name}\"\nmodel = \"SLM-X1\"\n\
                  required_capabilities = []\n[boards.{board}]\n\
                  display_name = \"B\"\nflash = \"uf2\"\nusb = [\"{usb}\"]\n\
                  [boards.{board}.firmware]\ncrate = \"fw\"\nartifact = \"a\"\nmin_protocol = \"0.1\"\n"
@@ -369,7 +370,10 @@ mod tests {
         Catalog::parse(
             registry,
             &[
-                ("pip", &product("Kivori Pip", "c3-supermini", "303A:1001")),
+                (
+                    "capstan",
+                    &product("Solmarin Capstan", "c3-supermini", "303A:1001"),
+                ),
                 ("lamp", &product("Lamp", "c3-supermini", "303A:1001")),
             ],
         )
@@ -377,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_is_pip_on_the_c3_supermini_with_unknown_revision() {
+    fn legacy_is_capstan_on_the_c3_supermini_with_unknown_revision() {
         let legacy = DeviceIdentity::legacy();
         assert_eq!((legacy.product, legacy.board), (1, 1));
         assert_eq!(legacy.hw_rev, None);
@@ -385,9 +389,9 @@ mod tests {
         let (product, board) = legacy.resolve().expect("known");
         assert_eq!(
             (product.id.as_str(), board.id.as_str()),
-            ("pip", "c3-supermini")
+            ("capstan", "c3-supermini")
         );
-        assert_eq!(legacy.label(), "Kivori Pip on C3 SuperMini");
+        assert_eq!(legacy.label(), "Solmarin Capstan on C3 SuperMini");
     }
 
     #[test]
@@ -411,7 +415,7 @@ mod tests {
         assert_eq!(unknown.product_name(), "Unknown product (9)");
         let board = device(1, 7);
         assert!(board.resolve().is_none());
-        assert_eq!(board.product_name(), "Kivori Pip");
+        assert_eq!(board.product_name(), "Solmarin Capstan");
         assert_eq!(board.board_name(), "Unknown board (7)");
     }
 
@@ -428,13 +432,13 @@ mod tests {
     fn the_guard_refuses_another_product_board_or_unknown_device_naming_both() {
         for (other, device_label) in [
             (device(9, 1), "Unknown product (9) on Unknown board (1)"),
-            (device(1, 3), "Kivori Pip on Unknown board (3)"),
+            (device(1, 3), "Solmarin Capstan on Unknown board (3)"),
         ] {
             assert_eq!(
                 check_image_for_device(&image(1, 1), &other),
                 Err(WrongProduct {
                     device: device_label.into(),
-                    image: "Kivori Pip on C3 SuperMini".into(),
+                    image: "Solmarin Capstan on C3 SuperMini".into(),
                 })
             );
         }
@@ -444,8 +448,8 @@ mod tests {
     fn bare_boot_drive_needs_an_exact_pair_even_when_a_product_has_one_board() {
         let catalog = Catalog::embedded();
         assert!(matches!(
-            decide_recovery(catalog, None, Some("buoy"), None, None),
-            RecoveryDecision::Choose(options) if options.len() == 1 && options[0].id == "buoy"
+            decide_recovery(catalog, None, Some("bobber"), None, None),
+            RecoveryDecision::Choose(options) if options.len() == 1 && options[0].id == "bobber"
         ));
         let (product, board) = catalog.by_wire(2, 2).unwrap();
         assert_eq!(
@@ -471,15 +475,15 @@ mod tests {
             };
             assert!(choices
                 .iter()
-                .any(|choice| choice.id == "pip" && choice.board == "rp2040-zero"));
+                .any(|choice| choice.id == "capstan" && choice.board == "rp2040-zero"));
             assert!(choices
                 .iter()
-                .any(|choice| choice.id == "buoy" && choice.board == "rp2040-zero"));
+                .any(|choice| choice.id == "bobber" && choice.board == "rp2040-zero"));
             assert_eq!(
                 decide_recovery(
                     Catalog::embedded(),
                     usb,
-                    Some("pip"),
+                    Some("capstan"),
                     Some("rp2040-zero"),
                     None
                 ),
@@ -490,7 +494,7 @@ mod tests {
             decide_recovery(
                 Catalog::embedded(),
                 Some((0x2E8A, 0x000A)),
-                Some("pip"),
+                Some("capstan"),
                 None,
                 None
             ),

@@ -1,7 +1,7 @@
 //! Deterministic SVG → RGB565 rasterization (research R-9). Renders an SVG to `width x height` with
 //! `resvg`/`tiny-skia`, then converts each pixel to canonical RGB565 (little-endian bytes).
 
-use kivori_model::Rgb565;
+use solmarin_model::Rgb565;
 
 /// Error rasterizing an SVG.
 #[derive(Debug, Clone, PartialEq, Eq)]

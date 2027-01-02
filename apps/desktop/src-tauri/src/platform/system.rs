@@ -25,7 +25,7 @@ pub fn computer_lock_support() -> ComputerLockSupport {
     ComputerLockSupport::Unsupported
 }
 
-pub fn local_at(unix_ms: u64) -> Option<kivori_protocol::buoy::LocalTime> {
+pub fn local_at(unix_ms: u64) -> Option<solmarin_protocol::bobber::LocalTime> {
     #[cfg(windows)]
     return super::windows::system::local_at(unix_ms);
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -64,14 +64,14 @@ pub fn local_date_at(unix_ms: u64) -> Option<chrono::NaiveDate> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub fn unix_local_date_time() -> Option<kivori_protocol::buoy::LocalTime> {
+pub fn unix_local_date_time() -> Option<solmarin_protocol::bobber::LocalTime> {
     unix_local_at(crate::ai::now_ms())
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub fn unix_local_at(unix_ms: u64) -> Option<kivori_protocol::buoy::LocalTime> {
-    use kivori_model::desk::ClockTime;
-    use kivori_protocol::buoy::LocalTime;
+pub fn unix_local_at(unix_ms: u64) -> Option<solmarin_protocol::bobber::LocalTime> {
+    use solmarin_model::desk::ClockTime;
+    use solmarin_protocol::bobber::LocalTime;
 
     let tm = unix_local_tm(unix_ms)?;
     Some(LocalTime {
@@ -205,7 +205,7 @@ impl<P: SystemProbe> SystemMonitor<P> {
         self.high_load = false;
     }
 
-    /// Unknown CPU clears the cue: Kivori never keeps showing load it can no longer observe.
+    /// Unknown CPU clears the cue: Solmarin never keeps showing load it can no longer observe.
     fn update_high_load(&mut self, cpu: Option<u8>) {
         match cpu {
             Some(cpu) if cpu >= HIGH_LOAD_ON_PERCENT => {

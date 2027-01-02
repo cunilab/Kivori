@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildFirmware, resolveFirmware } from './build-firmware.mjs';
 
 function fixture(run) {
-  const root = mkdtempSync(join(tmpdir(), 'kivori build '));
+  const root = mkdtempSync(join(tmpdir(), 'solmarin build '));
   const put = (path, text) => {
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), text);
@@ -177,7 +177,7 @@ test('empty selectors fail and partial CLI flags never borrow environment select
       process.execPath,
       [fileURLToPath(new URL('./build-firmware.mjs', import.meta.url)), '--product', 'first'],
       {
-        env: { ...process.env, KIVORI_BOARD: 'board-a' },
+        env: { ...process.env, SOLMARIN_BOARD: 'board-a' },
         encoding: 'utf8',
       },
     );

@@ -23,8 +23,8 @@ import {
   resetAccessibility,
   getActivityLog,
   getConfig,
-  getBuoySettings,
-  setBuoySettings,
+  getBobberSettings,
+  setBobberSettings,
   getConnectionStatus,
   isTauri,
   onConfigChanged,
@@ -35,7 +35,7 @@ import {
   deleteMacro,
   resetProfile,
   setBinding,
-  setBuddySettings,
+  setAsaSettings,
   setRotate,
   setDisplaySettings,
   listStates,
@@ -45,6 +45,7 @@ import {
   listActionCatalog,
   testAction,
   testRotate,
+  turnVolume,
   setDisplayMode,
   renderPreviewFrame,
   addCustomProfile,
@@ -73,26 +74,26 @@ import {
   acceptFirmwareOffer,
   dismissFirmwareOffer,
 } from '../index';
-import { mockGetBuoySettings, mockGetConfig, mockSetBuoySettings } from '../mock';
+import { mockGetBobberSettings, mockGetConfig, mockSetBobberSettings } from '../mock';
 import vocabulary from './vocabulary.json';
 
-it('applies and validates the same Buoy settings through native and mock IPC', async () => {
-  const defaults = mockGetBuoySettings();
+it('applies and validates the same Bobber settings through native and mock IPC', async () => {
+  const defaults = mockGetBobberSettings();
   const settings = { ...defaults, brightness: 1, volume: 0, byItself: false };
-  expect(mockSetBuoySettings(settings)).toEqual(settings);
-  expect(mockGetBuoySettings()).toEqual(settings);
-  expect(() => mockSetBuoySettings({ ...settings, brightness: 0 })).toThrow();
+  expect(mockSetBobberSettings(settings)).toEqual(settings);
+  expect(mockGetBobberSettings()).toEqual(settings);
+  expect(() => mockSetBobberSettings({ ...settings, brightness: 0 })).toThrow();
   expect(() =>
-    mockSetBuoySettings({ ...settings, enabled: [false, false, false, false, false, false] }),
+    mockSetBobberSettings({ ...settings, enabled: [false, false, false, false, false, false] }),
   ).toThrow();
-  mockSetBuoySettings(defaults);
+  mockSetBobberSettings(defaults);
   vi.stubGlobal('__TAURI_INTERNALS__', {});
   tauri.invoke.mockResolvedValue(settings);
-  expect(await getBuoySettings()).toEqual(settings);
-  expect(await setBuoySettings(settings)).toEqual(settings);
-  expect(tauri.invoke).toHaveBeenLastCalledWith('set_buoy_settings', { settings });
+  expect(await getBobberSettings()).toEqual(settings);
+  expect(await setBobberSettings(settings)).toEqual(settings);
+  expect(tauri.invoke).toHaveBeenLastCalledWith('set_bobber_settings', { settings });
   tauri.invoke.mockResolvedValue({ ...settings, volume: -1 });
-  await expect(getBuoySettings()).rejects.toThrow();
+  await expect(getBobberSettings()).rejects.toThrow();
 });
 
 it('keeps the usage-device preview in the mock even inside a development webview', async () => {
@@ -102,7 +103,7 @@ it('keeps the usage-device preview in the mock even inside a development webview
   try {
     const connection = await getConnectionStatus();
     expect(connection.device?.presentation?.desktopFeatures).toContain('usage-displays');
-    expect(await getBuoySettings()).toEqual(mockGetBuoySettings());
+    expect(await getBobberSettings()).toEqual(mockGetBobberSettings());
     expect(tauri.invoke).not.toHaveBeenCalled();
   } finally {
     history.replaceState({}, '', '/');
@@ -281,6 +282,11 @@ describe('desk ipc (Tauri)', () => {
     });
     await testRotate({ kind: 'systemVolume' });
     expect(tauri.invoke).toHaveBeenCalledWith('test_rotate', { rotate: { kind: 'systemVolume' } });
+    await turnVolume({ kind: 'systemVolume' }, -3);
+    expect(tauri.invoke).toHaveBeenCalledWith('turn_volume', {
+      rotate: { kind: 'systemVolume' },
+      detents: -3,
+    });
   });
 
   it.each([
@@ -294,6 +300,7 @@ describe('desk ipc (Tauri)', () => {
     tauri.invoke.mockResolvedValue(reply);
     await expect(testAction({ kind: 'systemMute' })).rejects.toThrow();
     await expect(testRotate({ kind: 'systemVolume' })).rejects.toThrow();
+    await expect(turnVolume({ kind: 'systemVolume' }, 1)).rejects.toThrow();
   });
 
   it('rejects a mic state with an unknown token', async () => {
@@ -569,8 +576,8 @@ describe('config ipc', () => {
     notice: null,
     profiles: [],
     macros: [],
-    display: { defaultView: 'buddy', secondaryView: 'cycle', brightness: 5 },
-    buddy: { reactions: true, intensity: 'normal' },
+    display: { defaultView: 'asa', secondaryView: 'cycle', brightness: 5 },
+    asa: { reactions: true, intensity: 'normal' },
   };
 
   it('accepts the mock defaults and every notice, and rejects unknown tokens', async () => {
@@ -588,13 +595,13 @@ describe('config ipc', () => {
       null,
       { ...validConfig, notice: 'oops' },
       { ...validConfig, revision: -1 },
-      { ...validConfig, display: { defaultView: 'cycle', secondaryView: 'buddy', brightness: 5 } },
+      { ...validConfig, display: { defaultView: 'cycle', secondaryView: 'asa', brightness: 5 } },
       { ...validConfig, display: { ...validConfig.display, brightness: 0 } },
       { ...validConfig, display: { ...validConfig.display, brightness: 6 } },
       { ...validConfig, display: { ...validConfig.display, brightness: 2.5 } },
-      { ...validConfig, display: { defaultView: 'buddy', secondaryView: 'nope', brightness: 5 } },
-      { ...validConfig, buddy: { reactions: 'yes', intensity: 'normal' } },
-      { ...validConfig, buddy: { reactions: true, intensity: 'extreme' } },
+      { ...validConfig, display: { defaultView: 'asa', secondaryView: 'nope', brightness: 5 } },
+      { ...validConfig, asa: { reactions: 'yes', intensity: 'normal' } },
+      { ...validConfig, asa: { reactions: true, intensity: 'extreme' } },
       { ...validConfig, profiles: 'none' },
       { ...validConfig, macros: 'none' },
       { ...validConfig, macros: [{ id: 'm', name: 'M', steps: [{ kind: 'delay', ms: 49 }] }] },
@@ -627,8 +634,8 @@ describe('config ipc', () => {
       defaultView: 'clock',
       secondaryView: 'cycle',
     });
-    await setBuddySettings(false, 'high');
-    expect(tauri.invoke).toHaveBeenLastCalledWith('set_buddy_settings', {
+    await setAsaSettings(false, 'high');
+    expect(tauri.invoke).toHaveBeenLastCalledWith('set_asa_settings', {
       reactions: false,
       intensity: 'high',
     });
@@ -687,7 +694,7 @@ describe('config ipc', () => {
     expect(saved.display).toEqual({ defaultView: 'clock', secondaryView: 'media', brightness: 5 });
     expect((await getDeskStatus()).mode).toBe('clock');
     const reset = await resetConfig();
-    expect(reset.display).toEqual({ defaultView: 'buddy', secondaryView: 'system', brightness: 5 });
+    expect(reset.display).toEqual({ defaultView: 'asa', secondaryView: 'system', brightness: 5 });
     expect(reset.revision).toBeGreaterThan(saved.revision);
   });
 
@@ -1196,7 +1203,7 @@ describe('firmware offer', () => {
   };
   const optional = {
     kind: 'offerOptional',
-    product: 'Kivori Pip',
+    product: 'Solmarin Capstan',
     from: '0.1.0',
     to: '0.2.0',
     reason: null,

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { toast } from 'sonner';
-import { Button } from '@kivori/ui/components/button';
+import { Button } from '@solmarin/ui/components/button';
 import { openAccessibilitySettings, requestAccessibility, resetAccessibility } from '@/lib/ipc';
 import { strings } from '@/lib/i18n/strings';
 import type { AccessibilityControl } from './use-accessibility';

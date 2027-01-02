@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
-import { cn } from '@kivori/ui/lib/utils';
+import { cn } from '@solmarin/ui/lib/utils';
 import { ProductShot } from '@/components/product-shot';
 import { renders, type MediaImage } from '@/lib/media';
 
@@ -22,8 +22,8 @@ const APPS = ['Browser', 'Music', 'Meetings', 'Code'] as const;
 const BADGES = [
   { label: 'Confirmed', dot: '#3cc47c' },
   { label: 'Started', dot: '#4fb7ff' },
-  { label: 'Unverified', dot: '#f5a524' },
-  { label: 'Error', dot: '#ef4444' },
+  { label: 'Unverified', dot: '#ffb547' },
+  { label: 'Error', dot: '#ff6b6b' },
 ] as const;
 
 interface Chapter {
@@ -70,15 +70,15 @@ const CHAPTERS: readonly Chapter[] = [
   {
     id: 'glance',
     title: 'Glance.',
-    body: 'Buddy, clock, volume, media and system. Double-press the knob to flip between views.',
+    body: 'Asa, clock, volume, media and system. Double-press the knob to flip between views.',
     image: renders.cutoutSystem,
     box: SCREEN,
   },
   {
     id: 'know',
     title: 'Know.',
-    body: 'The screen can show Confirmed, Started, Unverified or Error. Shortcuts and media keys show a short key pulse because Kivori cannot confirm their effect.',
-    image: renders.cutoutBuddy,
+    body: 'The screen can show Confirmed, Started, Unverified or Error. Shortcuts and media keys show a short key pulse because Solmarin cannot confirm their effect.',
+    image: renders.cutoutAsa,
     box: SCREEN,
     extra: (
       <ul className="mt-6 flex flex-wrap gap-2">
@@ -111,7 +111,7 @@ function ringStyle(box: Box): CSSProperties {
 }
 
 const RING =
-  'pointer-events-none absolute border-2 border-mint outline-[6px] outline-mint/40 transition-[left,top,width,height,border-radius] duration-[400ms] ease-out motion-reduce:transition-none';
+  'pointer-events-none absolute border-2 border-sea outline-[6px] outline-sea/40 transition-[left,top,width,height,border-radius] duration-[400ms] ease-out motion-reduce:transition-none';
 
 export function Chapters(): ReactElement {
   const [active, setActive] = useState(0);
@@ -138,7 +138,7 @@ export function Chapters(): ReactElement {
       className="scroll-mt-20 overflow-clip pt-4 pb-4 lg:pb-24 [--stage-w:calc((min(100vw-4rem,1180px)-5rem)*13/23)]"
     >
       <h2 id="how-title" className="sr-only">
-        How Kivori works
+        How Solmarin works
       </h2>
       <div className="mx-auto max-w-[calc(1180px+4rem)] px-5 sm:px-8 lg:grid lg:grid-cols-[1rem_minmax(0,10fr)_minmax(0,13fr)] lg:gap-x-8">
         <div className="hidden lg:block">
@@ -153,7 +153,7 @@ export function Chapters(): ReactElement {
                   className={cn(
                     'absolute left-1/2 size-3 -translate-x-1/2 rounded-full border transition-colors motion-reduce:transition-none',
                     i === active
-                      ? 'border-transparent bg-mint'
+                      ? 'border-transparent bg-sea'
                       : 'border-home-hairline bg-home-paper',
                   )}
                   style={{ top: `calc(${(i / (CHAPTERS.length - 1)) * 100}% - 0.375rem)` }}

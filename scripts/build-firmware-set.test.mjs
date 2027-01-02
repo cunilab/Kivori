@@ -19,7 +19,7 @@ import { listFirmwarePlans, resolveFirmware } from './build-firmware.mjs';
 import { buildFirmwareSet, writeFirmwareManifest } from './build-firmware-set.mjs';
 
 function fixture(run) {
-  const root = mkdtempSync(join(tmpdir(), 'kivori set '));
+  const root = mkdtempSync(join(tmpdir(), 'solmarin set '));
   const put = (path, text) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
@@ -206,7 +206,7 @@ test('set CLI ignores single-pair selectors; conflicting flags fail without stdo
   const root = resolve(dirname(script), '..');
   const result = spawnSync(process.execPath, [script, '--targets'], {
     encoding: 'utf8',
-    env: { ...process.env, KIVORI_PRODUCT: 'wrong', KIVORI_BOARD: 'wrong' },
+    env: { ...process.env, SOLMARIN_PRODUCT: 'wrong', SOLMARIN_BOARD: 'wrong' },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
@@ -257,17 +257,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const name = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.KIVORI_TEST_TRACE, JSON.stringify({name, legacy:process.env.KIVORI_FIRMWARE_PATH ?? null, manifest:process.env.KIVORI_FIRMWARE_MANIFEST ?? null})+'\\n');
+fs.appendFileSync(process.env.SOLMARIN_TEST_TRACE, JSON.stringify({name, legacy:process.env.SOLMARIN_FIRMWARE_PATH ?? null, manifest:process.env.SOLMARIN_FIRMWARE_MANIFEST ?? null})+'\\n');
 if(name==='bun') {
  const manifest = args[args.indexOf('--manifest-out')+1];
  fs.writeFileSync(manifest,'[]');
- fs.writeFileSync(process.env.KIVORI_TEST_MANIFEST,manifest);
+ fs.writeFileSync(process.env.SOLMARIN_TEST_MANIFEST,manifest);
  console.log(manifest);
- if(process.env.KIVORI_TEST_MODE==='multiple-lines') console.log(manifest);
- if(process.env.KIVORI_TEST_MODE==='helper-failure') process.exit(2);
+ if(process.env.SOLMARIN_TEST_MODE==='multiple-lines') console.log(manifest);
+ if(process.env.SOLMARIN_TEST_MODE==='helper-failure') process.exit(2);
 } else {
- if(!fs.existsSync(process.env.KIVORI_FIRMWARE_MANIFEST)) process.exit(9);
- if(process.env.KIVORI_TEST_MODE==='cargo-failure') process.exit(3);
+ if(!fs.existsSync(process.env.SOLMARIN_FIRMWARE_MANIFEST)) process.exit(9);
+ if(process.env.SOLMARIN_TEST_MODE==='cargo-failure') process.exit(3);
 }
 `;
     // Executable stubs replace commands; this never starts the desktop app.
@@ -281,11 +281,11 @@ if(name==='bun') {
         env: {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
-          KIVORI_TEST_MODE: mode,
-          KIVORI_TEST_TRACE: trace,
-          KIVORI_TEST_MANIFEST: manifestRecord,
-          KIVORI_FIRMWARE_PATH: 'previous image',
-          KIVORI_FIRMWARE_MANIFEST: 'previous manifest',
+          SOLMARIN_TEST_MODE: mode,
+          SOLMARIN_TEST_TRACE: trace,
+          SOLMARIN_TEST_MANIFEST: manifestRecord,
+          SOLMARIN_FIRMWARE_PATH: 'previous image',
+          SOLMARIN_FIRMWARE_MANIFEST: 'previous manifest',
         },
       });
       assert.equal(result.status === 0, mode === 'success', result.stderr);
@@ -326,12 +326,12 @@ if(name==='bun' && args[0]==='scripts/build-firmware-set.mjs') {
  console.log(manifest);
 }
 if(name==='bunx') {
- fs.writeFileSync(process.env.KIVORI_TEST_TRACE,JSON.stringify({args,
+ fs.writeFileSync(process.env.SOLMARIN_TEST_TRACE,JSON.stringify({args,
   keyPresent:!!process.env.TAURI_SIGNING_PRIVATE_KEY,
-  legacy:process.env.KIVORI_FIRMWARE_PATH ?? null,
-  manifest:process.env.KIVORI_FIRMWARE_MANIFEST,
-  exists:fs.existsSync(process.env.KIVORI_FIRMWARE_MANIFEST)}));
- process.exit(Number(process.env.KIVORI_TEST_EXIT));
+  legacy:process.env.SOLMARIN_FIRMWARE_PATH ?? null,
+  manifest:process.env.SOLMARIN_FIRMWARE_MANIFEST,
+  exists:fs.existsSync(process.env.SOLMARIN_FIRMWARE_MANIFEST)}));
+ process.exit(Number(process.env.SOLMARIN_TEST_EXIT));
 }
 `;
       for (const name of ['bun', 'bunx', 'powershell']) {
@@ -348,10 +348,10 @@ if(name==='bunx') {
         const env = {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
-          KIVORI_TEST_TRACE: trace,
-          KIVORI_TEST_EXIT: String(exit),
-          KIVORI_FIRMWARE_PATH: 'previous image',
-          KIVORI_FIRMWARE_MANIFEST: 'previous manifest',
+          SOLMARIN_TEST_TRACE: trace,
+          SOLMARIN_TEST_EXIT: String(exit),
+          SOLMARIN_FIRMWARE_PATH: 'previous image',
+          SOLMARIN_FIRMWARE_MANIFEST: 'previous manifest',
         };
         delete env.TAURI_SIGNING_PRIVATE_KEY;
         delete env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
@@ -401,7 +401,7 @@ test('catalog discovery matches native rules for stray files, hidden directories
 
 test('invalid build environment leaves no staging directory or manifest', () =>
   fixture(({ root, out, manifest }) => {
-    for (const key of ['KIVORI_FIRMWARE_PATH', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS']) {
+    for (const key of ['SOLMARIN_FIRMWARE_PATH', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS']) {
       const previous = process.env[key];
       process.env[key] = 'inherited';
       try {

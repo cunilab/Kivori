@@ -6,12 +6,12 @@ import { defineConfig } from 'vitest/config';
 
 const BRAND_ASSETS = fileURLToPath(new URL('../../assets', import.meta.url));
 
-// Vite + Vitest config for the Kivori desktop frontend (Device Studio, US4). React plugin for JSX;
+// Vite + Vitest config for the Solmarin desktop frontend (Device Studio, US4). React plugin for JSX;
 // Tailwind v4 provides the shadcn utility layer; jsdom powers component/canvas/store tests.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    // One React for the app and the shared @kivori/ui source.
+    // One React for the app and the shared @solmarin/ui source.
     dedupe: ['react', 'react-dom'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

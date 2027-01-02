@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use kivori_model::{ConnectionState, MascotAction, MascotPersonality, SendableState};
+use solmarin_model::{ConnectionState, MascotAction, MascotPersonality, SendableState};
 
 static NEXT_ACTIVITY_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -107,7 +107,7 @@ pub enum ActivityEventKind {
     DeskActionUnverified,
     /// A desk action is known to have failed.
     DeskActionFailed,
-    /// A desk action needs an OS permission Kivori does not have (macOS Accessibility).
+    /// A desk action needs an OS permission Solmarin does not have (macOS Accessibility).
     DeskActionPermissionRequired,
     /// A settings change was saved.
     ConfigSaved,
@@ -119,11 +119,11 @@ pub enum ActivityEventKind {
     ConfigSaveFailed,
     /// The computer is going to sleep; the device was told and the port released.
     HostSuspending,
-    /// The computer woke up; Kivori is looking for the device again.
+    /// The computer woke up; Solmarin is looking for the device again.
     HostResumed,
-    /// The screen locked; the buddy shows Sleeping.
+    /// The screen locked; Asa shows Sleeping.
     HostLocked,
-    /// The screen unlocked; the buddy is back to what the user chose.
+    /// The screen unlocked; Asa is back to what the user chose.
     HostUnlocked,
     /// An app update check could not reach the release or read its answer (ADR-0015). Says
     /// nothing in the UI; the next check is at the usual interval.
@@ -508,7 +508,7 @@ pub enum ActivityMetadata {
     },
     /// Safe device diagnostic category and stable firmware code.
     DeviceDiagnostic {
-        category: kivori_protocol::ErrorCategory,
+        category: solmarin_protocol::ErrorCategory,
         code: u16,
     },
     /// Safe identity and compatibility facts established by a successful handshake.
@@ -539,12 +539,12 @@ pub enum ActivityMetadata {
         skipped: u16,
     },
     DeviceState {
-        reported: kivori_model::CompanionState,
+        reported: solmarin_model::CompanionState,
     },
     /// A safe category the desktop itself assigned to a host-side fault (no device code, no raw
     /// payload).
     HostDiagnostic {
-        category: kivori_protocol::ErrorCategory,
+        category: solmarin_protocol::ErrorCategory,
     },
     /// Which desk action an event is about. Only the closed kind: never shortcut keys or an
     /// application path.
@@ -553,15 +553,15 @@ pub enum ActivityMetadata {
     },
 }
 
-/// Maps a session-nonce failure to its safe [`kivori_protocol::ErrorCategory`]. The OS entropy
+/// Maps a session-nonce failure to its safe [`solmarin_protocol::ErrorCategory`]. The OS entropy
 /// source is an I/O-class host dependency, so its unavailability is categorized the same as any
 /// other I/O fault (the nonce is a freshness token, not a security credential — this is not a
 /// `Handshake` failure).
 #[must_use]
 pub const fn category_for_nonce_error(
     _error: &crate::device::nonce::NonceError,
-) -> kivori_protocol::ErrorCategory {
-    kivori_protocol::ErrorCategory::Io
+) -> solmarin_protocol::ErrorCategory {
+    solmarin_protocol::ErrorCategory::Io
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
